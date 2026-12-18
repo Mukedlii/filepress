@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.sqlite3
+tmp/
+bot.log
+filepress.env
+tests/fixtures/*.png
+tests/fixtures/*.jpg
+tests/fixtures/*.pdf
+tests/fixtures/*.mp4

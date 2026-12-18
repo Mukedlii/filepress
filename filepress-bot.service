@@ -1,0 +1,17 @@
+[Unit]
+Description=FilePress Telegram bot - file conversions paid in Telegram Stars (Szotyi venture)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/hatch/workspace/szotyi-sajat-vallalkozas/filepress
+ExecStart=/home/hatch/workspace/szotyi-sajat-vallalkozas/filepress/.venv/bin/python -m bot.main
+EnvironmentFile=/home/hatch/workspace/szotyi-sajat-vallalkozas/filepress/filepress.env
+Restart=always
+RestartSec=5
+StandardOutput=append:/home/hatch/workspace/szotyi-sajat-vallalkozas/filepress/bot.log
+StandardError=append:/home/hatch/workspace/szotyi-sajat-vallalkozas/filepress/bot.log
+
+[Install]
+WantedBy=multi-user.target
