@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>File Converter Bot for Telegram — HEIC to JPG, PDF Merge, Video to MP3 | FilePress</title>
+<meta name="description" content="FilePress is a free Telegram bot that converts files right inside Telegram: HEIC to JPG, images to PDF, PDF merge & split, PDF to JPG, video to MP3 and video compression. 3 free conversions every day — no app, no upload site, no sign-up.">
+<link rel="canonical" href="https://filepress-landing.vercel.app/">
+<meta name="robots" content="index, follow">
+<link rel="icon" type="image/png" href="/filepress-avatar.png">
+
+<!-- Open Graph -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FilePress">
+<meta property="og:title" content="File Converter Bot for Telegram — FilePress">
+<meta property="og:description" content="Convert files right inside Telegram: HEIC to JPG, images to PDF, PDF merge & split, video to MP3. 3 free conversions every day.">
+<meta property="og:url" content="https://filepress-landing.vercel.app/">
+<meta property="og:image" content="https://filepress-landing.vercel.app/filepress-avatar.png">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="File Converter Bot for Telegram — FilePress">
+<meta name="twitter:description" content="Convert files right inside Telegram: HEIC to JPG, images to PDF, PDF merge & split, video to MP3. 3 free conversions every day.">
+<meta name="twitter:image" content="https://filepress-landing.vercel.app/filepress-avatar.png">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "FilePress — File Converter Bot for Telegram",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "Telegram (iOS, Android, Desktop, Web)",
+      "url": "https://t.me/FilePressConvert_bot",
+      "image": "https://filepress-landing.vercel.app/filepress-avatar.png",
+      "description": "Telegram bot that converts and compresses files inside Telegram: images to PDF, HEIC to JPG, PDF merge and split, PDF to JPG, video to MP3 and video compression. 3 free conversions per day; Telegram Stars passes for more.",
+      "offers": [
+        {
+          "@type": "Offer",
+          "name": "Free",
+          "price": "0",
+          "priceCurrency": "USD",
+          "description": "3 conversions every day, free."
+        },
+        {
+          "@type": "Offer",
+          "name": "Day Pass",
+          "description": "Unlimited conversions for 24 hours, paid with 100 Telegram Stars inside the bot."
+        },
+        {
+          "@type": "Offer",
+          "name": "Power Pack",
+          "description": "100 conversions that never expire, paid with 300 Telegram Stars inside the bot."
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Is FilePress free?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. You get 3 free conversions every day, no sign-up and no payment details needed. If you need more, you can buy a Day Pass (100 Telegram Stars, unlimited for 24 hours) or a Power Pack (300 Telegram Stars, 100 conversions that never expire) inside the bot."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What file formats can FilePress convert?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Images to PDF (single or many images into one PDF), JPG/PNG/WebP/HEIC to JPG or PNG, image compression, PDF merge, PDF split, PDF to JPG, video to MP3 and video compression."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What is the file size limit?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Files up to 20 MB per conversion, which is the standard Telegram bot limit."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How does payment with Telegram Stars work?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Telegram Stars are Telegram's built-in digital currency. Inside the bot, tap /buy, choose a pass, and pay with Stars directly in the Telegram payment sheet — no card details are ever entered into the bot, and the pass is activated instantly."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Where do my files go? Are they stored?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Your file is processed in temporary storage only for the conversion and is deleted right after the converted file is sent back to you. Files are not kept, not shared and not used for anything else."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Do I need to install an app or create an account?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. FilePress works entirely inside Telegram, which you already have. Open the bot, send a file, and get the converted file back in the same chat."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+
+<style>
+  :root{
+    --teal:#0fb5a8; --blue:#2a7de1; --ink:#12212e; --muted:#4d6373;
+    --bg:#ffffff; --card:#f4f9fb; --line:#e1edf2;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--ink);background:var(--bg);line-height:1.6;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:880px;margin:0 auto;padding:0 20px}
+  header{padding:56px 0 8px;text-align:center}
+  header img{width:112px;height:112px;border-radius:26px;box-shadow:0 10px 30px rgba(16,140,160,.25)}
+  h1{font-size:2.35rem;line-height:1.15;margin:22px 0 6px;letter-spacing:-.02em}
+  h1 .grad{background:linear-gradient(90deg,var(--teal),var(--blue));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{font-size:1.2rem;color:var(--muted);max-width:620px;margin:0 auto}
+  .cta{display:inline-block;margin:26px 0 8px;padding:15px 34px;font-size:1.08rem;font-weight:700;color:#fff;text-decoration:none;border-radius:999px;background:linear-gradient(90deg,var(--teal),var(--blue));box-shadow:0 8px 22px rgba(20,140,180,.35)}
+  .cta:hover{opacity:.92}
+  .cta-note{color:var(--muted);font-size:.92rem}
+  section{padding:38px 0 6px}
+  h2{font-size:1.5rem;margin-bottom:14px;letter-spacing:-.01em}
+  p.lead{color:var(--muted);font-size:1.05rem;max-width:700px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-top:18px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+  .card .ic{font-size:1.6rem}
+  .card h3{font-size:1.05rem;margin:8px 0 4px}
+  .card p{color:var(--muted);font-size:.95rem}
+  .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:18px;counter-reset:step}
+  .step{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px}
+  .step .n{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;color:#fff;font-weight:700;background:linear-gradient(135deg,var(--teal),var(--blue))}
+  .step h3{font-size:1.02rem;margin:10px 0 4px}
+  .step p{color:var(--muted);font-size:.95rem}
+  table{width:100%;border-collapse:collapse;margin-top:16px;font-size:.98rem}
+  th,td{padding:13px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+  tr.hl td{background:var(--card);font-weight:600}
+  .price{white-space:nowrap;font-weight:700}
+  details{border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-top:10px;background:#fff}
+  summary{font-weight:600;cursor:pointer}
+  details p{color:var(--muted);margin-top:8px;font-size:.97rem}
+  footer{margin-top:48px;padding:34px 0 46px;border-top:1px solid var(--line);text-align:center}
+  footer p{color:var(--muted);font-size:.92rem;margin-top:12px}
+  @media (max-width:560px){h1{font-size:1.85rem}.sub{font-size:1.05rem}header{padding-top:40px}}
+</style>
+</head>
+<body>
+
+<header class="wrap">
+  <img src="/filepress-avatar.png" alt="FilePress — file converter bot for Telegram" width="112" height="112">
+  <h1>File Converter Bot for <span class="grad">Telegram</span></h1>
+  <p class="sub">Convert files right inside Telegram. No apps, no upload websites, no sign-up — send a file, get the converted file back in the same chat.</p>
+  <a class="cta" href="https://t.me/FilePressConvert_bot">Open FilePress in Telegram</a>
+  <p class="cta-note">Free: 3 conversions every day</p>
+</header>
+
+<main class="wrap">
+
+  <section>
+    <h2>Why convert files in a chat?</h2>
+    <p class="lead">Most file converters make you visit a website full of ads, upload your file to a stranger's server, wait, and download it again. FilePress skips all of that: it lives in Telegram, where your files already are. Send any file to the bot, pick what you want it to become, and the converted file arrives seconds later — right in the conversation.</p>
+  </section>
+
+  <section>
+    <h2>What FilePress converts</h2>
+    <div class="grid">
+      <div class="card"><div class="ic">🖼️➡️📄</div><h3>Image to PDF</h3><p>Turn a photo into a clean PDF — or send several images and get one combined PDF.</p></div>
+      <div class="card"><div class="ic">📷</div><h3>HEIC to JPG</h3><p>iPhone photos that won't open anywhere? Convert HEIC to JPG or PNG, plus JPG/PNG/WebP in any direction.</p></div>
+      <div class="card"><div class="ic">🗜️</div><h3>Image compression</h3><p>Shrink big images to a fraction of their size while keeping them sharp.</p></div>
+      <div class="card"><div class="ic">📚</div><h3>PDF merge &amp; split</h3><p>Combine several PDFs into one file, or split a PDF into separate parts.</p></div>
+      <div class="card"><div class="ic">📄➡️🖼️</div><h3>PDF to JPG</h3><p>Export PDF pages as JPG images you can share anywhere.</p></div>
+      <div class="card"><div class="ic">🎬➡️🎵</div><h3>Video to MP3</h3><p>Pull the audio out of any video as an MP3 file.</p></div>
+      <div class="card"><div class="ic">🎥</div><h3>Video compression</h3><p>Make large videos small enough to send, post or store.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>How it works</h2>
+    <div class="steps">
+      <div class="step"><span class="n">1</span><h3>Open the bot</h3><p>Tap the button and press Start in Telegram — no account or install needed.</p></div>
+      <div class="step"><span class="n">2</span><h3>Send a file</h3><p>Drop in a photo, PDF or video (up to 20 MB) and choose the conversion.</p></div>
+      <div class="step"><span class="n">3</span><h3>Get it back</h3><p>The converted file arrives in the same chat within seconds. Done.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Pricing</h2>
+    <table>
+      <tr><th>Plan</th><th>What you get</th><th>Price</th></tr>
+      <tr class="hl"><td>Free</td><td>3 conversions every day</td><td class="price">Free</td></tr>
+      <tr><td>Day Pass</td><td>Unlimited conversions for 24 hours</td><td class="price">100 ★ Telegram Stars</td></tr>
+      <tr><td>Power Pack</td><td>100 conversions, never expires</td><td class="price">300 ★ Telegram Stars</td></tr>
+    </table>
+    <p class="lead" style="margin-top:12px">Passes are bought inside the bot with Telegram Stars — Telegram's built-in currency — so payment takes seconds and no card details ever touch the bot.</p>
+    <a class="cta" href="https://t.me/FilePressConvert_bot">Start converting — it's free</a>
+  </section>
+
+  <section>
+    <h2>FAQ</h2>
+    <details>
+      <summary>Is FilePress free?</summary>
+      <p>Yes. You get 3 free conversions every day, no sign-up and no payment details needed. If you need more, you can buy a Day Pass (100 Telegram Stars, unlimited for 24 hours) or a Power Pack (300 Telegram Stars, 100 conversions that never expire) inside the bot.</p>
+    </details>
+    <details>
+      <summary>What file formats can FilePress convert?</summary>
+      <p>Images to PDF (single or many images into one PDF), JPG/PNG/WebP/HEIC to JPG or PNG, image compression, PDF merge, PDF split, PDF to JPG, video to MP3 and video compression.</p>
+    </details>
+    <details>
+      <summary>What is the file size limit?</summary>
+      <p>Files up to 20 MB per conversion, which is the standard Telegram bot limit.</p>
+    </details>
+    <details>
+      <summary>How does payment with Telegram Stars work?</summary>
+      <p>Telegram Stars are Telegram's built-in digital currency. Inside the bot, tap /buy, choose a pass, and pay with Stars directly in the Telegram payment sheet — no card details are ever entered into the bot, and the pass is activated instantly.</p>
+    </details>
+    <details>
+      <summary>Where do my files go? Are they stored?</summary>
+      <p>Your file is processed in temporary storage only for the conversion and is deleted right after the converted file is sent back to you. Files are not kept, not shared and not used for anything else.</p>
+    </details>
+    <details>
+      <summary>Do I need to install an app or create an account?</summary>
+      <p>No. FilePress works entirely inside Telegram, which you already have. Open the bot, send a file, and get the converted file back in the same chat.</p>
+    </details>
+  </section>
+
+</main>
+
+<footer class="wrap">
+  <a class="cta" href="https://t.me/FilePressConvert_bot">Open FilePress in Telegram</a>
+  <p>FilePress — the file converter bot for Telegram. Convert HEIC to JPG, merge PDFs, turn videos into MP3 and more, without leaving your chat.</p>
+  <p>Not affiliated with Telegram. Files are processed temporarily for conversion and deleted immediately afterwards.</p>
+</footer>
+
+</body>
+</html>

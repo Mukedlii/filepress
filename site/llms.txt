@@ -1,0 +1,44 @@
+# FilePress — File Converter Bot for Telegram
+
+
+> FilePress is a Telegram bot that converts and compresses files right inside Telegram — no website, no app install, no sign-up. Send the bot a file, choose the conversion, and get the converted file back in the same chat. 3 conversions are free every day; heavier use is paid with Telegram Stars inside the bot.
+
+
+## The bot
+
+- [FilePress on Telegram](https://t.me/FilePressConvert_bot): Open the bot and press Start. Send any photo, PDF or video (up to 20 MB) and pick a conversion.
+
+
+## What it converts
+
+- Image to PDF — one image, or several images combined into a single PDF
+- HEIC to JPG or PNG; also JPG / PNG / WebP converted in any direction
+- Image compression
+- PDF merge (several PDFs into one) and PDF split
+- PDF to JPG (pages exported as images)
+- Video to MP3 (audio extraction)
+- Video compression
+
+
+## Pricing
+
+- Free: 3 conversions every day, no payment details needed.
+- Day Pass: 100 Telegram Stars — unlimited conversions for 24 hours.
+- Power Pack: 300 Telegram Stars — 100 conversions, never expires.
+- Payment is made with Telegram Stars in Telegram's own payment sheet, inside the bot (/buy command). Passes activate instantly.
+
+
+## Privacy
+
+- Files are processed in temporary storage only for the conversion and deleted immediately after the converted file is sent back. Files are not stored, shared or used for any other purpose.
+
+
+## Full documentation
+
+- Full details: [llms-full.txt](https://filepress-landing.vercel.app/llms-full.txt)
+- Landing page: https://filepress-landing.vercel.app/
+
+
+## Notes
+
+- FilePress is not affiliated with Telegram.

@@ -1,0 +1,92 @@
+# FilePress — File Converter Bot for Telegram (full documentation)
+
+
+> FilePress is a Telegram bot that converts and compresses files right inside Telegram. There is no website upload, no separate app and no account to create: the whole conversion happens in a Telegram chat. Open the bot at https://t.me/FilePressConvert_bot, press Start, send a file, choose the conversion, and receive the converted file back in the same chat, usually within seconds.
+
+
+## Access
+
+- Bot link: https://t.me/FilePressConvert_bot
+- Platform: Telegram (iOS, Android, Desktop and Web — anywhere Telegram runs)
+- Cost to start: free — 3 conversions per day at no charge, no sign-up, no payment details
+- File size limit: 20 MB per file (the standard Telegram bot limit)
+
+
+## Conversions offered
+
+### Images and photos
+
+- Image to PDF: send one image and receive a PDF of it. Send several images one after another to build a single combined PDF.
+- Format conversion: HEIC → JPG, HEIC → PNG, JPG → PNG, PNG → JPG, WebP → JPG, WebP → PNG, and the other combinations of JPG / PNG / WebP / HEIC.
+- Image compression: reduce an image's file size while keeping it visually sharp.
+
+### PDF
+
+- PDF merge: send multiple PDF files and receive one combined PDF.
+- PDF split: split a PDF into separate parts.
+- PDF to JPG: export the pages of a PDF as JPG images.
+
+### Video
+
+- Video to MP3: extract the audio track of a video as an MP3 file.
+- Video compression: shrink a video's file size so it is easier to send, post or store.
+
+
+## How to use it (3 steps)
+
+1. Open https://t.me/FilePressConvert_bot and press Start.
+2. Send a photo, PDF or video (up to 20 MB) and choose the conversion from the options the bot shows.
+3. The converted file is sent back in the same chat.
+
+
+## Pricing and Telegram Stars payment
+
+- Free tier: 3 conversions every day, resetting daily. No payment details are ever requested for the free tier.
+- Day Pass — 100 Telegram Stars: unlimited conversions for 24 hours from purchase.
+- Power Pack — 300 Telegram Stars: a balance of 100 conversions that never expires.
+- How payment works: Telegram Stars are Telegram's built-in digital currency for bots. In the bot, send /buy, pick a pass, and confirm in Telegram's native payment sheet. The bot never sees or handles card details; Telegram processes the payment and the pass is credited instantly.
+- Check your remaining free conversions and pass status any time with /balance in the bot.
+
+
+## Privacy and file handling
+
+- Files are processed in temporary storage solely to perform the requested conversion.
+- As soon as the converted file has been delivered back to the user, both the original upload and temporary working copies are deleted.
+- Files are not stored long-term, not shared with third parties and not used for training, advertising or any other purpose.
+- The bot only receives files a user actively sends to it in the chat.
+
+
+## Frequently asked questions
+
+Q: Is FilePress free?
+A: Yes — 3 conversions every day are free, with no sign-up and no payment details. Paid passes (Day Pass 100 Stars, Power Pack 300 Stars) exist for heavier use.
+
+Q: How do I convert an iPhone HEIC photo to JPG?
+A: Open the bot, send the HEIC photo, and choose JPG. The converted JPG comes back in the chat.
+
+Q: How do I merge PDFs on my phone without an app?
+A: Send the PDFs to FilePress one after another and choose the merge option; the bot returns a single combined PDF.
+
+Q: How do I get the audio (MP3) out of a video?
+A: Send the video to FilePress and choose "Video to MP3"; the MP3 is sent back in the chat.
+
+Q: What is the maximum file size?
+A: 20 MB per file, which is Telegram's limit for bots.
+
+Q: What are Telegram Stars?
+A: Telegram Stars are Telegram's in-app digital currency for buying digital goods in bots. They can be purchased inside Telegram and spent in the bot's /buy menu.
+
+Q: Are my files stored?
+A: No. They are processed temporarily for the conversion and deleted immediately afterwards.
+
+
+## Links
+
+- Bot: https://t.me/FilePressConvert_bot
+- Landing page: https://filepress-landing.vercel.app/
+- Short machine-readable summary: https://filepress-landing.vercel.app/llms.txt
+
+
+## Notes
+
+- FilePress is not affiliated with Telegram. "Telegram" and "Telegram Stars" are trademarks of their respective owner.
