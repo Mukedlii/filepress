@@ -18,6 +18,9 @@
 - PDF to JPG (pages exported as images)
 - Video to MP3 (audio extraction)
 - Video compression
+- PDF to Word — an editable .docx rebuilt from the PDF
+- Image to Text (OCR) — text extracted from photos and screenshots, sent as a message and a .txt file
+- Background remover — transparent PNG cut-out from a photo
 
 
 ## Pricing

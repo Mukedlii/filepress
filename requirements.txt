@@ -2,3 +2,9 @@ Pillow>=10.2
 pypdf>=5.0
 PyMuPDF>=1.24
 pillow-heif>=0.16
+rembg>=2.0
+onnxruntime>=1.17
+pdf2docx>=0.5.8
+# System tool (not pip): tesseract-ocr for image -> text OCR.
+# (LibreOffice cannot convert PDF -> DOCX headless: PDFs load as Draw
+# documents, which have no DOCX export filter — hence pdf2docx.)

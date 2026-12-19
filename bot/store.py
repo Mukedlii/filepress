@@ -9,6 +9,7 @@ credit_pack() returns False for a duplicate charge id.
 """
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 import time
@@ -16,6 +17,9 @@ import uuid
 from datetime import datetime, timezone
 
 FREE_PER_DAY = 3
+OWNER_IDS = {
+    int(x) for x in os.environ.get("FILEPRESS_OWNER_IDS", "").split(",") if x.strip()
+}
 RATE_LIMIT_SECONDS = 2.5
 
 PACKS = {
@@ -122,11 +126,13 @@ class Store:
     def quota_status(self, user_id: int) -> dict:
         u = self.get_user(user_id)
         now = time.time()
+        owner = user_id in OWNER_IDS
         return {
+            "owner": owner,
             "day_pass_active": u["day_pass_until"] > now,
             "day_pass_until": u["day_pass_until"],
             "power_credits": u["power_credits"],
-            "free_left": max(0, FREE_PER_DAY - u["free_used"]),
+            "free_left": 999 if owner else max(0, FREE_PER_DAY - u["free_used"]),
             "free_used": u["free_used"],
         }
 
@@ -143,6 +149,12 @@ class Store:
         with self._lock:
             u = self.get_user(user_id)
             now = time.time()
+            if user_id in OWNER_IDS:
+                self.db.execute(
+                    "UPDATE users SET last_action=? WHERE user_id=?", (now, user_id)
+                )
+                self.db.commit()
+                return "owner"
             if u["day_pass_until"] > now:
                 mode = "daypass"
             elif u["power_credits"] > 0:

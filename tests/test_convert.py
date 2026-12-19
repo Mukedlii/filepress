@@ -77,6 +77,49 @@ class ConvertTests(unittest.TestCase):
         pages = convert.pdf_to_jpgs(os.path.join(FIX, "doc5.pdf"), self.p("pages2"), max_pages=3)
         self.assertEqual(len(pages), 3)
 
+    @unittest.skipUnless(convert.PDF2DOCX_SUPPORTED, "pdf2docx not installed")
+    def test_pdf_to_docx_text_matches(self):
+        import re
+        import zipfile
+
+        out = convert.pdf_to_docx(os.path.join(FIX, "doc5.pdf"), self.p("d.docx"))
+        with zipfile.ZipFile(out) as z:
+            self.assertIsNone(z.testzip())
+            xml = z.read("word/document.xml").decode("utf-8")
+        text = re.sub(r"<[^>]+>", "", xml)
+        self.assertIn("doc5.pdf page 1", text)
+        self.assertIn("doc5.pdf page 5", text)
+
+    @unittest.skipUnless(convert.tesseract_available(), "tesseract not available")
+    def test_image_to_text_ocr(self):
+        text = convert.image_to_text(os.path.join(FIX, "ocr-text.png"))
+        self.assertIn("FilePress", text)
+        self.assertIn("OCR", text)
+        self.assertIn("2026", text)
+
+    @unittest.skipUnless(convert.tesseract_available(), "tesseract not available")
+    def test_image_to_text_file(self):
+        out = convert.image_to_text_file(os.path.join(FIX, "ocr-text.png"), self.p("t.txt"))
+        with open(out, encoding="utf-8") as fh:
+            self.assertIn("FilePress", fh.read())
+
+    @unittest.skipUnless(convert.tesseract_available(), "tesseract not available")
+    def test_image_to_text_no_text_raises(self):
+        with self.assertRaises(convert.ConversionError):
+            convert.image_to_text_file(os.path.join(FIX, "red.jpg"), self.p("none.txt"))
+
+    @unittest.skipUnless(convert.REMBG_SUPPORTED, "rembg not installed")
+    def test_remove_background_alpha(self):
+        out = convert.remove_background(os.path.join(FIX, "portrait.jpg"), self.p("cut.png"))
+        with Image.open(out) as img:
+            self.assertEqual(img.format, "PNG")
+            self.assertEqual(img.mode, "RGBA")
+            px = img.load()
+            w, h = img.size
+            for corner in ((2, 2), (w - 3, 2), (2, h - 3), (w - 3, h - 3)):
+                self.assertEqual(px[corner][3], 0, f"corner {corner} must be transparent")
+            self.assertGreater(px[w // 2, h // 2][3], 200, "center must stay opaque")
+
     @unittest.skipUnless(convert.ffmpeg_available(), "ffmpeg not available")
     def test_video_to_mp3(self):
         out = convert.video_to_mp3(os.path.join(FIX, "clip.mp4"), self.p("a.mp3"))

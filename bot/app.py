@@ -20,8 +20,8 @@ VIDEO_OK = convert.ffmpeg_available()
 START_TEXT = (
     "📄 FilePress — drop a file, get it back converted.\n\n"
     "Send me a photo, image, PDF or video and pick what to do:\n"
-    "• Images → PDF, JPG, PNG, compressed\n"
-    "• PDFs → merge, split, page images\n"
+    "• Images → PDF, JPG, PNG, compressed, text (OCR), background removed\n"
+    "• PDFs → merge, split, page images, Word (.docx)\n"
     "• Videos → MP3 audio, compressed video\n\n"
     "Free: 3 conversions a day.\n"
     "⭐ Day Pass — 100 Stars: unlimited for 24 hours\n"
@@ -159,8 +159,15 @@ class FilePressApp:
             rows = [
                 [("📄 To PDF", f"act:{pid}:to_pdf"), ("🖼 To JPG", f"act:{pid}:to_jpg")],
                 [("🖼 To PNG", f"act:{pid}:to_png"), ("🗜 Compress", f"act:{pid}:compress")],
-                [("➕ Add to PDF set", f"act:{pid}:add_set")],
             ]
+            extra = []
+            if convert.tesseract_available():
+                extra.append(("🔤 To Text (OCR)", f"act:{pid}:to_text"))
+            if convert.REMBG_SUPPORTED:
+                extra.append(("🎭 Remove background", f"act:{pid}:remove_bg"))
+            if extra:
+                rows.append(extra)
+            rows.append([("➕ Add to PDF set", f"act:{pid}:add_set")])
             set_count = len(self.store.list_images(user_id))
             if set_count:
                 rows.append([(f"📚 Build PDF from set ({set_count} waiting)", "act:0:build_set")])
@@ -176,6 +183,8 @@ class FilePressApp:
                 ],
                 [("🖼 Pages to JPG", f"act:{pid}:to_jpg")],
             ]
+            if convert.PDF2DOCX_SUPPORTED:
+                rows.append([("📝 To Word (.docx)", f"act:{pid}:to_docx")])
             queued = len(self.store.list_merge(user_id))
             if queued:
                 rows.append([(f"🧩 Merge now ({queued} queued + this one)", f"act:{pid}:merge_now")])
@@ -268,6 +277,15 @@ class FilePressApp:
             outputs = self._run_conversion(action, kind, path, out_dir)
             for out_path, caption in outputs:
                 self.api.send_document(chat_id, out_path, caption)
+            if action == "to_text" and outputs:
+                # Short OCR results are also shown inline as a message.
+                try:
+                    with open(outputs[0][0], encoding="utf-8") as fh:
+                        text = fh.read().strip()
+                except OSError:
+                    text = ""
+                if 0 < len(text) <= 1000:
+                    self.api.send_message(chat_id, f"📝 Text found in your image:\n\n{text}")
         except convert.ConversionError as exc:
             self.store.refund(user_id, mode)
             self.api.send_message(chat_id, f"Sorry, that conversion failed: {exc}")
@@ -303,6 +321,18 @@ class FilePressApp:
             pages_dir = os.path.join(out_dir, "pages")
             pages = convert.pdf_to_jpgs(path, pages_dir, max_pages=10)
             return [(p, f"Page {i + 1} 🖼") for i, p in enumerate(pages)]
+        if action == "to_docx" and kind == "pdf":
+            out = os.path.join(out_dir, f"{stem}.docx")
+            convert.pdf_to_docx(path, out)
+            return [(out, "Here's your Word document 📝")]
+        if action == "to_text" and kind == "image":
+            out = os.path.join(out_dir, f"{stem}.txt")
+            convert.image_to_text_file(path, out)
+            return [(out, "Extracted text 🔤")]
+        if action == "remove_bg" and kind == "image":
+            out = os.path.join(out_dir, f"{stem}-no-bg.png")
+            convert.remove_background(path, out)
+            return [(out, "Background removed 🎭")]
         if action == "to_mp3":
             out = os.path.join(out_dir, f"{stem}.mp3")
             convert.video_to_mp3(path, out)

@@ -30,6 +30,9 @@
 
 - Video to MP3: extract the audio track of a video as an MP3 file.
 - Video compression: shrink a video's file size so it is easier to send, post or store.
+- PDF to Word: convert a PDF into an editable Word (.docx) document.
+- Image to Text (OCR): extract the text from a photo or screenshot; short results arrive as a message, the full text also as a .txt file.
+- Background remover: remove a photo's background and receive a transparent PNG.
 
 
 ## How to use it (3 steps)

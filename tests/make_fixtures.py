@@ -30,6 +30,30 @@ def make() -> str:
         doc.save(os.path.join(FIX, name))
         doc.close()
 
+    # OCR fixture: known text rendered on white
+    from PIL import ImageDraw, ImageFont
+
+    try:
+        font = ImageFont.truetype(
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 46
+        )
+    except Exception:
+        font = ImageFont.load_default()
+    ocr = Image.new("RGB", (1100, 320), (255, 255, 255))
+    draw = ImageDraw.Draw(ocr)
+    draw.text((40, 50), "Hello FilePress", fill=(0, 0, 0), font=font)
+    draw.text((40, 150), "OCR test 2026 works", fill=(0, 0, 0), font=font)
+    ocr.save(os.path.join(FIX, "ocr-text.png"), "PNG")
+
+    # Background-removal fixture: dark person-like silhouette, centered,
+    # on a light photo-style backdrop (sky band + ground band).
+    scene = Image.new("RGB", (640, 480), (205, 224, 242))
+    draw = ImageDraw.Draw(scene)
+    draw.rectangle([0, 350, 640, 480], fill=(168, 190, 158))
+    draw.ellipse([272, 80, 368, 176], fill=(38, 38, 48))      # head
+    draw.rectangle([252, 172, 388, 372], fill=(38, 38, 48))   # body
+    scene.save(os.path.join(FIX, "portrait.jpg"), "JPEG", quality=92)
+
     # Tiny video with audio (2s test pattern) for ffmpeg paths
     video = os.path.join(FIX, "clip.mp4")
     if not os.path.exists(video):
