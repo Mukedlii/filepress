@@ -2,6 +2,7 @@
 const crypto=require('node:crypto');
 const {CODE,REQUEST,verifyTelegram,receipt,createCampaign}=require('../server/gm-core.cjs');
 const {createStore,restCommand}=require('../server/gm-store.cjs');
+const {cleanName}=require('../logic.js');
 function config(){
  const token=process.env.BLOCKCRAFT_BOT_TOKEN,url=process.env.BLOCKCRAFT_REDIS_URL,dbToken=process.env.BLOCKCRAFT_REDIS_TOKEN;
  const gmIds=new Set(String(process.env.BLOCKCRAFT_GM_IDS||'').split(',').map(s=>s.trim()).filter(s=>/^[1-9][0-9]{0,15}$/.test(s)));
@@ -21,6 +22,13 @@ function makeHandler({getConfig=config,makeStore=c=>createStore(restCommand(c.ur
   try{
    const store=makeStore(c);
    if(!await store.rate(user))return json(res,429,{error:'Try again in a minute'});
+   const handle=()=>crypto.createHmac('sha256',c.token).update('blockcraft-live-v1:'+user).digest('hex').slice(0,32);
+   if(b.action==='pulse'){
+    const name=cleanName(b.name)||'Explorer';
+    const level=Number.isSafeInteger(b.level)&&b.level>=1&&b.level<=999?b.level:1;
+    const latest=await store.pulse(user,handle(),name,level);
+    return json(res,200,{latest,tag:handle().slice(0,6)});
+   }
    if(b.action==='sync')return json(res,200,{gm,receipts:await store.list(user)});
    if(b.action==='claim'){
     const code=typeof b.code==='string'?b.code.trim().toUpperCase():'';
@@ -31,6 +39,22 @@ function makeHandler({getConfig=config,makeStore=c=>createStore(restCommand(c.ur
     return json(res,200,{receipt:claimed});
    }
    if(!gm)return json(res,403,{error:'GM permission required'});
+   if(b.action==='online'){
+    const query=cleanName(b.query).toLowerCase();
+    const offset=Number.isSafeInteger(b.offset)&&b.offset>=0?b.offset:0;
+    return json(res,200,await store.online(handle(),query,offset));
+   }
+   if(b.action==='give'){
+    if(typeof b.handle!=='string'||!REQUEST.test(b.handle)||b.handle===handle()||typeof b.requestId!=='string'||!REQUEST.test(b.requestId)||!b.name||cleanName(b.name)!==b.name)
+     return json(res,400,{error:'Select a player again'});
+    const id=crypto.createHash('sha256').update('direct:'+user+':'+b.requestId).digest('hex').slice(0,32);
+    const r=receipt(b.sku,id);
+    if(!r)return json(res,400,{error:'Unknown item'});
+    r.direct=true;
+    const gift=await store.give(user,b.handle,b.name,r);
+    if(!gift)return json(res,409,{error:'Selection expired or changed. Refresh the player list.'});
+    return json(res,200,{gift});
+   }
    if(b.action==='self'){
     if(typeof b.requestId!=='string'||!REQUEST.test(b.requestId))return json(res,400,{error:'Invalid grant request'});
     const r=receipt(b.sku,b.requestId);if(!r)return json(res,400,{error:'Unknown item'});
