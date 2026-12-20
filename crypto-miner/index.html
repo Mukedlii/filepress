@@ -8,9 +8,10 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html,body { height:100%; overflow:hidden; background:#0a0e1a; }
-  body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; color:#fff;
-         user-select:none; -webkit-user-select:none; }
+  html,body { height:100%; overflow:hidden; background:#0a0e1a; overscroll-behavior:none; }
+  body { position:fixed; inset:0; width:100%;
+         font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; color:#fff;
+         user-select:none; -webkit-user-select:none; touch-action:none; }
   #game { position:fixed; inset:0; touch-action:none; }
   canvas { display:block; width:100%; height:100%; }
 
@@ -90,7 +91,7 @@
   .modal { position:fixed; inset:0; z-index:10; background:rgba(4,6,14,.78); backdrop-filter:blur(4px);
            display:none; align-items:flex-end; justify-content:center; }
   .modal.open { display:flex; }
-  .sheet { width:100%; max-width:560px; max-height:86vh; overflow-y:auto; border-radius:24px 24px 0 0;
+  .sheet { width:100%; max-width:560px; max-height:86vh; overflow-y:auto; overscroll-behavior:contain; touch-action:pan-y; border-radius:24px 24px 0 0;
            background:linear-gradient(180deg,#1a2242,#0d1328); border-top:2px solid rgba(255,210,62,.5);
            padding:16px 14px calc(env(safe-area-inset-bottom,0px) + 18px);
            animation:sheetUp .28s cubic-bezier(.2,1.2,.4,1); }
@@ -431,7 +432,12 @@ var tg = (window.Telegram && window.Telegram.WebApp) ? window.Telegram.WebApp : 
 var inTelegram = !!(tg && tg.initData);
 var userId = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) ? tg.initDataUnsafe.user.id : 0;
 var isOwner = userId === OWNER_ID;
-if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor('#0a0e1a'); tg.setBackgroundColor('#0a0e1a'); } catch (e) {} }
+if (tg) { try { tg.ready(); tg.expand(); if (tg.disableVerticalSwipes) tg.disableVerticalSwipes(); tg.setHeaderColor('#0a0e1a'); tg.setBackgroundColor('#0a0e1a'); } catch (e) {} }
+/* swipe-fix-v1: stop Telegram sheet pull-down while dragging in game;
+   shop/stats sheets keep their own internal scroll (overscroll contained). */
+document.addEventListener('touchmove', function (e) {
+  if (!e.target.closest || !e.target.closest('.sheet')) e.preventDefault();
+}, { passive: false });
 
 var LAYER_TINT = ['rgba(255,170,60,0.05)','rgba(120,90,60,0.14)','rgba(70,110,180,0.16)',
                   'rgba(255,190,40,0.13)','rgba(150,80,255,0.20)'];
