@@ -55,8 +55,8 @@ canvas{display:block;touch-action:none}
 .abtn{width:62px;height:62px;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(0,0,0,.45);color:#fff;font-size:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer}
 .abtn small{font-size:8px;font-weight:900;letter-spacing:.5px}
 .abtn:active,.abtn.on{background:rgba(255,213,79,.75);color:#000}
-#toast{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:40;background:rgba(0,0,0,.78);color:#fff;padding:10px 18px;border-radius:14px;font-weight:800;font-size:15px;display:none;text-align:center;max-width:88vw;border:2px solid rgba(255,255,255,.3)}
-#banner{position:fixed;left:50%;top:26%;transform:translateX(-50%);z-index:41;color:#ffd54f;font-size:26px;font-weight:900;text-shadow:0 2px 8px #000;display:none;text-align:center;pointer-events:none}
+#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 150px);transform:translateX(-50%);z-index:40;background:rgba(0,0,0,.72);color:#fff;padding:6px 12px;border-radius:11px;font-weight:800;font-size:12.5px;display:none;text-align:center;max-width:76vw;border:1.5px solid rgba(255,255,255,.3)}
+#banner{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 196px);transform:translateX(-50%);z-index:41;color:#ffd54f;font-size:19px;font-weight:900;text-shadow:0 2px 8px #000;display:none;text-align:center;pointer-events:none}
 .sheet{position:fixed;inset:0;z-index:30;background:rgba(10,14,24,.97);display:none;flex-direction:column;color:#fff}
 .sheet.open{display:flex}
 .sheet header{display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 10px}
@@ -162,6 +162,19 @@ canvas{display:block;touch-action:none}
 .sheet header h2{display:flex;align-items:center;gap:8px}
 @media(max-width:480px){.pill{font-size:12.5px;padding:0 8px}.tbtn{width:36px;height:36px}}
 .sheet header .tbtn{width:auto;padding:0 14px;font-size:15px}
+/* jump-fix-v3: action controls sit above every HUD overlay (goal, vitals,
+   hotbar, hint, crosshair) but below sheets/tutorial/toast; JUMP gets an
+   enlarged invisible hit area and a visible press flash. */
+.controls{z-index:29}
+#joy{z-index:29}
+#toast{pointer-events:none}
+#btn-jump::after,#btn-break::after{content:'';position:absolute;inset:-12px;border-radius:26px}
+#breakbar{pointer-events:none}
+.controls,.controls button,#joy{pointer-events:auto}
+#btn-jump.jumpflash{background:#ffd54f!important;color:#263238!important;transform:scale(1.08);box-shadow:0 0 24px #ffd54f}
+
+#underwater{position:fixed;inset:0;z-index:8;pointer-events:none;display:none;background:linear-gradient(180deg,rgba(10,80,180,.42),rgba(4,40,120,.55))}
+#airbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 196px);z-index:26;pointer-events:none;font-size:15px;letter-spacing:2px;text-shadow:0 1px 4px #000;display:none}
 </style>
 </head>
 <body>
@@ -232,7 +245,7 @@ canvas{display:block;touch-action:none}
   </div>
 </div>
 <div id="hotbar"></div>
-<div id="toast"></div><div id="banner"></div>
+<div id="underwater"></div><div id="airbar"></div><div id="toast"></div><div id="banner"></div>
 
 <div class="sheet" id="sheet-shop"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-cart"/></svg> Shop</h2><div class="pill" id="shop-coins"><svg class="ic"><use href="#i-coin"/></svg><span>0</span></div></header><div class="body" id="shop-body"></div></div>
 <div class="sheet" id="sheet-quests"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-trophy"/></svg> Quests & Daily</h2></header><div class="body" id="quests-body"></div></div>
@@ -325,6 +338,7 @@ canvas{display:block;touch-action:none}
     101: { name: 'Stick', icon: '🥢' },
     102: { name: 'Apple', icon: '🍎', food: 4 },
     103: { name: 'Bread', icon: '🍞', food: 6 },
+    104: { name: 'Slime Gel', icon: '🟢', food: 2 },
   };
   function itemName(id) {
     return (BLOCKS[id] && BLOCKS[id].name) || (ITEMS[id] && ITEMS[id].name) || ('Item ' + id);
@@ -416,7 +430,7 @@ canvas{display:block;touch-action:none}
   // First-open guided tutorial (skippable, replayable). target = HUD element id.
   const TUTORIAL = [
     { icon: '🕹️', title: 'Walk around', target: 'joy',
-      text: 'Push the joystick (bottom left) to walk. Drag anywhere on the screen to look around.' },
+      text: 'Push the joystick (bottom left) to walk. Drag anywhere to look around. Tap JUMP to jump — or double-tap the joystick!' },
     { icon: '⛏️', title: 'Mine blocks', target: 'btn-break',
       text: 'Aim the + at a block and HOLD the MINE button until it breaks. Slide your finger — or drag with another — to turn while mining!' },
     { icon: '🧱', title: 'Build anything', target: 'hotbar',
@@ -759,7 +773,8 @@ canvas{display:block;touch-action:none}
     let nx = 0, ny = 0, nz = 0, t = 0;
     for (let i = 0; i < 128; i++) {
       const id = get(x, y, z);
-      if (id && id !== 17 && !(BLOCKS[id] && BLOCKS[id].passable) && t > 0) return { x, y, z, nx, ny, nz, id, dist: t };
+      // mineable-fix-v1: passable decor (flowers/torch) IS hittable; only liquids are skipped
+      if (id && !(BLOCKS[id] && BLOCKS[id].liquid) && t > 0) return { x, y, z, nx, ny, nz, id, dist: t };
       if (tmx < tmy && tmx < tmz) { x += stepX; t = tmx; tmx += tdx; nx = -stepX; ny = 0; nz = 0; }
       else if (tmy < tmz) { y += stepY; t = tmy; tmy += tdy; nx = 0; ny = -stepY; nz = 0; }
       else { z += stepZ; t = tmz; tmz += tdz; nx = 0; ny = 0; nz = -stepZ; }
@@ -1024,7 +1039,11 @@ function makeAtlas() {
   tile(16, '#e040fb', ['#ff5252', '#ffd740', '#69f0ae', '#40c4ff', '#b388ff']);
   tile(17, '#e64a19', ['#d84315', '#f4511e'], (x, y) => { g.fillStyle = '#fff'; g.fillRect(x, y + 10, TILE, 12);
     g.fillStyle = '#212121'; g.font = 'bold 9px sans-serif'; g.textAlign = 'center'; g.fillText('BOOM', x + 16, y + 19); });
-  tile(18, '#3d7bd6', ['#3570c4', '#4a8ae0']);
+  tile(18, '#1e6fd9', ['#1a63c4', '#2a7fe8', '#155cb8'], (x, y) => {   // water-fix-v1: bright waves
+    g.fillStyle = 'rgba(190,230,255,.85)';
+    [[2,6,10],[16,12,12],[6,20,9],[20,26,10],[12,2,8]].forEach(w => g.fillRect(x + w[0], y + w[1], w[2], 2));
+    g.fillStyle = 'rgba(255,255,255,.5)';
+    [[8,15,6],[24,5,5],[3,28,7]].forEach(w => g.fillRect(x + w[0], y + w[1], w[2], 2)); });
   tile(19, '#3a3a3a', ['#2c2c2c', '#4a4a4a', '#222']);
   tile(20, '#f4f8fb', ['#e6eef5', '#ffffff', '#dbe7f0']);
   tile(21, '#7e57c2', ['#9575cd', '#b39ddb', '#d1c4e9', '#5e35b1']);
@@ -1091,7 +1110,7 @@ $('game').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87ceeb);
 scene.fog = new THREE.Fog(0x87ceeb, 42, 125); // view-distance fog for 112x112 world
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 340);
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.06, 340) // collision-fix-v1 near plane;
 const sun = new THREE.DirectionalLight(0xffffff, 2.6);
 scene.add(sun); scene.add(sun.target);
 const amb = new THREE.AmbientLight(0xffffff, 0.75); scene.add(amb);
@@ -1103,7 +1122,7 @@ addEventListener('resize', () => {
 
 const atlas = makeAtlas();
 const matSolid = new THREE.MeshLambertMaterial({ map: atlas.tex });
-const matWater = new THREE.MeshLambertMaterial({ map: atlas.tex, transparent: true, opacity: 0.72, depthWrite: false });
+const matWater = new THREE.MeshLambertMaterial({ map: atlas.tex, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }); // water-fix-v1
 
 // ---- world ----------------------------------------------------------------
 let world = null;
@@ -1247,17 +1266,39 @@ function collides(p) {
   return false;
 }
 function moveAxis(axis, amt) {
-  player.pos[axis] += amt;
-  if (collides(player.pos)) {
-    player.pos[axis] -= amt;
-    if (axis === 'y') { if (amt < 0) player.onGround = true; player.vel.y = 0; }
-    return false;
+  /* collision-fix-v1: swept movement in <=0.18 steps — no tunneling at
+     sprint/fly/fall speed, and slide to contact instead of full revert */
+  if (!amt) return true;
+  const steps = Math.max(1, Math.ceil(Math.abs(amt) / 0.18));
+  const inc = amt / steps;
+  for (let i = 0; i < steps; i++) {
+    player.pos[axis] += inc;
+    if (collides(player.pos)) {
+      // binary-refine to the contact point
+      let lo = 0, hi = inc;
+      for (let k = 0; k < 5; k++) {
+        const mid = (lo + hi) / 2;
+        player.pos[axis] -= inc - mid;
+        if (collides(player.pos)) { hi = mid; player.pos[axis] -= mid; }
+        else { lo = mid; player.pos[axis] -= mid; }
+        player.pos[axis] += inc;
+      }
+      player.pos[axis] -= inc - lo;
+      if (axis === 'y') { if (amt < 0) player.onGround = true; player.vel.y = 0; }
+      return false;
+    }
   }
   return true;
 }
-function inWater() {
-  return getB(Math.floor(player.pos.x), Math.floor(player.pos.y + 0.4), Math.floor(player.pos.z)) === 17;
+function inWater() {   // water-fix-v1: feet or waist in water counts
+  const x = Math.floor(player.pos.x), z = Math.floor(player.pos.z);
+  return getB(x, Math.floor(player.pos.y + 0.2), z) === 17 ||
+         getB(x, Math.floor(player.pos.y + 1.0), z) === 17;
 }
+function headInWater() {
+  return getB(Math.floor(player.pos.x), Math.floor(player.pos.y + 1.55), Math.floor(player.pos.z)) === 17;
+}
+let airLeft = 20, airToastShown = false;   // friendly air: no drowning death
 
 // ---- character (third-person toggle / pet / mobs) -------------------------
 const SKINS = {
@@ -1402,7 +1443,7 @@ function spawnMobs() {
     const x = 8 + rng() * (L.W - 16), z = 8 + rng() * (L.D - 16);
     g.position.set(x, surfaceY(x, z), z);
     g.visible = false; scene.add(g);
-    mobs.push({ g, kind: 'slime', dir: 0, t: rng() * 2, hop: 0 });
+    mobs.push({ g, kind: 'slime', dir: 0, t: rng() * 2, hop: 0, hp: 3, maxHp: 3, hitCd: 0, flashT: 0, respawnT: 0 }); // combat-fix-v1
   }
 }
 let petMesh = null;
@@ -1424,15 +1465,15 @@ function refreshPet() {
 const NPC_DEFS = [
   { name: 'Bram', role: 'Miner', skin: 'miner', anchor: 'cave', act: 'mine', tool: 'gold',
     tips: ['Dig deep for diamond! 💎', 'The Crystal Cave glows at night ✨', 'Gold pickaxe = 7x faster!'] },
-  { name: 'Flora', role: 'Farmer', skin: 'farmer', anchor: 'village', act: 'wander', tool: 'wood',
+  { name: 'Flora', role: 'Farmer', skin: 'farmer', anchor: 'village', act: 'plant', tool: 'wood',
     tips: ['Apples fall from leaves 🍎', 'Plant flowers, earn coins!', 'Rain makes rainbows 🌈'] },
-  { name: 'Sir Roland', role: 'Knight', skin: 'knight', anchor: 'village', act: 'wander', tool: 'iron',
+  { name: 'Sir Roland', role: 'Knight', skin: 'knight', anchor: 'village', act: 'patrol', tool: 'iron',
     tips: ['King Slime comes at night 👑', 'Bonk him with MINE!', 'Quests give free coins 🏆'] },
-  { name: 'Kiko', role: 'Ninja', skin: 'ninja', anchor: 'forest', act: 'wander', tool: 'stone',
+  { name: 'Kiko', role: 'Ninja', skin: 'ninja', anchor: 'forest', act: 'run', tool: 'stone',
     tips: ['Sprint: double-tap joystick!', 'Slide MINE finger to turn 👀', 'Chests hide in biomes 🎁'] },
-  { name: 'Queen Lila', role: 'Royal', skin: 'royal', anchor: 'hill', act: 'wander', tool: 'diamond',
+  { name: 'Queen Lila', role: 'Royal', skin: 'royal', anchor: 'hill', act: 'fly', tool: 'diamond',
     tips: ['Build me a castle! 🏰', 'Glow blocks shine at night ✨', 'Daily chest in Quests 🎁'] },
-  { name: 'Ezra', role: 'Explorer', skin: 'explorer', anchor: 'river', act: 'wander', tool: 'wood',
+  { name: 'Ezra', role: 'Explorer', skin: 'explorer', anchor: 'river', act: 'explore', tool: 'wood',
     tips: ['Follow the river south! 🏞️', 'A waterfall hides nearby…', 'Catch falling stars 🌠'] },
   { name: 'Berta', role: 'Builder', skin: 'builder', anchor: 'spawn', act: 'build', tool: 'iron',
     tips: ['Hold PLACE to build fast 🧱', 'Craft planks from logs!', 'Torches light your house 🔦'] },
@@ -1447,7 +1488,7 @@ function speechSprite(text) {
   g.fillStyle = '#263238'; g.font = 'bold 37px system-ui'; g.textAlign = 'center';
   g.fillText(text, 256, 58, 480);
   const tex = new THREE.CanvasTexture(c);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true }));
   sp.scale.set(3.1, 0.67, 1); sp.position.y = 2.85; sp.visible = false;
   return sp;
 }
@@ -1465,7 +1506,7 @@ function spawnNPCs() {
   const defs = S.worldKind === 'sky' ? NPC_DEFS.slice(0, 3) : NPC_DEFS;
   defs.forEach((def, i) => {
     const g = makeCharacter(def.skin, def.tool);
-    g.add(nameTag(def.name + ' · NPC'));
+    const tag = nameTag(def.name + ' · NPC'); g.add(tag);
     const bubble = speechSprite(def.tips[0]);
     g.add(bubble);
     const a = npcAnchor(def.anchor);
@@ -1473,28 +1514,203 @@ function spawnNPCs() {
     const z = Math.max(3, Math.min(L.D - 3, a.z + (i % 2) * 2));
     g.position.set(x, surfaceY(x, z), z);
     scene.add(g);
-    npcs.push({ def, g, bubble, home: { x, z }, tx: x, tz: z,
-      state: 'idle', t: 1 + Math.random() * 3, walk: Math.random() * 6,
-      tipIdx: 0, bubbleT: 0, actT: 0 });
+    npcs.push({ def, g, bubble, tag, home: { x, z }, tx: x, tz: z,
+      state: 'idle', t: 0.6 + Math.random() * 2, walk: Math.random() * 6,
+      tipIdx: 0, bubbleT: 0, actT: 0, vy: 0, onGround: true,
+      flying: false, mineTarget: null, crack: 0, crackMesh: null,
+      blueprint: null, bpIdx: 0, plot: null, steerSide: 0 });
   });
+}
+/* npc-actors-v2 (Mark 2026-12-20): NPCs act like real players — walk/run
+   with steering + jumping, smooth turning, arm/leg/pickaxe swing, REAL
+   mining (crack progress, debris, sound, block actually breaks) and REAL
+   building (Berta raises a house block by block; Flora plants flowers;
+   Roland places torches on patrol; Kiko sprints/hops; Lila levitates).
+   Edits go through setB(record) so they persist + sync like player edits,
+   globally rate-limited, only inside each NPC's own work area, never
+   breaking placed/structure blocks or anything near the player.
+   Name tags stay "Name · NPC" — not fake players. */
+const npcStats = { mined: 0, placed: 0, edits: 0 };
+let npcEditBudgetAt = 0;
+function npcCanEdit() {
+  const now = performance.now();
+  if (now < npcEditBudgetAt) return false;
+  npcEditBudgetAt = now + 2200;   // max ~1 NPC edit / 2.2 s across all NPCs
+  return true;
+}
+const NPC_MINEABLE = new Set([1, 2, 3, 4, 10, 11, 12, 13, 19, 20]);
+function npcHouseBlueprint() {
+  // Berta's cottage: floor, walls with door/window gaps, roof, torch
+  const b = [];
+  for (let dx = 0; dx < 5; dx++) for (let dz = 0; dz < 4; dz++)
+    b.push([dx, 0, dz, 7]);
+  for (let dy = 1; dy <= 2; dy++) {
+    for (let dx = 0; dx < 5; dx++) {
+      if (!(dy <= 2 && dx === 2)) b.push([dx, dy, 0, 7]);        // front + door gap
+      if (!(dy === 2 && dx === 2)) b.push([dx, dy, 3, 7]);       // back + window
+    }
+    for (let dz = 1; dz < 3; dz++) {
+      if (!(dy === 2 && dz === 1)) b.push([0, dy, dz, 7]);
+      b.push([4, dy, dz, 7]);
+    }
+  }
+  b.push([2, 2, 3, 8]);                                            // glass window
+  for (let dx = -1; dx < 6; dx++) for (let dz = -1; dz < 5; dz++)
+    if (dx === -1 || dx === 5 || dz === -1 || dz === 4) b.push([dx, 3, dz, 9]);
+  for (let dx = 0; dx < 5; dx++) for (let dz = 0; dz < 4; dz++)
+    b.push([dx, 4, dz, 9]);
+  b.push([1, 2, 1, 28]);                                           // torch inside
+  return b;
+}
+function npcPickMineTarget(n) {
+  // nearest exposed natural block in own area, not near the player
+  let best = null, bestD = 1e9;
+  const hx = Math.floor(n.home.x), hz = Math.floor(n.home.z);
+  for (let dx = -11; dx <= 11; dx++) for (let dz = -11; dz <= 11; dz++) {
+    const x = hx + dx, z = hz + dz;
+    if (Math.hypot(x - player.pos.x, z - player.pos.z) < 3.5) continue;
+    const gy = groundY(x, z);
+    for (let y = gy - 1; y >= Math.max(2, gy - 3); y--) {
+      const id = getB(x, y, z);
+      if (!NPC_MINEABLE.has(id)) continue;
+      const exposed = !getB(x + 1, y, z) || !getB(x - 1, y, z) ||
+        !getB(x, y, z + 1) || !getB(x, y, z - 1) || !getB(x, y + 1, z);
+      if (!exposed) continue;
+      const d = Math.hypot(x - n.g.position.x, z - n.g.position.z) +
+        (id >= 10 && id <= 13 ? -6 : 0);           // prefer ores
+      if (d < bestD) { bestD = d; best = { x, y, z, id }; }
+      break;
+    }
+  }
+  return best;
+}
+function npcFace(n, tx, tz, dt, rate) {
+  const want = Math.atan2(tx - n.g.position.x, tz - n.g.position.z);
+  let d = want - n.g.rotation.y;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  n.g.rotation.y += d * Math.min(1, dt * (rate || 7));
+  return Math.abs(d);
+}
+function npcMove(n, dt, speed) {
+  // steering + jump physics toward (n.tx, n.tz); returns distance left
+  const p = n.g.position;
+  let dx = n.tx - p.x, dz = n.tz - p.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.35) return dist;
+  dx /= dist; dz /= dist;
+  // probe ahead: water / high wall -> steer aside; ledge -> jump
+  const ax = p.x + dx * 1.15, az = p.z + dz * 1.15;
+  const aheadGround = groundY(ax, az);
+  const aheadWater = getB(Math.floor(ax), Math.floor(aheadGround), Math.floor(az)) === 17 ||
+    aheadGround <= L.SEA;
+  const rise = aheadGround - p.y;
+  if ((aheadWater || rise > 2.3) && !n.flying) {
+    const side = n.steerSide || (n.steerSide = Math.random() < 0.5 ? 1 : -1);
+    const px = -dz * side, pz = dx * side;
+    dx = dx * 0.35 + px * 0.95; dz = dz * 0.35 + pz * 0.95;
+    const m = Math.hypot(dx, dz); dx /= m; dz /= m;
+  } else if (rise > 0.55 && rise <= 2.3 && n.onGround && !n.flying) {
+    n.vy = 8.4; n.onGround = false;                 // jump the obstacle
+  }
+  npcFace(n, p.x + dx, p.z + dz, dt, 8);
+  p.x = Math.max(2.5, Math.min(L.W - 2.5, p.x + dx * speed * dt));
+  p.z = Math.max(2.5, Math.min(L.D - 2.5, p.z + dz * speed * dt));
+  n.walk += dt * speed * 3.4;
+  // stuck detection -> hop + sidestep
+  n.stuckT = (n.stuckT || 0) + dt;
+  if (n.stuckT > 1.6) {
+    if (Math.hypot(p.x - (n.lastX || 0), p.z - (n.lastZ || 0)) < 0.25 && n.onGround) {
+      n.vy = 8.4; n.onGround = false; n.steerSide = -(n.steerSide || 1);
+    }
+    n.lastX = p.x; n.lastZ = p.z; n.stuckT = 0;
+  }
+  return dist;
+}
+function npcPhysics(n, dt, now) {
+  const p = n.g.position;
+  const gy = groundY(p.x, p.z);
+  if (n.flying) {
+    const targetY = gy + 3.2 + Math.sin(now * 0.0016 + n.walk) * 0.5;
+    p.y += (targetY - p.y) * Math.min(1, dt * 2.2);
+    n.vy = 0; n.onGround = false;
+    if (Math.random() < dt * 6)
+      burst(p.x, p.y + 0.4, p.z, 0xce93d8, 1, 0.7, 0.25);
+    return;
+  }
+  const inWaterNpc = getB(Math.floor(p.x), Math.floor(p.y + 0.4), Math.floor(p.z)) === 17;
+  if (inWaterNpc) {                                  // swim: bob + push to shore target
+    p.y += ((L.SEA + 0.55 + Math.sin(now * 0.005 + n.walk) * 0.12) - p.y) * Math.min(1, dt * 4);
+    n.vy = 0; n.onGround = false;
+    return;
+  }
+  n.vy -= 26 * dt;
+  p.y += n.vy * dt;
+  if (p.y <= gy) {
+    if (!n.onGround && n.vy < -3 && Math.hypot(player.pos.x - p.x, player.pos.z - p.z) < 13)
+      sfx.step('dirt');
+    p.y = gy; n.vy = 0; n.onGround = true;
+  } else if (p.y - gy < 0.02) { p.y = gy; n.onGround = true; }
+  else n.onGround = false;
+  // smooth 1-block step-up while walking (no teleport snap)
+  if (n.onGround && gy - p.y > 0.02 && gy - p.y <= 1.05) p.y = gy;
+}
+function npcSwing(n, dt, speedNorm, working) {
+  const u = n.g.userData;
+  if (working) {
+    n.actT += dt;
+    const swing = Math.sin(n.actT * 8.2);
+    u.armR.rotation.x = -1.85 + swing * 1.05;        // pickaxe swing
+    u.armL.rotation.x = -1.25 + swing * 0.65;
+    u.legL.rotation.x = 0.14; u.legR.rotation.x = -0.14;
+    n.g.rotation.x = Math.sin(n.actT * 8.2) * 0.045;
+  } else if (speedNorm > 0.05) {
+    const sw = Math.sin(n.walk) * (0.55 + speedNorm * 0.35);
+    u.legL.rotation.x = sw; u.legR.rotation.x = -sw;
+    u.armL.rotation.x = -sw * 0.9; u.armR.rotation.x = sw * 0.9;
+    n.g.rotation.x = speedNorm * 0.09;               // run lean
+    n.g.position.y += Math.abs(Math.sin(n.walk)) * 0.035 * speedNorm;
+  } else {
+    u.armL.rotation.x = Math.sin(performance.now() * 0.002 + n.walk) * 0.13;
+    u.armR.rotation.x = -Math.sin(performance.now() * 0.002 + n.walk) * 0.13;
+    u.legL.rotation.x *= 0.8; u.legR.rotation.x *= 0.8;
+    n.g.rotation.x = 0;
+  }
+}
+function npcWorkEdit(n, x, y, z, id) {
+  if (!npcCanEdit()) return false;
+  if (Math.hypot(x - player.pos.x, z - player.pos.z) < 2.2) return false;
+  setB(x, y, z, id);                                 // persists + syncs like a player edit
+  npcStats.edits++;
+  if (id === 0) npcStats.mined++; else npcStats.placed++;
+  return true;
 }
 function updateNPCs(dt, now) {
   for (const n of npcs) {
     if (n.frozen) continue;
-    const dx = player.pos.x - n.g.position.x, dz = player.pos.z - n.g.position.z;
-    const distP = Math.hypot(dx, dz);
+    const p = n.g.position;
+    const distP = Math.hypot(player.pos.x - p.x, player.pos.z - p.z);
+    if (distP > 78) { n.skipT = (n.skipT || 0) + dt; if (n.skipT < 0.5) continue; dt = n.skipT; n.skipT = 0; }
     const u = n.g.userData;
+    /* camera-fix-v1: name tag / bubble never fill the screen up close,
+       and NPCs keep personal space so they cannot wedge the player */
+    if (n.tag) n.tag.visible = distP > 3;
+    if (distP <= 3) n.bubble.visible = false;
+    if (distP < 1.7 && !n.flying) {
+      const away = Math.atan2(p.x - player.pos.x, p.z - player.pos.z);
+      p.x += Math.sin(away) * dt * 2.4;
+      p.z += Math.cos(away) * dt * 2.4;
+    }
     n.t -= dt; n.bubbleT -= dt;
     if (n.bubbleT <= 0) n.bubble.visible = false;
-    if (distP < 6.5) {
-      // react: face the player, wave, show a tip occasionally
-      n.g.rotation.y = Math.atan2(dx, dz);
+    const nearPlayer = distP < 6.5;
+    if (nearPlayer && (n.state === 'idle' || n.state === 'walk')) {
+      npcFace(n, player.pos.x, player.pos.z, dt, 6);
       u.armR.rotation.x = -2.6 + Math.sin(now * 0.012) * 0.55;   // wave
       u.armL.rotation.x = Math.sin(now * 0.004) * 0.12;
       u.legL.rotation.x = 0; u.legR.rotation.x = 0;
-      n.g.position.y = groundY(n.g.position.x, n.g.position.z) +
-        Math.abs(Math.sin(now * 0.006)) * 0.05;
-      if (!n.bubble.visible && Math.random() < dt * 0.22) {
+      npcPhysics(n, dt, now);
+      if (!n.bubble.visible && Math.random() < dt * 0.2) {
         n.tipIdx = (n.tipIdx + 1) % n.def.tips.length;
         const fresh = speechSprite(n.def.tips[n.tipIdx]);
         n.g.remove(n.bubble); n.bubble = fresh; n.g.add(fresh);
@@ -1502,50 +1718,148 @@ function updateNPCs(dt, now) {
       }
       continue;
     }
-    if (n.t <= 0) {
+    let speedNorm = 0, working = false;
+    if (n.t <= 0 && n.state !== 'mine' && n.state !== 'build') {
       const roll = Math.random();
-      n.state = roll < 0.45 ? 'walk' : (n.def.act === 'wander' ? 'idle' : n.def.act);
-      n.t = 2.2 + Math.random() * 3.4;
-      if (n.state === 'walk') {
-        n.tx = Math.max(3, Math.min(L.W - 3, n.home.x + (Math.random() - 0.5) * 17));
-        n.tz = Math.max(3, Math.min(L.D - 3, n.home.z + (Math.random() - 0.5) * 17));
+      const act = n.def.act;
+      n.state = roll < 0.34 ? 'walk' : act;
+      n.t = 3 + Math.random() * 4;
+      n.flying = false;
+      if (n.state === 'walk' || n.state === 'patrol' || n.state === 'run' || n.state === 'explore') {
+        const r = act === 'explore' ? 30 : 15;
+        n.tx = Math.max(3, Math.min(L.W - 3, n.home.x + (Math.random() - 0.5) * 2 * r));
+        n.tz = Math.max(3, Math.min(L.D - 3, n.home.z + (Math.random() - 0.5) * 2 * r));
+        n.steerSide = 0;
       }
+      if (n.state === 'fly') n.flying = true;
+      if (n.state === 'mine') { n.mineTarget = null; n.crack = 0; }
+      if (n.state === 'build' && !n.blueprint) {
+        n.blueprint = npcHouseBlueprint(); n.bpIdx = 0;
+        n.plot = { x: Math.floor(n.home.x) + 3, z: Math.floor(n.home.z) + 2 };
+        n.plot.y = groundY(n.plot.x + 2, n.plot.z + 2);
+      }
+      if (n.state === 'plant' || n.state === 'patrol') n.actT = 0;
     }
-    if (n.state === 'walk') {
-      const wx = n.tx - n.g.position.x, wz = n.tz - n.g.position.z;
-      const wd = Math.hypot(wx, wz);
-      if (wd < 0.4) { n.state = 'idle'; n.t = 1.4; }
-      else {
-        const sp = 1.55;
-        n.g.position.x += wx / wd * sp * dt;
-        n.g.position.z += wz / wd * sp * dt;
-        n.g.rotation.y = Math.atan2(wx, wz);
-        n.walk += dt * 8.5;
-        const sw = Math.sin(n.walk) * 0.62;
-        u.legL.rotation.x = sw; u.legR.rotation.x = -sw;
-        u.armL.rotation.x = -sw; u.armR.rotation.x = sw;
+    switch (n.state) {
+      case 'walk': case 'patrol': case 'explore': case 'run': case 'fly': {
+        const speed = n.state === 'run' ? 4.6 : n.state === 'explore' ? 3.6 :
+          n.state === 'fly' ? 3.1 : 2.25;
+        const left = npcMove(n, dt, speed);
+        speedNorm = Math.min(1, speed / 4.6);
+        if (n.state === 'run' && n.onGround && Math.random() < dt * 0.55) {
+          n.vy = 8.6; n.onGround = false;           // parkour hops
+        }
+        if (left < 0.5) { n.state = 'idle'; n.t = 1.2 + Math.random() * 2; n.flying = false; }
+        if (n.state === 'patrol' && Math.random() < dt * 0.16) {
+          // Roland drops a torch on dark ground near his patrol
+          const tx = Math.floor(p.x + Math.sin(n.g.rotation.y) * 1.4);
+          const tz = Math.floor(p.z + Math.cos(n.g.rotation.y) * 1.4);
+          const ty = groundY(tx, tz);
+          if (!getB(tx, ty, tz) && getB(tx, ty - 1, tz) === 1)
+            if (npcWorkEdit(n, tx, ty, tz, 28)) {
+              burst(tx + 0.5, ty + 0.4, tz + 0.5, 0xffb74d, 5, 1.2);
+              if (distP < 14) sfx.place('wood');
+            }
+        }
+        break;
       }
-      n.g.position.y = groundY(n.g.position.x, n.g.position.z);
-    } else if (n.state === 'mine' || n.state === 'build') {
-      // work animation: repeated arm swings + particles at the ground
-      n.actT += dt;
-      const swing = Math.sin(n.actT * 7.5);
-      u.armR.rotation.x = -1.7 + swing * 0.95;
-      u.armL.rotation.x = -1.2 + swing * 0.6;
-      u.legL.rotation.x = 0.12; u.legR.rotation.x = -0.12;
-      n.g.position.y = groundY(n.g.position.x, n.g.position.z);
-      if (Math.random() < dt * 3.2) {
-        const fx = n.g.position.x + Math.sin(n.g.rotation.y) * 0.9;
-        const fz = n.g.position.z + Math.cos(n.g.rotation.y) * 0.9;
-        burst(fx, n.g.position.y + 0.25, fz,
-          n.state === 'mine' ? 0x9e9e9e : 0xffb74d, 3, 1.3);
+      case 'mine': {
+        if (!n.mineTarget || getB(n.mineTarget.x, n.mineTarget.y, n.mineTarget.z) !== n.mineTarget.id) {
+          n.mineTarget = npcPickMineTarget(n); n.crack = 0;
+          if (!n.mineTarget) { n.state = 'idle'; n.t = 2; break; }
+        }
+        const mt = n.mineTarget;
+        const standD = Math.hypot(mt.x + 0.5 - p.x, mt.z + 0.5 - p.z);
+        if (standD > 1.9) {
+          n.tx = mt.x + 0.5; n.tz = mt.z + 0.5;
+          npcMove(n, dt, 2.7); speedNorm = 0.6;
+        } else {
+          npcFace(n, mt.x + 0.5, mt.z + 0.5, dt, 9);
+          working = true;
+          const toolSpeed = { wood: 1.6, stone: 2.6, iron: 4, gold: 6.5, diamond: 9 }[n.def.tool] || 2;
+          n.crack += dt * toolSpeed / (L.BLOCKS[mt.id].hard || 1);
+          if (!n.crackMesh) {
+            n.crackMesh = new THREE.Mesh(new THREE.BoxGeometry(1.04, 1.04, 1.04),
+              new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, wireframe: true }));
+            scene.add(n.crackMesh);
+          }
+          n.crackMesh.visible = true;
+          n.crackMesh.position.set(mt.x + 0.5, mt.y + 0.5, mt.z + 0.5);
+          n.crackMesh.material.opacity = 0.15 + Math.min(0.6, n.crack * 0.6);
+          const s = 0.55 + Math.min(0.49, n.crack * 0.49);
+          n.crackMesh.scale.set(s, s, s);
+          if (Math.random() < dt * 7) {
+            burst(mt.x + 0.5, mt.y + 0.6, mt.z + 0.5, BLOCK_COLOR[mt.id] || 0x999999, 3, 1.7);
+            if (distP < 14) sfx.hit(matOf(mt.id));
+          }
+          if (n.crack >= 1) {
+            if (npcWorkEdit(n, mt.x, mt.y, mt.z, 0)) {
+              burst(mt.x + 0.5, mt.y + 0.5, mt.z + 0.5, BLOCK_COLOR[mt.id] || 0x999999, 14, 3.2);
+              if (distP < 15) sfx.break(matOf(mt.id));
+              n.mineTarget = null; n.crack = 0;
+              if (n.crackMesh) n.crackMesh.visible = false;
+              if (Math.random() < 0.3) { n.state = 'idle'; n.t = 1.6; }
+            } else n.crack = 0.92;                    // wait for edit budget
+          }
+        }
+        break;
       }
-    } else {
-      u.armL.rotation.x = Math.sin(now * 0.002 + n.walk) * 0.14;
-      u.armR.rotation.x = -Math.sin(now * 0.002 + n.walk) * 0.14;
-      u.legL.rotation.x = 0; u.legR.rotation.x = 0;
-      n.g.position.y = groundY(n.g.position.x, n.g.position.z);
+      case 'build': {
+        if (!n.blueprint || n.bpIdx >= n.blueprint.length) {
+          n.state = 'idle'; n.t = 7; n.blueprint = null;   // house done, admire it
+          break;
+        }
+        const [dx, dy, dz, id] = n.blueprint[n.bpIdx];
+        const bx = n.plot.x + dx, by = n.plot.y + dy, bz = n.plot.z + dz;
+        if (getB(bx, by, bz) === id) { n.bpIdx++; break; }
+        const standD = Math.hypot(bx + 0.5 - p.x, bz + 0.5 - p.z);
+        if (standD > 2.4 || Math.abs(by - p.y) > 3.4) {
+          n.tx = bx + 0.5; n.tz = bz + 0.5;
+          npcMove(n, dt, 2.9); speedNorm = 0.65;
+          if (by - p.y > 1.6 && n.onGround && standD < 3.2) { n.vy = 8.4; n.onGround = false; }
+        } else {
+          npcFace(n, bx + 0.5, bz + 0.5, dt, 9);
+          working = true;
+          n.actT += dt;
+          if (n.actT > 0.85) {
+            const cur = getB(bx, by, bz);
+            if (!cur || cur === 17 || cur === 23) {
+              if (npcWorkEdit(n, bx, by, bz, id)) {
+                burst(bx + 0.5, by + 0.5, bz + 0.5, BLOCK_COLOR[id] || 0xffb74d, 6, 1.6);
+                if (distP < 14) sfx.place(matOf(id));
+                n.bpIdx++; n.actT = 0;
+              }
+            } else { n.bpIdx++; n.actT = 0; }       // something else there, skip
+          }
+        }
+        break;
+      }
+      case 'plant': {
+        n.actT += dt;
+        if (n.actT > 1.4) {
+          n.actT = 0;
+          const tx = Math.floor(p.x + (Math.random() - 0.5) * 5);
+          const tz = Math.floor(p.z + (Math.random() - 0.5) * 5);
+          const ty = groundY(tx, tz);
+          if (getB(tx, ty - 1, tz) === 1 && !getB(tx, ty, tz)) {
+            npcFace(n, tx + 0.5, tz + 0.5, dt, 9);
+            if (npcWorkEdit(n, tx, ty, tz, 23)) {
+              burst(tx + 0.5, ty + 0.4, tz + 0.5, 0xf48fb1, 6, 1.3);
+              if (distP < 12) sfx.place('leaves');
+            }
+          }
+          n.tx = n.home.x + (Math.random() - 0.5) * 12;
+          n.tz = n.home.z + (Math.random() - 0.5) * 12;
+        }
+        const left = npcMove(n, dt, 1.9); speedNorm = 0.42;
+        if (left < 0.5) n.t = Math.min(n.t, 0.4);
+        break;
+      }
+      default: break; // idle
     }
+    if (n.state !== 'mine' && n.crackMesh) n.crackMesh.visible = false;
+    npcPhysics(n, dt, now);
+    npcSwing(n, dt, speedNorm, working);
   }
 }
 
@@ -1564,7 +1878,8 @@ function burst(x, y, z, color, n, spread, vyScale) {
 const BLOCK_COLOR = { 1: 0x58a83c, 2: 0x7a5230, 3: 0x7d7d7d, 4: 0xe3d59b, 5: 0x6b4a2a,
   6: 0x3d7a2a, 7: 0xb08a4e, 8: 0xcfeef5, 9: 0x9a4a3a, 10: 0x424242, 11: 0xd8b28a,
   12: 0xffd93b, 13: 0x5ff2e0, 14: 0xffe082, 15: 0xe040fb, 16: 0xe64a19, 19: 0xffffff, 20: 0x9575cd,
-  21: 0xf48fb1, 22: 0xef6c00, 23: 0xff5252, 24: 0xffd740, 25: 0x2e7d32, 26: 0xd9c08a };
+  21: 0xf48fb1, 22: 0xef6c00, 23: 0xff69b4, 24: 0xffd740, 25: 0x2e7d32, 26: 0xd9c08a,
+  28: 0xff9800, 29: 0x8a8a8a, 30: 0x8a5a33 };
 
 // ---- held item (first-person viewmodel) -------------------------------------
 let swingT = 0;
@@ -1755,6 +2070,12 @@ function lookDir() {
     -Math.cos(player.yaw) * Math.cos(player.pitch));
 }
 function eyePos() { return new THREE.Vector3(player.pos.x, player.pos.y + 1.62, player.pos.z); }
+function aimedAt(pos) {   // combat-fix-v1: generous aim cone, like King bonk
+  const d = lookDir();
+  const to = Math.atan2(player.pos.x - pos.x, player.pos.z - pos.z);
+  const diff = Math.abs(((Math.atan2(-d.x, -d.z) - to) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+  return diff < 0.95;
+}
 function targetBlock() {
   const e = eyePos(), d = lookDir();
   return L.raycast(getB, e.x, e.y, e.z, d.x, d.y, d.z, 6.5);
@@ -1830,9 +2151,15 @@ function placeBlock() {
   if (!L.inBounds(x, y, z)) return;
   const cur = getB(x, y, z);
   if (cur && cur !== 17) return;
-  // don't place inside the player
-  const px = Math.floor(player.pos.x), pz = Math.floor(player.pos.z);
-  if (x === px && z === pz && (y === Math.floor(player.pos.y) || y === Math.floor(player.pos.y + 1))) return;
+  // collision-fix-v1: never trap the player — full AABB overlap test
+  if (!(L.BLOCKS[id] && L.BLOCKS[id].passable)) {
+    const r = 0.32;
+    if (x + 1 > player.pos.x - r && x < player.pos.x + r &&
+        z + 1 > player.pos.z - r && z < player.pos.z + r &&
+        y + 1 > player.pos.y && y < player.pos.y + 1.8) {
+      toast('Too close — step back to place there'); return;
+    }
+  }
   S.inv[id]--; S.stats.placed++;
   setB(x, y, z, id);
   sfx.place(matOf(id)); swingT = 1; renderHotbar(); save(); checkQuests();
@@ -1862,16 +2189,21 @@ let sprintArmed = false;
 function joyStart(id, e) {
   if (joyId !== null) return;
   const now = performance.now();
-  sprintArmed = now - lastJoyTap < 320;   // double-tap joystick = sprint
+  sprintArmed = now - lastJoyTap < 450;   // double-tap joystick = sprint
+  if (sprintArmed) pressJump();           // jump-fix-v3: …and backup JUMP input
   lastJoyTap = now;
   joyId = id; joyMove(e);
 }
 joy.addEventListener('pointerdown', e => {
   e.preventDefault();
-  try { joy.setPointerCapture(e.pointerId); } catch (err) {}
+  /* jump-fix-v3: NO setPointerCapture anywhere — in Telegram iOS
+     WKWebView capture can throw/swallow the matching up/cancel and
+     wedge multi-touch tracking. Window-level move/up listeners below
+     track the finger without capture. */
   joyStart('p' + e.pointerId, e);
 });
 joy.addEventListener('pointermove', e => { if ('p' + e.pointerId === joyId) joyMove(e); });
+addEventListener('pointermove', e => { if ('p' + e.pointerId === joyId) joyMove(e); });
 joy.addEventListener('touchstart', e => {
   e.preventDefault();
   for (const t of e.changedTouches) joyStart('t' + t.identifier, t);
@@ -1882,6 +2214,8 @@ joy.addEventListener('touchmove', e => {
 const joyEnd = id => { if (id === joyId) { joyId = null; sprinting = false; joyVec = { x: 0, y: 0 }; knob.style.transform = 'translate(-50%,-50%)'; } };
 joy.addEventListener('pointerup', e => joyEnd('p' + e.pointerId));
 joy.addEventListener('pointercancel', e => joyEnd('p' + e.pointerId));
+addEventListener('pointerup', e => joyEnd('p' + e.pointerId));
+addEventListener('pointercancel', e => joyEnd('p' + e.pointerId));
 joy.addEventListener('touchend', e => { for (const t of e.changedTouches) joyEnd('t' + t.identifier); });
 joy.addEventListener('touchcancel', e => { for (const t of e.changedTouches) joyEnd('t' + t.identifier); });
 
@@ -1937,36 +2271,59 @@ document.addEventListener('touchcancel', e => {
   for (const t of e.changedTouches) lookEnd('t' + t.identifier);
 });
 
-/* controls-fix-v2: iOS-proof buttons. A quick tap can start+end between
-   two animation frames on a busy phone, so jump presses are buffered;
-   pointer capture stops pointerleave cancelling a held button; a
-   touchstart fallback (deduped) covers Telegram iOS webview quirks. */
-function pressBtn(id, down, up, onDrag) {
+/* jump-fix-v3 (2026-12-20, Mark iPhone regression): buttons bind to
+   touchstart + pointerdown + click with dedupe and NO pointer capture
+   (WKWebView capture can swallow up/cancel and wedge tracking).
+   Releases are heard on window too, and a 4 s safety release stops a
+   lost up-event leaving a button stuck. Presses flash visibly. */
+function pressBtn(id, down, up, onDrag, holdMs) {   // combat-fix-v1: long holds allowed for MINE
   const el = $(id); if (!el) return;
-  const active = new Set(); let lastDownAt = 0;
+  const active = new Set(); let lastDownAt = 0, lastUpAt = 0, safety = null;
   const dragLast = new Map();
-  const start = (key, e) => {
-    if (e) e.preventDefault();
+  const start = (key, x, y) => {
     const now = performance.now();
-    if (active.size === 0 && now - lastDownAt < 90) return; // pointer+touch duplicate
     if (active.has(key)) return;
+    if (active.size === 0 && now - lastDownAt < 120) return; // touch+pointer duplicate
     const first = active.size === 0;
     active.add(key); lastDownAt = now;
-    if (e && e.clientX !== undefined) dragLast.set(key, { x: e.clientX, y: e.clientY });
+    if (x !== undefined) dragLast.set(key, { x, y });
     el.classList.add('pressed');
+    clearTimeout(safety);
+    safety = setTimeout(() => { active.clear(); dragLast.clear();
+      el.classList.remove('pressed'); if (up) up(); }, holdMs || 4000);
     if (first && down) down();
   };
   const end = key => {
     dragLast.delete(key);
     if (!active.delete(key)) return;
-    if (active.size === 0) { el.classList.remove('pressed'); if (up) up(); }
+    if (active.size === 0) {
+      clearTimeout(safety); lastUpAt = performance.now();
+      el.classList.remove('pressed'); if (up) up();
+    }
   };
+  el.addEventListener('touchstart', e => {
+    e.preventDefault();
+    for (const t of e.changedTouches) start('t' + t.identifier, t.clientX, t.clientY);
+  }, { passive: false });
   el.addEventListener('pointerdown', e => {
-    try { el.setPointerCapture(e.pointerId); } catch (err) {}
-    start('p' + e.pointerId, e);
+    e.preventDefault();
+    start('p' + e.pointerId, e.clientX, e.clientY);
   });
-  el.addEventListener('pointerup', e => end('p' + e.pointerId));
-  el.addEventListener('pointercancel', e => end('p' + e.pointerId));
+  el.addEventListener('click', e => {
+    /* last-resort path: only if no touch/pointer press was just handled */
+    const now = performance.now();
+    if (now - lastDownAt < 700 || now - lastUpAt < 700) return;
+    start('click', e.clientX, e.clientY);
+    setTimeout(() => end('click'), 120);
+  });
+  const touchEnd = e => { for (const t of e.changedTouches) end('t' + t.identifier); };
+  el.addEventListener('touchend', touchEnd);
+  el.addEventListener('touchcancel', touchEnd);
+  addEventListener('touchend', touchEnd);
+  addEventListener('touchcancel', touchEnd);
+  addEventListener('pointerup', e => end('p' + e.pointerId));
+  addEventListener('pointercancel', e => end('p' + e.pointerId));
+  addEventListener('blur', () => { [...active].forEach(end); });
   if (onDrag) {
     const drag = (key, x, y) => {
       if (!active.has(key)) return;
@@ -1975,38 +2332,65 @@ function pressBtn(id, down, up, onDrag) {
       onDrag(x - last.x, y - last.y);
       last.x = x; last.y = y;
     };
-    el.addEventListener('pointermove', e => drag('p' + e.pointerId, e.clientX, e.clientY));
+    addEventListener('pointermove', e => drag('p' + e.pointerId, e.clientX, e.clientY));
     el.addEventListener('touchmove', e => {
       for (const t of e.changedTouches) drag('t' + t.identifier, t.clientX, t.clientY);
     }, { passive: true });
-    // touchstart needs coordinates for drag origin
-    el.addEventListener('touchstart', e => {
-      for (const t of e.changedTouches)
-        if (active.has('t' + t.identifier)) dragLast.set('t' + t.identifier, { x: t.clientX, y: t.clientY });
-    }, { passive: true });
   }
-  el.addEventListener('touchstart', e => {
-    for (const t of e.changedTouches) start('t' + t.identifier, e);
-  }, { passive: false });
-  const touchEnd = e => { for (const t of e.changedTouches) end('t' + t.identifier); };
-  el.addEventListener('touchend', touchEnd);
-  el.addEventListener('touchcancel', touchEnd);
   el.addEventListener('contextmenu', e => e.preventDefault());
 }
+/* jump-fix-v3: jump impulse fires IMMEDIATELY in the press handler, not
+   only on the next animation frame. The 112x112 world can drop a phone
+   to a few fps; a 350 ms frame-polled buffer expired between frames and
+   the tap vanished. Buffer is now 800 ms as backstop, coyote 250 ms,
+   plus a standing-probe so slopes/leaves/shallow water still jump. */
 let jumpHeld = false, jumpBufferUntil = 0, flyUpHeld = false, flyDownHeld = false;
+let lastGroundAt = 0, jumpPressCount = 0;
+function standingProbe() {
+  const p = player.pos, r = 0.3;
+  for (const dx of [-r, 0, r]) for (const dz of [-r, 0, r])
+    if (solidAt(p.x + dx, p.y - 0.55, p.z + dz)) return true;
+  return false;
+}
+function tryJump() {
+  if (player.fly) return false;
+  if (inWater()) { player.vel.y = Math.max(player.vel.y, 5.6); return true; }
+  const grounded = player.onGround || standingProbe() ||
+    performance.now() - lastGroundAt < 250;
+  if (!grounded || player.vel.y > 3) return false;
+  player.vel.y = 8.8; player.onGround = false; jumpBufferUntil = 0;
+  lastGroundAt = 0;
+  if (typeof step !== 'undefined') step._jumpDip = 0.09;
+  sfx.jump();
+  if (tg && tg.HapticFeedback) try { tg.HapticFeedback.impactOccurred('light'); } catch (e) {}
+  return true;
+}
+let jumpBtnHeld = false;
+function pressJump() {
+  jumpPressCount++;
+  jumpHeld = true;
+  jumpBufferUntil = performance.now() + 800;
+  /* double-tap-joystick path has no button release: auto-release so
+     jumpHeld never sticks (would bunny-hop / fly up forever) */
+  setTimeout(() => { if (!jumpBtnHeld) jumpHeld = false; }, 280);
+  const btn = $('btn-jump');
+  if (btn) { btn.classList.add('jumpflash');
+    setTimeout(() => btn.classList.remove('jumpflash'), 180); }
+  tryJump();
+}
 pressBtn('btn-jump',
-  () => { jumpHeld = true; jumpBufferUntil = performance.now() + 350; },
-  () => { jumpHeld = false; });
+  () => { jumpBtnHeld = true; pressJump(); },
+  () => { jumpBtnHeld = false; jumpHeld = false; });
 let placeHeld = false, placeTimer = 0;
 pressBtn('btn-break', () => breakHeld = true,
   () => { breakHeld = false; breakProgress = 0; },
-  (dx, dy) => rotateLook(dx, dy));   // slide MINE finger to turn while mining
+  (dx, dy) => rotateLook(dx, dy), 20000);   // slide to turn; 20 s hold for hard blocks/combat
 pressBtn('btn-place',
   () => { placeHeld = true; placeTimer = 0.24; placeBlock(); },
   () => { placeHeld = false; },
-  (dx, dy) => rotateLook(dx, dy));   // slide PLACE finger to turn while building
-pressBtn('btn-fly-up', () => flyUpHeld = true, () => flyUpHeld = false);
-pressBtn('btn-fly-down', () => flyDownHeld = true, () => flyDownHeld = false);
+  (dx, dy) => rotateLook(dx, dy), 20000);   // slide to turn while building
+pressBtn('btn-fly-up', () => flyUpHeld = true, () => flyUpHeld = false, null, 20000);
+pressBtn('btn-fly-down', () => flyDownHeld = true, () => flyDownHeld = false, null, 20000);
 function toggleFly() {
   player.fly = !player.fly;
   player.vel.y = player.fly ? 3.2 : 0;   // visible lift so FLY clearly does something
@@ -2729,8 +3113,8 @@ function nameTag(name) {
   g.fillStyle = '#fff'; g.font = 'bold 26px system-ui'; g.textAlign = 'center';
   g.fillText(String(name).slice(0, 16), 128, 37);
   const tex = new THREE.CanvasTexture(c);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-  sp.scale.set(1.7, 0.37, 1); sp.position.y = 2.25;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true }));
+  sp.scale.set(1.35, 0.3, 1); sp.position.y = 2.2;
   return sp;
 }
 function mpPeerMesh(id, name, skin, tool) {
@@ -2905,7 +3289,11 @@ addEventListener('beforeunload', () => mpPublish('bye', { from: mpMyId }));
 let last = performance.now(), walkCycle = 0, hintShown = false;
 function step(now) {
   requestAnimationFrame(step);
-  let dt = Math.min(0.05, (now - last) / 1000); last = now;
+  /* jump-fix-v3: physics gets up to 120 ms of real time in substeps, so
+     a phone at 5-10 fps in the 112x112 world no longer runs in slow
+     motion and eats jump presses between frames. Visual dt stays capped. */
+  const physDt = Math.min(0.12, (now - last) / 1000);
+  let dt = Math.min(0.05, physDt); last = now;
   const sunH = updateSky(dt);
 
   // movement input
@@ -2932,6 +3320,9 @@ function step(now) {
   const moving = Math.hypot(mx, mz) > 0.12;
   if (moving) walkCycle += dt * 9;
 
+  const physSteps = Math.max(1, Math.ceil(physDt / 0.02));
+  for (let physI = 0; physI < physSteps; physI++) {
+  const dt = physDt / physSteps;
   const swim = inWater() && !player.fly;
   const jumpWanted = jumpHeld || keys.Space || performance.now() < jumpBufferUntil;
   if (player.fly) {
@@ -2939,29 +3330,30 @@ function step(now) {
       : (flyDownHeld || keys.KeyC || keys.ShiftLeft) ? -7.5 : 0;
     player.vel.y += (targetVy - player.vel.y) * Math.min(1, dt * 10);
   } else if (swim) {
-    player.vel.y += ((jumpHeld || keys.Space) ? 14 : -4) * dt;
-    player.vel.y *= 0.86;
+    // water-fix-v1: hold JUMP = swim up, release = gentle sink / float at surface
+    const wantUp = jumpHeld || keys.Space || performance.now() < jumpBufferUntil;
+    let targetVy = wantUp ? 4.8 : (headInWater() ? -1.7 : -0.25);
+    if (airLeft <= 0) targetVy = Math.max(targetVy, 3.6);   // out of air: float up, no death
+    player.vel.y += (targetVy - player.vel.y) * Math.min(1, dt * 7);
   } else {
-    player.vel.y -= 26 * dt;
-    const grounded = player.onGround || performance.now() - (step._lastGroundAt || 0) < 140; // coyote time
-    if (jumpWanted && grounded) {
-      player.vel.y = 8.6; player.onGround = false; jumpBufferUntil = 0;
-      step._jumpDip = 0.09; sfx.jump();
-      if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
-    }
+    player.vel.y = Math.max(-42, player.vel.y - 26 * dt);   // terminal velocity (collision-fix-v1)
+    if (jumpWanted) tryJump();
   }
   player.onGround = false;
   const wasGround = step._ground;
   const tryMove = (axis, amt) => {
     if (moveAxis(axis, amt)) return;
-    // auto-step up 1 block (Minecraft-style) when walking into a ledge
-    if (!player.fly && wasGround && amt !== 0) {
+    // auto-step up 1 block (Minecraft-style) when walking into a ledge;
+    // never while ascending, so it cannot cancel a jump (jump-fix-v3)
+    if (!player.fly && (wasGround || swim) && amt !== 0 && (player.vel.y <= 0.5 || swim)) {
+      // water-fix-v1: climb out onto a 1-block shore (taller while holding JUMP)
       const oldY = player.pos.y;
-      player.pos.y += 1.01;
+      const lift = swim && (jumpHeld || keys.Space) ? 1.65 : 1.01;
+      player.pos.y += lift;
       if (!collides(player.pos) && moveAxis(axis, amt)) {
         player.pos.y = oldY;
         // settle onto the step
-        for (let d = 0; d < 1.05; d += 0.05) {
+        for (let d = 0; d < lift + 0.02; d += 0.05) {   // never settle below start (collision-fix-v1)
           player.pos.y -= 0.05;
           if (collides(player.pos)) { player.pos.y += 0.05; break; }
         }
@@ -2977,7 +3369,7 @@ function step(now) {
   step._ground = player.onGround;
   if (player.onGround) {
     if (!step._wasGround && vyBefore < -4) step._landDip = Math.min(0.16, -vyBefore * 0.012);
-    step._lastGroundAt = performance.now();
+    lastGroundAt = performance.now();
   }
   step._wasGround = player.onGround;
   // fall damage (friendly: capped, respawn at 0 hp)
@@ -2992,6 +3384,37 @@ function step(now) {
       sfx.step(matOf(under));
     }
     hungerT += dt * (sprint > 1 ? 2.2 : 1);
+  }
+  } // end physics substeps
+  /* camera-fix-v1: never stay wedged inside a block or an NPC body */
+  if (collides(player.pos)) {
+    let freed = false;
+    for (let dy = 0.1; dy <= 3.2 && !freed; dy += 0.1) {
+      const test = player.pos.clone(); test.y += dy;
+      if (!collides(test)) { player.pos.y = test.y; freed = true; }
+    }
+    if (!freed) {
+      outer: for (const r of [0.6, 1.2, 2]) {
+        for (let a = 0; a < 8; a++) {
+          const test = player.pos.clone();
+          test.x += Math.cos(a * Math.PI / 4) * r;
+          test.z += Math.sin(a * Math.PI / 4) * r;
+          test.y += 1;
+          if (!collides(test)) { player.pos.copy(test); freed = true; break outer; }
+        }
+      }
+    }
+    if (freed && player.vel.y < 0) player.vel.y = 0;
+  }
+  for (const n of npcs) {
+    const dx = player.pos.x - n.g.position.x, dz = player.pos.z - n.g.position.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 0.001 && d < 0.78 && Math.abs(player.pos.y - n.g.position.y) < 1.9) {
+      const test = player.pos.clone();
+      test.x = n.g.position.x + dx / d * 0.78;
+      test.z = n.g.position.z + dz / d * 0.78;
+      if (!collides(test)) { player.pos.x = test.x; player.pos.z = test.z; }
+    }
   }
   if (player.pos.y < -6) { // fell off sky island
     player.pos.set(world.spawn.x, world.spawn.y, world.spawn.z);
@@ -3009,6 +3432,7 @@ function step(now) {
     }
     const back = lookDir().multiplyScalar(-camDist);
     camera.position.copy(eye).add(back).add(new THREE.Vector3(0, 0.7, 0));
+    hero.visible = camDist > 1.1;
     hero.position.copy(player.pos);
     hero.rotation.y = player.yaw + Math.PI;
     const u = hero.userData, sw = moving ? Math.sin(walkCycle) * 0.65 : 0;
@@ -3021,6 +3445,34 @@ function step(now) {
     camera.position.set(eye.x, eye.y + bob - step._landDip + step._jumpDip, eye.z);
   }
   camera.lookAt(camera.position.clone().add(lookDir()));
+  /* water-fix-v1: unmistakable underwater state */
+  matWater.opacity = 0.76 + Math.sin(now * 0.0022) * 0.06;   // animated surface
+  const camUnder = getB(Math.floor(camera.position.x), Math.floor(camera.position.y), Math.floor(camera.position.z)) === 17;
+  if (camUnder !== step._camUnder) {
+    step._camUnder = camUnder;
+    $('underwater').style.display = camUnder ? 'block' : 'none';
+    if (camUnder) { scene.fog.near = 1; scene.fog.far = 17; }
+    else { scene.fog.near = 42; scene.fog.far = 125; }
+  }
+  if (camUnder) {
+    scene.background.setHex(0x0a4d9e); scene.fog.color.setHex(0x0a4d9e);
+    if (Math.random() < dt * 7)   // rising bubbles around the camera
+      burst(camera.position.x + (Math.random() - .5) * 1.6, camera.position.y - 0.6,
+            camera.position.z + (Math.random() - .5) * 1.6, 0xbfe6ff, 1, 0.25, 0.55);
+  }
+  if (headInWater() && !player.fly) {
+    airLeft = Math.max(0, airLeft - dt);
+    if (airLeft <= 0 && !airToastShown) { airToastShown = true; toast('🫧 Out of air — floating up!'); }
+  } else { airLeft = Math.min(20, airLeft + dt * 9); if (airLeft > 5) airToastShown = false; }
+  const airEl = $('airbar');
+  if (headInWater() || airLeft < 19.5) {
+    airEl.style.display = 'block';
+    airEl.textContent = '🫧'.repeat(Math.max(0, Math.ceil(airLeft / 2)));
+  } else airEl.style.display = 'none';
+  if (inWater() && !S.seenWater) {
+    S.seenWater = 1; save();
+    toast('💧 You are in water — hold JUMP to swim up!', 3600);
+  }
 
   // target + breaking
   const hit = targetBlock();
@@ -3033,7 +3485,7 @@ function step(now) {
     const key = hit.x + ',' + hit.y + ',' + hit.z;
     if (breaking !== key) { breaking = key; breakProgress = 0; }
     const def = L.BLOCKS[hit.id];
-    if (def.hard === Infinity) { toast('Bedrock is unbreakable 🪨'); breakProgress = 0; }
+    if (def.hard === Infinity) { toast('🪨 ' + def.name + ' is unbreakable'); breakProgress = 0; }
     else {
       breakProgress += dt * toolDef().speed / def.hard;
       if (Math.random() < dt * 14) {
@@ -3065,9 +3517,42 @@ function step(now) {
     if (m.kind === 'slime') {
       m.g.visible = night;
       if (!night) continue;
-      m.t -= dt;
+      m.t -= dt; m.hitCd -= dt;
       const dx = player.pos.x - m.g.position.x, dz = player.pos.z - m.g.position.z;
       const dist = Math.hypot(dx, dz);
+      if (m.respawnT > 0) {   // dead: hidden, respawn elsewhere later
+        m.respawnT -= dt; m.g.visible = false;
+        if (m.respawnT <= 0) {
+          m.hp = m.maxHp;
+          m.g.position.set(8 + Math.random() * (L.W - 16), 0, 8 + Math.random() * (L.D - 16));
+          m.g.position.y = surfaceY(m.g.position.x, m.g.position.z);
+        }
+        continue;
+      }
+      if (m.flashT > 0) { m.flashT -= dt; const sc = 1 + m.flashT * 1.1; m.g.scale.set(sc, 2 - sc, sc); }
+      else m.g.scale.set(1, 1, 1);
+      // combat-fix-v1: MINE bonks small slimes like the King
+      if ((breakHeld || keys.KeyX) && dist < 5.2 && m.hitCd <= 0 && aimedAt(m.g.position)) {
+        m.hp--; m.hitCd = 0.42; m.flashT = 0.22;
+        sfx.kingHit(); swingT = 1;
+        burst(m.g.position.x, m.g.position.y + 0.5, m.g.position.z, 0x69f0ae, 14, 3.2);
+        const kb = Math.max(0.4, dist);
+        m.g.position.x -= (dx / kb) * 0.55; m.g.position.z -= (dz / kb) * 0.55;
+        m.g.position.y = surfaceY(m.g.position.x, m.g.position.z);
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+        if (m.hp <= 0) {
+          burst(m.g.position.x, m.g.position.y + 0.5, m.g.position.z, 0x69f0ae, 34, 4.5);
+          burst(m.g.position.x, m.g.position.y + 0.7, m.g.position.z, 0xffd740, 16, 3);
+          S.coins += 8; addInv(104, 1, true);
+          S.stats.slimes = (S.stats.slimes || 0) + 1;
+          toast('🟢 Slime defeated! +8 🪙 + Slime Gel', 1600);
+          sfx.rare(); m.respawnT = 25; m.g.visible = false;
+          refreshAll(); save();
+        } else {
+          toast('🟢 Slime ' + '❤️'.repeat(m.hp) + '🖤'.repeat(m.maxHp - m.hp), 900);
+        }
+        continue;
+      }
       if (m.t <= 0) { m.t = 0.85; m.hop = 1; m.dir = Math.atan2(dx, dz); }
       if (m.hop > 0) {
         m.hop -= dt * 2.4;
@@ -3084,6 +3569,15 @@ function step(now) {
         }
       }
     } else {
+      // combat-fix-v1: friendly animals are protected, clearly
+      if ((breakHeld || keys.KeyX) && performance.now() > (step._friendlyToastAt || 0)) {
+        const fdx = player.pos.x - m.g.position.x, fdz = player.pos.z - m.g.position.z;
+        if (Math.hypot(fdx, fdz) < 4.6 && aimedAt(m.g.position)) {
+          step._friendlyToastAt = performance.now() + 2600;
+          toast((m.kind === 'pig' ? '🐷' : '🐑') + ' Friendly — you can\'t hurt it 💚', 1400);
+          burst(m.g.position.x, m.g.position.y + 1, m.g.position.z, 0xff80ab, 8, 1.6);
+        }
+      }
       m.t -= dt;
       if (m.t <= 0) { m.t = 2 + Math.random() * 3; m.dir = Math.random() * Math.PI * 2; m.walk = Math.random() < 0.75; }
       if (m.walk) {
@@ -3147,7 +3641,7 @@ function step(now) {
     }
   }
   mpTick(dt);
-  updateNPCs(dt, now);
+  updateNPCs(Math.min(0.12, physDt), now);   // NPCs keep real-time pace at low fps
   updateHeldItem(dt, now);
   renderer.render(scene, camera);
 }
@@ -3276,7 +3770,9 @@ mpConnect(); mpPill();
 requestAnimationFrame(step);
 
 // test hooks
-window.__bc = { player, toggleFly, get jumpHeld() { return jumpHeld; }, get flyUpHeld() { return flyUpHeld; }, get S() { return S; }, targetBlock, breakBlock, placeBlock,
+window.__bc = { get mobs() { return mobs; }, inWater, headInWater, air: () => airLeft, player, toggleFly, pressJump, tryJump, standingProbe,
+  get jumpHeld() { return jumpHeld; }, get jumpPressCount() { return jumpPressCount; },
+  get flyUpHeld() { return flyUpHeld; }, get S() { return S; }, targetBlock, breakBlock, placeBlock,
   setDay: t => { dayT = t; }, loadWorld, grantItem, buyItem, renderShop,
   get world() { return world; }, getB, setB, showTutorial, spawnKing, spawnStar,
   setWeather, get king() { return king; }, mpPeers, mpPeerMesh, eatFood, addXp, damage, renderInventory, renderCraft, get mpConnected() { return mpConnected; },
@@ -3285,7 +3781,7 @@ window.__bc = { player, toggleFly, get jumpHeld() { return jumpHeld; }, get flyU
   get chunkCount() { return chunkMeshes.size; },
   get lastChunkRebuildMs() { return lastChunkRebuildMs; },
   get breakProgress() { return breakProgress; }, get breaking() { return breaking; },
-  rotateLook, rebuildChunkAt, get npcs() { return npcs; }, spawnNPCs,
+  rotateLook, rebuildChunkAt, get npcs() { return npcs; }, spawnNPCs, npcStats, npcHouseBlueprint, collides,
   setTool: t => { S.tool = t; heldKey = ''; refreshHUD(); },
   inviteLink, shareInvite, parseReferral, referralCheck, handleReferralMsg, myRefId };
 })();
