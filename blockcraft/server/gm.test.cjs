@@ -15,7 +15,15 @@ function signed(user=12345,time=NOW/1000){
 function service(){
  const campaigns=new Map(),ledger=new Map();
  const list=u=>ledger.get(u)||new Map();
- const store={async rate(){return true},async list(u){return [...list(u).values()]},
+ const sessions=new Map();
+ const store={
+  async pulse(user,handle,name,level){sessions.set(handle,{user,name,level});return ''},
+  async online(self){return {players:[...sessions].filter(([h])=>h!==self).map(([handle,{name,level}])=>({name,level,handle}))}},
+  async give(gm,handle,name,r){
+   const p=sessions.get(handle);if(!p||p.name!==name||gm===p.user)return null;
+   await this.self(p.user,r);return {handle,name,sku:r.sku};
+  },
+  async rate(){return true},async list(u){return [...list(u).values()]},
   async createCampaign(code,c){if(campaigns.has(code))return false;campaigns.set(code,c);return true},
   async getCampaign(code){return campaigns.get(code)},
   async self(u,r){const l=list(u);if(!l.has(r.id))l.set(r.id,r);ledger.set(u,l);return l.get(r.id)},
@@ -66,4 +74,27 @@ test('free lucky draw boundaries and campaign validation',()=>{
  }
  assert.equal(createCampaign({sku:'not-a-product',limit:1,days:7}),null);
  assert.equal(createCampaign({sku:'event_lucky',limit:1,days:31}),null);
+});
+test('live player list and direct grants are GM-only and target authenticated sessions',async()=>{
+ const app=service(),requestId='b'.repeat(32);
+ const player=await app.req({action:'pulse',name:'Anna',level:7,user:'12345'},54321);
+ assert.equal(player.status,200);
+ for(const action of ['online','give'])assert.equal((await app.req({action},54321)).status,403);
+ assert.equal((await app.req({action:'pulse',initData:'bad'})).status,401);
+ const roster=(await app.req({action:'online'})).data;
+ assert.equal(roster.players.length,1);
+ const selected=roster.players[0];
+ assert.equal(selected.name,'Anna');assert.equal(selected.level,7);
+ assert.equal(selected.handle.slice(0,6),player.data.tag);assert(!('user' in selected));
+ const send={action:'give',name:'Anna',handle:selected.handle,recipient:'999',sku:'event_starter',requestId};
+ assert.equal((await app.req({...send,sku:'unknown'})).status,400);
+ assert.equal((await app.req({...send,handle:'54321'})).status,400);
+ assert.equal((await app.req({...send,name:'Another'})).status,409);
+ assert.equal((await app.req(send)).status,200);
+ assert.equal((await app.req(send)).status,200);
+ const receipts=(await app.req({action:'sync'},54321)).data.receipts;
+ assert.equal(receipts.length,1);assert.equal(receipts[0].direct,true);
+ assert.equal((await app.req({action:'sync'},999)).data.receipts.length,0);
+ const state=L.defaultState();assert.ok(L.applyEventReceipt(state,receipts[0]));
+ assert.equal(state.coins,150);
 });
