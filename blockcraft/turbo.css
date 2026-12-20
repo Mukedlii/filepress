@@ -82,3 +82,24 @@
 #playbtn:disabled{opacity:.55;cursor:wait;box-shadow:none}
 #boot-status:empty{display:none}
 #boot-status:not(:empty){color:#ffe8b6;max-width:390px}
+/* Original item artwork: one 4×4 atlas, reusable at every inventory size. */
+.item-art,.tier-icon{
+ background-image:url('./assets/frontier-items.webp')!important;
+ background-size:400% 400%!important;
+ background-position:var(--art-x) var(--art-y)!important;
+ background-repeat:no-repeat!important;
+}
+.card.item-card{padding:10px;gap:12px;min-height:84px}
+.card.item-card .ic.item-art{width:64px;height:64px;border:1px solid #c1e6b62e;border-radius:12px;background-color:#0d252b;flex-shrink:0}
+.premium-item{background:linear-gradient(115deg,#203b39,#14282e)}
+.premium-item .tx b{color:#f4fae8}
+.tier-card{border-left:3px solid var(--tier-color)}
+.tier-card .tx b{color:var(--tier-color)}
+#toolpill{border-color:var(--tier-color,#b3e5fc)}
+#toolpill .tier-icon{width:27px;height:27px;stroke:none;color:transparent}
+#toolpill .tier-icon use{display:none}
+#toolpill span{color:var(--tier-color,#fff)}
+.payment-status{background:#112b32;border:1px solid #8cc9a84d;border-radius:12px;padding:10px;margin-bottom:12px;display:flex;align-items:center;gap:8px;font-size:12px;color:#cce7d7}
+.payment-status div{flex:1}
+.payment-status button{flex:none;min-height:36px;font-size:11px;padding:7px 10px}
+@media(max-width:360px){.card.item-card .ic.item-art{width:52px;height:52px}.card.item-card{gap:7px;padding:8px}.premium-buy{padding:9px 10px}}
