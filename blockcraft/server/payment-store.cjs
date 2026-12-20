@@ -7,6 +7,9 @@ local o=cjson.decode(raw)
 if o.user~=ARGV[1] or o.stars~=tonumber(ARGV[2]) then return 'invalid_order' end
 if o.state=='approved' and o.checkout==ARGV[3] then return 'ok' end
 if o.state~='pending' or tonumber(ARGV[4])-o.createdAt>86400000 then return 'unavailable' end
+if o.random then
+ if not redis.call('SET',KEYS[4],o.id,'NX','EX',604800) then return 'random_limit' end
+end
 if o.permanent then
  if redis.call('SISMEMBER',KEYS[2],o.sku)==1 then return 'owned' end
  if not redis.call('SET',KEYS[3],o.id,'NX','EX',900) then return 'pending' end
@@ -25,6 +28,7 @@ if o.user~=ARGV[1] or o.stars~=tonumber(ARGV[2]) or (o.state~='approved' and o.s
 local duplicate=(o.state=='paid')
 if o.permanent and redis.call('SISMEMBER',KEYS[4],o.sku)==1 then duplicate=true end
 local receipt={orderId=o.id,sku=o.sku,stars=o.stars,charge=ARGV[3],paidAt=tonumber(ARGV[4]),status=(duplicate and 'duplicate' or 'paid')}
+if o.random then if ARGV[5]=='' then return 'invalid_order' end; receipt.reward=ARGV[5] end
 redis.call('SET',KEYS[2],cjson.encode(receipt))
 redis.call('HSET',KEYS[3],ARGV[3],cjson.encode(receipt))
 if not duplicate then
@@ -80,15 +84,16 @@ function createStore(command,clock=Date.now) {
     async ping() {return (await command(['PING']))==='PONG'},
     async rate(user) {return Number(await evalLua(RATE,[key('rate',user)],[60]))<=8},
     async putOrder(o) {return (await command(['SET',orderKey(o.id),JSON.stringify(o),'NX','EX','86400']))==='OK'},
+    async randomAvailable(user) {return !(await command(['GET',key('random-limit',user)]))},
     async owns(user,sku) {return Number(await command(['SISMEMBER',permanent(user),sku]))===1},
     async cancel(user,id){return evalLua(CANCEL,[orderKey(id)],[user])},
     async approve(f,qid) {
       const o=await getOrder(f.id);if(!o||o.user!==f.user) return 'invalid_order';
-      return evalLua(APPROVE,[orderKey(f.id),permanent(f.user),lock(f.user,o.sku)],[f.user,f.stars,qid,clock()]);
+      return evalLua(APPROVE,[orderKey(f.id),permanent(f.user),lock(f.user,o.sku),key('random-limit',f.user)],[f.user,f.stars,qid,clock()]);
     },
-    async record(f,charge) {
+    async record(f,charge,reward) {
       const o=await getOrder(f.id);if(!o||o.user!==f.user) return 'invalid_order';
-      return evalLua(RECORD,[orderKey(f.id),key('charge',charge),receipts(f.user),permanent(f.user),lock(f.user,o.sku)],[f.user,f.stars,charge,clock()]);
+      return evalLua(RECORD,[orderKey(f.id),key('charge',charge),receipts(f.user),permanent(f.user),lock(f.user,o.sku)],[f.user,f.stars,charge,clock(),reward||'']);
     },
     async refund(f,charge) {
       const o=await getOrder(f.id);if(!o||o.user!==f.user) return 'invalid_refund';
@@ -100,7 +105,7 @@ function createStore(command,clock=Date.now) {
       return vals.map(raw=>typeof raw==='string'?JSON.parse(raw):raw)
         .filter(x=>x&&x.orderId&&x.sku)
         .sort((a,b)=>a.paidAt-b.paidAt)
-        .map(({orderId,sku,stars,status,paidAt})=>({orderId,sku,stars,status,paidAt}));
+        .map(({orderId,sku,stars,status,paidAt,reward})=>({orderId,sku,stars,status,paidAt,...(reward?{reward}:{})}));
     }
   };
 }

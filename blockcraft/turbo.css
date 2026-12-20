@@ -103,3 +103,41 @@
 .payment-status div{flex:1}
 .payment-status button{flex:none;min-height:36px;font-size:11px;padding:7px 10px}
 @media(max-width:360px){.card.item-card .ic.item-art{width:52px;height:52px}.card.item-card{gap:7px;padding:8px}.premium-buy{padding:9px 10px}}
+
+/* Multiplayer profile & original voxel-style wardrobe previews */
+#profile-body{padding-bottom:calc(26px + env(safe-area-inset-bottom,0px))}
+.profile-card,.wardrobe-chest{background:linear-gradient(145deg,#173f39,#112a2e);border:1px solid #41675c;border-radius:20px;padding:15px;margin-bottom:12px}
+.profile-top,.chest-top,.wardrobe-reward,.outfit-store-card{display:flex;align-items:center;gap:12px}
+.profile-top h3,.chest-top h3{margin:0 0 3px;font-size:18px}
+.profile-card label{display:block;color:#b9e7d3;font-size:12px;font-weight:800;margin:12px 0 5px}
+.profile-card input{box-sizing:border-box;width:100%;padding:12px;border:1px solid #66877b;background:#102928;color:white;border-radius:11px;font-size:16px;touch-action:manipulation;user-select:text}
+.profile-card p,.wardrobe-chest p,.wardrobe-note{font-size:12px;color:#c1d5cd;line-height:1.4;margin:5px 0}
+.profile-tones{display:flex;gap:8px;flex-wrap:wrap}
+.tone{height:39px;min-width:39px;border:2px solid #aeb8af;background:#254739;border-radius:9px;color:white;font-size:11px;font-weight:700}
+.tone.active{outline:2px solid #83fad3;outline-offset:2px}
+.profile-action{border:1px solid #b1f8d3;background:linear-gradient(180deg,#7ce8a8,#2dba70);color:#082e1b;display:block;width:100%;min-height:44px;border-radius:12px;font-weight:900;margin-top:10px;font-size:14px}
+.profile-action.secondary{background:#203d40;color:#effaf1;border-color:#587c73}
+.profile-action:disabled{opacity:.55}
+.wardrobe-chest{background:radial-gradient(ellipse at 30% 0,#654e24,#233b34 64%,#152e2e);border-color:#9c8249}
+.rarity-odds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:12px 0}
+.rarity-odds span{text-align:center;border:1px solid var(--rarity);border-radius:8px;padding:6px 2px;color:var(--rarity);font-size:12px;font-weight:800;background:#122d2d}
+.rarity-odds b{display:block;font-size:10px;margin-bottom:3px}
+.wardrobe-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.wardrobe-item,.outfit-store-card,.wardrobe-reward{position:relative;background:linear-gradient(140deg,#183d36,#142a30);border:1px solid var(--rarity);border-radius:14px;padding:10px;overflow:hidden}
+.wardrobe-item{display:flex;flex-direction:column;align-items:center;gap:5px;text-align:center;min-height:177px}
+.wardrobe-item b,.outfit-store-card b{font-size:14px;color:#f5fff7}
+.wardrobe-item small,.outfit-store-card small{font-size:11px;color:#b7d4ca;line-height:1.3}
+.wardrobe-item .buy{width:100%;margin-top:auto;min-height:34px}
+.rarity-tag{display:block;color:var(--rarity);font-weight:800;font-size:10px;letter-spacing:.5px;text-transform:uppercase}
+.wardrobe-reward{margin-bottom:12px;box-shadow:0 0 18px color-mix(in srgb,var(--rarity) 30%,transparent);animation:wardrobe-in .36s ease-out}
+.wardrobe-reward b{color:var(--rarity)}.wardrobe-reward p{font-size:12px}
+.outfit-store-card{margin:8px 0}.outfit-store-card .tx{flex:1;min-width:0;display:grid;gap:3px}
+.wardrobe-figure{width:66px;height:80px;position:relative;flex:0 0 66px;background:radial-gradient(ellipse at center,color-mix(in srgb,var(--rarity) 24%,transparent),transparent 74%);filter:drop-shadow(2px 3px 1px #0007)}
+.wardrobe-figure i,.wardrobe-figure b,.wardrobe-figure em,.wardrobe-figure span{position:absolute;display:block;border-radius:1px}
+.wardrobe-figure i{width:29px;height:26px;left:19px;top:7px;background:linear-gradient(90deg,transparent 70%,#0002 70%),var(--skin);border-top:5px solid var(--hat);box-shadow:4px 3px 0 #0004}
+.wardrobe-figure i:after{content:'';position:absolute;left:5px;top:8px;width:4px;height:4px;background:#1a2530;box-shadow:14px 0 #1a2530}
+.wardrobe-figure b{left:16px;top:36px;width:35px;height:22px;background:linear-gradient(135deg,var(--trim) 0 18%,transparent 18% 82%,var(--trim) 82%),var(--cloth);box-shadow:4px 2px 0 #0004}
+.wardrobe-figure em{width:9px;height:26px;left:5px;top:36px;background:var(--cloth);box-shadow:47px 0 var(--cloth)}
+.wardrobe-figure span{top:58px;left:20px;width:11px;height:19px;background:var(--pants);box-shadow:15px 0 var(--pants)}
+@keyframes wardrobe-in{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
+@media(prefers-reduced-motion:reduce){.wardrobe-reward{animation:none}}

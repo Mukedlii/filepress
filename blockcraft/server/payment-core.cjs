@@ -1,7 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
-const { SHOP } = require('../logic.js');
-const CATALOG = Object.freeze(Object.fromEntries(SHOP.map(({id,name,desc,stars,grant}) => [id, Object.freeze({id,name,desc,stars,permanent:!grant.blocks&&!grant.coins})])));
+const { SHOP, OUTFITS, RARITIES, LUCKY_OFFER } = require('../logic.js');
+const CATALOG = Object.freeze(Object.fromEntries(SHOP.map(({id,name,desc,stars,grant}) => [id, Object.freeze({id,name,desc,stars,permanent:!grant.blocks&&!grant.coins&&!grant.randomOutfit,random:!!grant.randomOutfit})])));
 const ID = /^bc1_[0-9a-f]{32}$/;
 const USER = /^[1-9][0-9]{0,15}$/;
 const cleanUser = id => Number.isSafeInteger(id) && USER.test(String(id)) ? String(id) : null;
@@ -28,11 +28,18 @@ function verifyInitData(data, token, now=Date.now()) {
 const createOrder = (user,sku, now=Date.now(),id='bc1_'+crypto.randomBytes(16).toString('hex')) => {
   const item=CATALOG[sku];
   if(!Object.hasOwn(CATALOG,sku)||!item||!USER.test(user)||!ID.test(id)) return null;
-  return {id,user,sku,stars:item.stars,permanent:item.permanent,state:'pending',createdAt:now};
+  return {id,user,sku,stars:item.stars,permanent:item.permanent,random:item.random,state:'pending',createdAt:now};
 };
 function paymentFields(value,user) {
   if(!value||!ID.test(value.invoice_payload||'')||value.currency!=='XTR'||!Number.isSafeInteger(value.total_amount)||value.total_amount<=0||!user) return null;
   return {id:value.invoice_payload,user,stars:value.total_amount};
+}
+function drawPaidOutfit(randomInt=crypto.randomInt){
+  const n=randomInt(10000);let sum=0;
+  const tier=RARITIES.find(t=>{sum+=t.chance*100;return n<sum;});
+  if(!tier)throw Error('Invalid random draw');
+  const pool=OUTFITS.filter(o=>o.rarity===tier.id);
+  return pool[randomInt(pool.length)].id;
 }
 async function handleUpdate(update,deps) {
   const {store,telegram,enabled,notifySupport}=deps;
@@ -42,7 +49,7 @@ async function handleUpdate(update,deps) {
     const fields=paymentFields(q,cleanUser(q.from?.id));
     let ok=false;
     if(enabled&&fields&&typeof q.id==='string'&&q.id.length<=256) {
-      try { ok=(await store.approve(fields,q.id))==='ok'; } catch { /* fail closed */ }
+      try { const o=await store.getOrder(fields.id);if(o&&(!o.random||deps.eligibleRandom?.(fields.user)))ok=(await store.approve(fields,q.id))==='ok'; } catch { /* fail closed */ }
     }
     await telegram('answerPreCheckoutQuery', {pre_checkout_query_id:q.id,ok,...(!ok?{error_message:'Order unavailable or already paid. Re-open BlockCraft and try again.'}:{})});
     return 'pre_checkout';
@@ -55,7 +62,8 @@ async function handleUpdate(update,deps) {
       await notifySupport('Unrecognized payment receipt; manual review required.',msg.from?.id);
       return 'unknown';
     }
-    const result=await store.record(fields,p.telegram_payment_charge_id);
+    const order=await store.getOrder(fields.id);
+    const result=await store.record(fields,p.telegram_payment_charge_id,order?.random?drawPaidOutfit():undefined);
     if(result==='duplicate_order'||result==='invalid_order') await notifySupport('Payment requires manual review/refund: '+fields.id, msg.from?.id);
     return result;
   }
@@ -92,4 +100,4 @@ async function handleUpdate(update,deps) {
   }
   return 'ignored';
 }
-module.exports={CATALOG,ID,USER,safeEqual,verifyInitData,createOrder,paymentFields,handleUpdate};
+module.exports={CATALOG,drawPaidOutfit,ID,USER,safeEqual,verifyInitData,createOrder,paymentFields,handleUpdate};

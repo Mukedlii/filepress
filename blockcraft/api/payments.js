@@ -9,7 +9,10 @@ function config() {
   const miniAppUrl=ENV.BLOCKCRAFT_MINI_APP_URL;
   const configured=Boolean(token&&secret&&dbUrl&&dbToken&&support&&miniAppUrl);
   const enabled=configured&&ENV.BLOCKCRAFT_PAYMENTS_ENABLED==='1';
-  return {token,secret,dbUrl,dbToken,support,miniAppUrl,configured,enabled};
+  // Never enable paid random goods without independent jurisdiction/age review.
+  const randomEnabled=enabled&&ENV.BLOCKCRAFT_PAID_RANDOM_ENABLED==='1';
+  const randomAdults=new Set((ENV.BLOCKCRAFT_VERIFIED_ADULT_IDS||'').split(',').map(x=>x.trim()).filter(x=>/^[1-9][0-9]{0,15}$/.test(x)));
+  return {token,secret,dbUrl,dbToken,support,miniAppUrl,configured,enabled,randomEnabled,randomAdults};
 }
 const json=(res,status,data)=>{res.status(status).setHeader('Cache-Control','no-store');return res.json(data)};
 async function telegram(token,method,payload) {
@@ -20,6 +23,7 @@ async function telegram(token,method,payload) {
 function makeHandler({getConfig=config,makeStore=c=>createStore(restCommand(c.dbUrl,c.dbToken)),callTelegram=telegram,clock=Date.now}={}) {
   return async function handler(req,res) {
     const c=getConfig();
+    const eligibleRandom=user=>c.randomEnabled===true&&c.randomAdults?.has(user)===true;
     if(req.method==='GET') return json(res,200,{enabled:c.enabled,configured:c.configured,currency:'XTR'});
     if(req.method!=='POST') return json(res,405,{error:'Use POST'});
     if(!c.configured) return json(res,503,{error:'Payments are being configured'});
@@ -37,7 +41,7 @@ function makeHandler({getConfig=config,makeStore=c=>createStore(restCommand(c.db
           // Never include tokens, initData, or card information; only receipt/support reference.
           await bot('sendMessage',{chat_id:c.support,text:'BlockCraft payment support\nUser: '+String(user).slice(0,32)+'\n'+String(message).slice(0,1500)});
         };
-        await handleUpdate(body,{store,telegram:bot,enabled:c.enabled,notifySupport,miniAppUrl:c.miniAppUrl});
+        await handleUpdate(body,{store,telegram:bot,enabled:c.enabled,notifySupport,eligibleRandom,miniAppUrl:c.miniAppUrl});
         return json(res,200,{ok:true});
       }
       const user=verifyInitData(body.initData,c.token,clock());
@@ -50,7 +54,7 @@ function makeHandler({getConfig=config,makeStore=c=>createStore(restCommand(c.db
           if(order&&order.user===user) pending={id:order.id,state:order.state};
           else pending={id:body.orderId,state:'expired'};
         }
-        return json(res,200,{enabled:c.enabled,receipts,pending});
+        return json(res,200,{enabled:c.enabled,randomEnabled:eligibleRandom(user)&&await store.randomAvailable(user),receipts,pending});
       }
       if(body.action==='cancel'){
         if(!ID.test(body.orderId||''))return json(res,400,{error:'Invalid order'});
@@ -62,6 +66,7 @@ function makeHandler({getConfig=config,makeStore=c=>createStore(restCommand(c.db
       if(!c.enabled)return json(res,503,{error:'Stars checkout is temporarily unavailable'});
       if(typeof body.sku!=='string'||!Object.hasOwn(CATALOG,body.sku))return json(res,400,{error:'Unknown product'});
       const item=CATALOG[body.sku];
+      if(item.random&&(!eligibleRandom(user)||!await store.randomAvailable(user)))return json(res,403,{error:'Lucky chest is unavailable; free chests remain available.'});
       if(!await store.rate(user))return json(res,429,{error:'Too many invoice requests; please wait a minute'});
       // Never create a live invoice if the configured bot is delivering updates elsewhere.
       const webhook=await bot('getWebhookInfo',{});

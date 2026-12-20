@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
 const {test}=require('node:test');
-const {CATALOG,verifyInitData,createOrder,handleUpdate}=require('./payment-core.cjs');
+const {CATALOG,verifyInitData,createOrder,handleUpdate,drawPaidOutfit}=require('./payment-core.cjs');
 const {makeHandler}=require('../api/payments.js');
 const L=require('../logic.js');
 const TOKEN='test-only-token',SECRET='test-only-secret',NOW=1730000000000,USER='12345';
@@ -30,21 +30,22 @@ test('catalog binds prices on server; invalid products cannot create invoices',(
  assert.equal(createOrder('invalid','diamond_tool'),null);
 });
 function mockService(opts={}){
- const orders=new Map(),paid=new Map(), calls=[],support=[];
+ const orders=new Map(),paid=new Map(), calls=[],support=[],randomLimits=new Set();
  const conf={configured:true,enabled:true,token:TOKEN,secret:SECRET,miniAppUrl:'https://blockcraft.example',support:12345};
  const store={
   async rate(){return true},
+  async randomAvailable(user){return !randomLimits.has(user)},
   async owns(u,sku){return [...paid.values()].some(r=>r.user===u&&r.sku===sku&&r.status==='paid'&&CATALOG[sku].permanent)},
   async putOrder(o){orders.set(o.id,o);return true},
   async getOrder(id){return orders.get(id)},
   async cancel(u,id){const o=orders.get(id);if(!o||o.user!==u)return 'expired';if(!['pending','cancelled'].includes(o.state))return 'approved';o.state='cancelled';return 'cancelled'},
   async approve(f,qid){const o=orders.get(f.id);if(!o||o.user!==f.user||o.stars!==f.stars)return 'invalid_order';
     if(o.state==='approved'&&o.checkout===qid)return 'ok';
-    if(o.state!=='pending')return 'unavailable';if(CATALOG[o.sku].permanent&&await this.owns(f.user,o.sku))return 'owned';
+    if(o.state!=='pending')return 'unavailable';if(o.random){if(randomLimits.has(f.user))return 'random_limit';randomLimits.add(f.user);}if(CATALOG[o.sku].permanent&&await this.owns(f.user,o.sku))return 'owned';
     o.state='approved';o.checkout=qid;return 'ok'},
-  async record(f,charge){if(paid.has(charge))return 'already_recorded';const o=orders.get(f.id);if(!o||o.user!==f.user||o.stars!==f.stars||!['approved','paid'].includes(o.state))return 'invalid_order';
+  async record(f,charge,reward){if(paid.has(charge))return 'already_recorded';const o=orders.get(f.id);if(!o||o.user!==f.user||o.stars!==f.stars||!['approved','paid'].includes(o.state))return 'invalid_order';
     const dup=o.state==='paid'||(CATALOG[o.sku].permanent&&await this.owns(f.user,o.sku));
-    paid.set(charge,{orderId:o.id,sku:o.sku,user:o.user,stars:o.stars,status:dup?'duplicate':'paid'});
+    paid.set(charge,{orderId:o.id,sku:o.sku,user:o.user,stars:o.stars,status:dup?'duplicate':'paid',...(reward?{reward}:{})});
     if(!dup)o.state='paid';return dup?'duplicate_order':'paid'},
   async refund(f,charge){const r=paid.get(charge);if(!r||r.user!==f.user||r.orderId!==f.id||r.stars!==f.stars)return 'invalid_refund';r.status='refunded';orders.get(f.id).state='refunded';return 'refunded'},
   async list(u){return [...paid.values()].filter(r=>r.user===u).map(({user,...r})=>r)}
@@ -122,4 +123,29 @@ test('receipt grants consumables exactly once per saved state, preserves legacy 
 test('support action sends request and acknowledgement',async()=>{
  const app=mockService();await app.request({message:{from:{id:12345},chat:{id:12345,type:'private'},text:'/paysupport My receipt is pending'}},true);
  assert.equal(app.support.length,2);
+});
+
+test('discounted random chest is gated to explicitly verified adults and one approval per week',async()=>{
+ const off=mockService();assert.equal((await off.request({action:'invoice',sku:'outfit_lucky_chest',initData:init()})).status,403);
+ assert.equal(CATALOG.outfit_lucky_chest.stars,20);assert.equal(CATALOG.outfit_lucky_chest.permanent,false);
+ const app=mockService({config:{randomEnabled:true,randomAdults:new Set([USER])}});
+ assert.equal((await app.request({action:'invoice',sku:'outfit_lucky_chest',initData:init(54321)})).status,403);
+ const first=await app.request({action:'invoice',sku:'outfit_lucky_chest',initData:init(),stars:1});
+ assert.equal(first.status,200);assert.equal(first.data.stars,20);
+ const pre={pre_checkout_query:{id:'query',from:{id:12345},total_amount:20,currency:'XTR',invoice_payload:first.data.orderId}};
+ await app.request(pre,true);assert.equal(app.calls.at(-1).payload.ok,true);
+ assert.equal((await app.request({action:'invoice',sku:'outfit_lucky_chest',initData:init()})).status,403);
+ const receipt={invoice_payload:first.data.orderId,total_amount:20,currency:'XTR',telegram_payment_charge_id:'lucky-payment'};
+ await app.request({message:{from:{id:12345},successful_payment:receipt}},true);
+ const r=(await app.request({action:'sync',initData:init()})).data.receipts[0];
+ assert.ok(L.outfitById(r.reward));const state=L.defaultState();assert.ok(L.applyReceipt(state,r));assert.equal(L.applyReceipt(state,r),false);assert.ok(L.ownsOutfit(state,r.reward));
+ await app.request({message:{from:{id:12345},successful_payment:receipt}},true);
+ const again=(await app.request({action:'sync',initData:init()})).data.receipts[0];assert.equal(again.reward,r.reward);
+ await app.request({message:{from:{id:12345},chat:{id:12345},refunded_payment:receipt}},true);
+ const refunded=(await app.request({action:'sync',initData:init()})).data.receipts[0];assert.ok(L.applyReceipt(state,refunded));assert.equal(L.ownsOutfit(state,r.reward),false);
+});
+test('cryptographic paid draw tier boundaries agree with displayed odds',()=>{
+ for(const [number,expected] of [[0,'common'],[6199,'common'],[6200,'rare'],[9199,'rare'],[9200,'epic'],[9899,'epic'],[9900,'legendary'],[9999,'legendary']]){
+   const result=drawPaidOutfit(max=>max===10000?number:0);assert.equal(L.outfitById(result).rarity,expected);
+ }
 });
