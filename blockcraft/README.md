@@ -52,3 +52,6 @@ The Events shop tab exposes redeemable free gifts and, only for a server-authent
 The GM picks a fixed catalog reward or a server-drawn Lucky Outfit Gift, claim limit 1–1000, and expiry 1–30 days. An optional exact Telegram recipient ID restricts a one-person gift. A random shareable code is redeemable once per account, with an atomic campaign limit. Receipt history restores gifts without reissuing the same reward. Free event Lucky gifts use the same disclosed rarity distribution and are not purchases; no cash-out. Local gameplay inventory remains client-editable; this is not a trusted transferable economy.
 
 Existing legacy shop owner testing remains local-only for compatibility until migration. It cannot grant other players, issue gift codes, unlock newly monetized outfits, or create verified receipts.
+
+## Original soundtrack
+Three original synthesized instrumental tracks (Neon Quarry, Iron Pulse, Skyline Drift) are bundled as MP3 files. Music starts on Enter World, respects visibility and local mute/volume preferences, and rotates through the playlist by default. Audio settings offer track selection, skip, music volume and separate effects control. No commercial recording, artist sample or copied melody is included. Reproduce the assets using tools/compose_music.py (Python, NumPy, SciPy, ffmpeg).
