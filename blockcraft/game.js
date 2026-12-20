@@ -491,6 +491,121 @@ function nearWater(){
  if(getB(Math.floor(x)+i,Math.floor(y)+k,Math.floor(z)+j)===17)return true;
  return false;
 }
+const huMenus=/^hu/i.test(tg?.initDataUnsafe?.user?.language_code||globalThis.navigator?.language||'');
+const menuText=(hu,en)=>huMenus?hu:en;
+function survivalTabs(body,tab){
+ const nav=document.createElement('nav');nav.className='shop-tabs survival-tabs';
+ nav.setAttribute('aria-label',menuText('Játékmenük','Survival menus'));
+ const choices=room?[['Realms','🏰','Csapat']]:[
+  ['Explore','🧭','Felfedezés'],['Trail','🗺️','Térkép'],['Fishing','🎣','Horgászat'],
+  ['Craft','🧰','Barkács'],['Forge','⚒️','Kohó'],['Farm','🌾','Farm'],
+  ['Realms','🏰','Csapat'],['Season','🏆','Szezon'],['Settings','⚙️','Beállítás']];
+ for(const [id,icon,label] of choices){
+  const button=document.createElement('button'),symbol=document.createElement('span');
+  symbol.textContent=icon;symbol.setAttribute('aria-hidden','true');
+  button.className='shop-tab'+(id===tab?' active':'');
+  button.setAttribute('aria-pressed',String(id===tab));button.dataset.page=id;
+  button.textContent=menuText(label,id);button.appendChild(symbol);
+  button.onclick=()=>id==='Craft'?renderCraft():survival(id);
+  nav.appendChild(button);
+ }
+ body.appendChild(nav);body.scrollTop=0;
+}
+function waterHint(){
+ const p=player.pos;let best=Infinity,spot;
+ for(let x=0;x<L.W;x++)for(let z=0;z<L.D;z++){
+  const d=(p.x-x-.5)**2+(p.z-z-.5)**2;
+  if(d>=best)continue;
+  for(let y=L.H-1;y>=0;y--){
+   const id=getB(x,y,z);if(!id)continue;
+   if(id===17){best=d;spot=[x,z]}
+   break;
+  }
+ }
+ if(!spot)return menuText('Itt nincs felszíni víz. Próbáld a kezdőréten.','No surface water here. Try the home meadow.');
+ return menuText('Legközelebbi víz','Nearest water')+' · X '+spot[0]+' / Z '+spot[1]+' · '+Math.ceil(Math.sqrt(best))+menuText(' blokk',' blocks')+
+  menuText(' távolságra. Helyed',' away. You')+' · X '+Math.floor(p.x)+' / Z '+Math.floor(p.z);
+}
+let fishTimer=null;
+function fishingPanel({box,btn,el,note,title,done}){
+ const c=camp(),tr=menuText;
+ title(tr('🎣 Horgászat','🎣 Fishing'));
+ const panel=el(box,'div','','fish-panel');
+ const caption=el(panel,'strong',tr('Halak','Fish')+' × '+(c.fish||0));
+ const tip=t=>el(panel,'p',t);
+ if(!c.rod){
+  tip(tr('Először készíts horgászbotot.','Craft your fishing rod first.'));
+  const counts=el(panel,'div','','fish-counts');
+  for(const [key,n,name] of [[101,3,tr('Bot','Sticks')],[6,2,tr('Levél','Leaves')]]){
+   const have=S.inv[key]||0;
+   el(counts,'b',name+' '+have+'/'+n,have>=n?'enough':'short');
+  }
+  const needs={101:3,6:2};
+  btn(panel,tr('Horgászbot készítése','Craft fishing rod'),()=>{
+   if(c.rod||!L.canCraft(S,{needs}))return;
+   S.inv[101]-=3;S.inv[6]-=2;c.rod=true;done();
+  },!L.canCraft(S,{needs})).className='profile-action fish-go';
+  if((S.inv[101]||0)<3){
+   const sticks=(S.inv[7]||0)>=2;
+   const recipe=L.RECIPES.find(r=>r.id===(sticks?'sticks':'planks'));
+   tip(tr('1 farönk → 4 deszka. 2 deszka → 4 bot.','1 log → 4 planks. 2 planks → 4 sticks.'));
+   btn(panel,sticks?tr('4 bot készítése','Make 4 sticks'):tr('4 deszka készítése','Make 4 planks'),()=>{
+    if(L.doCraft(S,recipe))done();
+   },!L.canCraft(S,recipe));
+  }
+  if((S.inv[6]||0)<2)tip(tr('A fakoronából gyűjts levelet a MINE gombbal.','Use MINE on tree leaves to collect them.'));
+ }else if(!nearWater()){
+  castUntil=0;
+  tip(tr('A botod kész. Állj a vízpartra, majd nyisd meg újra ezt a fület.','Rod ready. Stand at the water’s edge, then reopen this tab.'));
+  tip(waterHint());
+  btn(panel,tr('Vissza a játékhoz','Back to game'),closeSheets);
+ }else{
+  const status=el(panel,'b','','fish-status');status.setAttribute('role','status');
+  const meter=el(panel,'div','','fish-meter'),bar=el(meter,'i','');
+  const action=btn(panel,'',()=>{
+   if(!nearWater()){castUntil=0;survival('Fishing');return}
+   const now=Date.now();
+   if(!castUntil){castUntil=now+10000;sfx.pop();paint();return}
+   const left=castUntil-now;
+   if(left<=0||left>7000){paint();return}
+   castUntil=0;c.fish=(c.fish||0)+1;done();
+   toast(tr('🐟 Fogtál egy halat!','🐟 Fish caught!'));
+  });
+  action.className='profile-action fish-go';
+  let previous='',next=0;
+  function paint(){
+   const now=Date.now(),left=castUntil-now;
+   const phase=left>7000?'wait':left>0?'bite':castUntil?'miss':'ready';
+   if(phase==='miss')castUntil=0;
+   if(previous==='wait'&&phase==='bite'){
+    sfx.coin();try{tg?.HapticFeedback?.impactOccurred('medium')}catch{}
+   }
+   if(previous!==phase){
+    status.textContent=phase==='wait'?tr('Az úszó a vízen…','Float in the water…'):phase==='bite'?tr('Kapás! Húzd ki!','Bite! Reel in!'):phase==='miss'?tr('Elúszott! Próbáld újra.','It got away! Try again.'):tr('Jó helyen állsz.','Ready by the water.');
+    previous=phase;
+   }
+   action.disabled=phase==='wait';panel.dataset.phase=phase;
+   action.textContent=phase==='wait'?tr('Várj még ','Wait ')+Math.ceil((left-7000)/1000)+' s':phase==='bite'?tr('Kihúzás · ','Reel in · ')+Math.ceil(left/1000)+' s':tr('Bedobás','Cast');
+   bar.style.width=(phase==='wait'?(10000-left)/30:phase==='bite'?left/70:0)+'%';
+  }
+  paint();
+  fishTimer=()=>{
+   if(!action.isConnected||!$('sheet-craft').classList.contains('open')){fishTimer=null;return}
+   if(castUntil&&Date.now()>=next){paint();next=Date.now()+80}
+  };
+ }
+ note(tr('Bedobás után várj 3 másodpercet. Kapáskor 7 másodperced van kihúzni a halat.','After casting, wait 3 seconds. When the fish bites, reel in within 7 seconds.'));
+ title(tr('🐺 Farkas és élelem','🐺 Wolf & food'));
+ note(tr('Két hallal megszelídíthetsz egy közeli farkast.','Feed a nearby wolf two fish to tame it.'));
+ if(c.wolf)btn(box,tr('Farkas hívása','Call wolf'),()=>{S.pet='wolf';done()});
+ else btn(box,tr('Farkas szelídítése · 2 hal','Tame wolf · 2 fish'),()=>{
+  const wolf=mobs.find(m=>m.kind==='wolf'&&m.g.position.distanceTo(player.pos)<5);
+  if(!wolf)return toast(tr('Menj közelebb egy szürke farkashoz.','Get closer to a grey wolf.'));
+  c.fish-=2;c.wolf=true;S.pet='wolf';scene.remove(wolf.g);mobs.splice(mobs.indexOf(wolf),1);done();
+ },!(c.fish>=2));
+ btn(box,tr('Hal elfogyasztása · +4 jóllakottság','Eat fish · +4 hunger'),()=>{c.fish--;S.hunger=Math.min(20,S.hunger+4);done()},!c.fish||S.hunger>=20);
+}
+
 function cabinPlan(){
  const cx=Math.floor(player.pos.x),y=Math.round(player.pos.y),cz=Math.floor(player.pos.z);
  if(!player.onGround||player.fly||S.worldKind==='meadow'&&!S.mpOff||room)return null;
@@ -554,23 +669,11 @@ function adventureUI({box,btn,el,note,title,trade,done}){
   });
   btn(box,'Sleep until sunrise',()=>{dayT=.08;closeSheets()},!bedSpot()||player.pos.distanceTo(bedSpot())>3);
  }
- title('Fishing & taming');
- if(!c.rod)trade('Craft fishing rod',{101:3,6:2},()=>c.rod=true);
- else btn(box,castUntil>Date.now()?'Reel in':'Cast by water',()=>{
-  if(!nearWater()){castUntil=0;return toast('Get closer to water')}
-  const left=castUntil-Date.now();
-  if(left<=0){castUntil=Date.now()+10000;toast('Reel in after 3–10 seconds');survival('Trail');return}
-  if(left>7000)return toast('Wait for a bite…');
-  castUntil=0;c.fish=(c.fish||0)+1;done();
- });
- note('Fish ×'+(c.fish||0)+' · feed a nearby wolf two fish to tame it.');
- if(c.wolf)btn(box,'Call wolf',()=>{S.pet='wolf';done()});
- else btn(box,'Tame wolf',()=>{
-  const wolf=mobs.find(m=>m.kind==='wolf'&&m.g.position.distanceTo(player.pos)<5);
-  if(!wolf)return toast('Look for a grey wolf nearby');
-  c.fish-=2;c.wolf=true;S.pet='wolf';scene.remove(wolf.g);mobs.splice(mobs.indexOf(wolf),1);done();
- },!(c.fish>=2));
- btn(box,'Eat fish · +4 hunger',()=>{c.fish--;S.hunger=Math.min(20,S.hunger+4);done()},!c.fish||S.hunger>=20);
+ btn(box,menuText('⚙️ Beállítás','⚙️ Settings'),()=>survival('Settings'));
+ btn(box,menuText('🎣 Horgászat és farkas','🎣 Fishing & taming'),()=>survival('Fishing'));
+}
+function settingsUI({box,btn,title,done}){
+ const c=camp();
  title('Appearance & controls');
  for(const [id,key,label] of [['sky_wings','wings','Sky wings'],['dusk_cape','cape','Dusk cape']])if(S.owned[id])btn(box,(c.back===key?'Remove ':'Wear ')+label,()=>{c.back=c.back===key?'':key;done()});
  if(S.owned.vip_aura)btn(box,'Gold name & aura · '+(c.vip?'on':'off'),()=>{c.vip=!c.vip;done()});
@@ -738,21 +841,20 @@ function survival(tab='Explore'){
  const body=$('craft-body'),c=camp();body.innerHTML='';
  const el=(parent,tag,t,cl='')=>{const a=document.createElement(tag);a.className=cl;a.textContent=t;parent.appendChild(a);return a};
  const btn=(p,t,f,disabled=false)=>{const a=el(p,'button',t,'profile-action secondary');a.disabled=disabled;a.onclick=f;return a};
- const nav=el(body,'div','','shop-tabs');nav.style.gridTemplateColumns='repeat(3,minmax(0,1fr))';
- for(const name of ['Explore','Trail','Forge','Farm','Realms','Season','Craft']){
-  const b=btn(nav,name,()=>name==='Craft'&&!room?renderCraft():survival(name));b.className='shop-tab'+(tab===name?' active':'');
- }
+ fishTimer=null;survivalTabs(body,tab);
  const box=el(body,'section','','profile-card');
  const title=t=>el(box,'h3',t),note=t=>el(box,'p',t);
- const done=()=>{if(tab==='Forge'||tab==='Trail')refreshAvatar();refreshAll();saveNow();sfx.coin();survival(tab)};
+ const done=()=>{if(tab==='Forge'||tab==='Trail'||tab==='Settings')refreshAvatar();refreshAll();saveNow();sfx.coin();survival(tab)};
  const trade=(label,needs,fn,disabled=false)=>{
   const cost=Object.entries(needs).map(([k,n])=>L.itemName(k)+' ×'+n).join(' + ');
   btn(box,label+(cost?' · '+cost:''),()=>{if(!L.canCraft(S,{needs}))return;for(const k in needs)S.inv[k]-=needs[k];fn();done()},disabled||!L.canCraft(S,{needs}));
  };
  if(room&&tab!=='Realms'){title('Creative realm');btn(box,'Manage realm or leave',()=>survival('Realms'));return;}
+ if(tab==='Fishing')fishingPanel({box,btn,el,note,title,done});
+ if(tab==='Settings')settingsUI({box,btn,title,done});
  if(tab==='Trail')adventureUI({box,btn,el,note,title,trade,done});
  if(tab==='Explore'){
-  note('Trail · map, home, fishing, wolf taming and button sizes. New regions include Lantern village and Broken Keep.');
+  note(menuText('A térképen megtalálod az otthonodat. A gombok méretét a Beállítás fülön változtathatod.','Trail shows your map and home. Change button sizes under Settings.'));
   const n=Number(S.worldKind.split('-')[1])||0;
   title(n?regions[(n-1)%4]+' · '+n:S.worldKind==='sky'?'Sky Island':'Home meadow');
   note('Position '+Math.floor(player.pos.x)+' / '+Math.floor(player.pos.y)+' / '+Math.floor(player.pos.z)+' · X / Y / Z');
@@ -2382,7 +2484,7 @@ function renderShop() {
   for (const [id, name] of [['stars','⭐ Star upgrades'],['coins','🪙 Supply market'],['outfits','🧥 Outfits'],['events','🎁 Events']]) {
     const tab = document.createElement('button'); tab.className = 'shop-tab' + (shopTab === id ? ' active' : '');
     tab.textContent = name; tab.setAttribute('aria-pressed',String(shopTab === id));
-    tab.onclick = () => { shopTab = id; renderShop(); };
+    tab.onclick = () => { shopTab = id; renderShop(); body.scrollTop=0; };
     tabs.appendChild(tab);
   }
   body.appendChild(tabs);
@@ -2528,7 +2630,7 @@ function renderInventory() {
 }
 function renderCraft() {
   const body = $('craft-body'); body.innerHTML = '';
-  const home=document.createElement('button');home.className='profile-action';home.textContent='← Survival · Forge & Farm';home.onclick=()=>survival();body.appendChild(home);
+  fishTimer=null;survivalTabs(body,'Craft');
   const gridTitle = document.createElement('h3');
   gridTitle.textContent = '🧩 Recipes';
   gridTitle.style.margin = '2px 0 8px';
@@ -3441,6 +3543,7 @@ function renderFreeShopChest(lucky){
 let last = performance.now(), walkCycle = 0, hintShown = false;
 function step(now) {
   requestAnimationFrame(step);
+  if(fishTimer&&!document.hidden)fishTimer();
   if(room&&!document.hidden&&!busyRoom&&Date.now()>nextSync&&$('sheet-craft').classList.contains('open')&&$('team-feed'))realm('sync');
   if (document.hidden || $('loading').style.display !== 'none' || document.querySelector('.sheet.open')) {
     last = now; perfFrames = 0; perfElapsed = 0;
