@@ -828,20 +828,36 @@ function makeCharacter(skinId, toolTier, appearance='default') {
     }
     if(s.rarity==='legendary')for(const x of [-0.18,0,0.18])g.add(box(0.08,0.16,0.1,s.trim,x,2.01,0.18));
   }
+  let grip = null;
   if (toolTier && toolTier !== 'hand') {
     const pick = makePickaxe(toolTier);
     pick.scale.setScalar(0.88);
-    pick.position.set(0, -0.6, 0.06);
-    pick.rotation.x = 1.15;   // gripped, head forward
-    armR.add(pick);
+    // Centre the wrapped handle in the palm and turn the blade away from the head.
+    grip = new THREE.Group();
+    grip.position.set(0.045, -0.51, 0.055);
+    pick.position.y = -0.15 * pick.scale.y;
+    pick.rotation.y = -0.55;
+    grip.add(pick);
+    armR.add(grip);
   }
-  g.userData = { legL, legR, armL, armR, head };
+  g.userData = { legL, legR, armL, armR, head, grip };
+  poseTool(g.userData, 0, 0);
   return g;
+}
+function poseTool(u, walk, chop) {
+  if (!u.grip) {
+    u.armR.rotation.x = chop > 0.02 ? -0.4 - chop * 1.9 : walk;
+    return;
+  }
+  // Keep the handle upright as the shoulder moves, then hinge forward on impact.
+  u.armR.rotation.x = -0.54 + walk * 0.23 * (1 - chop) - 0.86 * chop;
+  u.grip.rotation.set(0.12 - u.armR.rotation.x + 1.52 * chop, 0, -0.34 + 0.24 * chop);
 }
 let hero = makeCharacter(S.skin, S.tool, S.appearance);
 let heroTool = S.tool;
-hero.visible = false; scene.add(hero);
 let thirdPerson = false;
+try { thirdPerson = localStorage.getItem('blockcraft_camera') === 'third'; } catch {}
+hero.visible = thirdPerson; scene.add(hero);
 
 // ---- mobs ------------------------------------------------------------------
 let mobs = [];
@@ -1930,6 +1946,7 @@ pressBtn('btn-fly', () => toggleFly());
 pressBtn('btn-eat', () => eatFood());
 function toggleCam() {
   thirdPerson = !thirdPerson; hero.visible = thirdPerson;
+  try { localStorage.setItem('blockcraft_camera', thirdPerson ? 'third' : 'first'); } catch {}
   toast(thirdPerson ? '📷 Third person — see your character!' : '📷 First person');
   sfx.pop();
 }
@@ -2874,7 +2891,7 @@ function mpTick(dt) {
     p.walk += dt * (dist > 0.08 ? 9 : 0);
     const sw = dist > 0.08 ? Math.sin(p.walk) * 0.6 : 0;
     const u = p.g.userData;
-    if (u.legL) { u.legL.rotation.x = sw; u.legR.rotation.x = -sw; u.armL.rotation.x = -sw; u.armR.rotation.x = sw; }
+    if (u.legL) { u.legL.rotation.x = sw; u.legR.rotation.x = -sw; u.armL.rotation.x = -sw; poseTool(u, sw, 0); }
     p.g.visible = S.worldKind === 'meadow';
   }
 }
@@ -3280,7 +3297,7 @@ function step(now) {
     hero.rotation.y = player.yaw + Math.PI;
     const u = hero.userData, sw = moving ? Math.sin(walkCycle) * 0.65 : 0;
     u.legL.rotation.x = sw; u.legR.rotation.x = -sw;
-    u.armL.rotation.x = -sw; u.armR.rotation.x = swingAmt > 0.02 ? -0.4 - swingAmt * 1.9 : sw; // swing-fix-v1
+    u.armL.rotation.x = -sw; poseTool(u, sw, swingAmt);
   } else {
     const bob = moving && player.onGround ? Math.sin(walkCycle * 2) * 0.045 : 0;
     step._landDip = Math.max(0, (step._landDip || 0) - dt * 0.55);
