@@ -164,3 +164,33 @@
 .audio-volume input{width:100%;height:34px;accent-color:#6deb9d;touch-action:pan-x}
 .audio-select select{background:#112b2e;border:1px solid #608479;padding:12px;color:#f5fff7;font-size:16px;border-radius:12px;width:100%;touch-action:manipulation}
 .audio-effects{display:block}.audio-effects .audio-toggle{border:0;padding:0}
+
+/* Menu hierarchy and fishing controls */
+.sheet .shop-tabs{background:#091e25;border:0;padding:7px;gap:8px;margin:0 0 16px}
+.sheet .shop-tab{display:flex;align-items:center;justify-content:center;min-width:0;padding:9px 5px;min-height:50px;border:1px solid #649298;background:#22454c;color:#f6ffff;font-size:15px;line-height:1.2;overflow-wrap:anywhere;box-shadow:0 2px 0 #07181b}
+.sheet .shop-tab.active{background:#d4fc93;color:#123426;border-color:#efffc6;box-shadow:inset 0 -4px 0 #9bc956}
+.sheet .shop-tab:focus-visible,.sheet .profile-action:focus-visible{outline:3px solid #ffc460;outline-offset:2px}
+.sheet .survival-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sheet .survival-tabs .shop-tab{flex-direction:column-reverse;gap:4px;padding:7px 2px 9px;font-size:clamp(13px,3.8vw,16px)}
+.survival-tabs .shop-tab span{font-size:21px;line-height:1.05}
+.survival-tabs .shop-tab:only-child{grid-column:1/-1}
+.sheet .profile-card h3{margin:22px 0 10px;padding:16px 0 0;border-top:1px solid #527779;color:#e3ffac;font-size:19px;line-height:1.25}
+.sheet .profile-card h3:first-child{margin-top:0;border:0;padding-top:0}
+.sheet .profile-card p,.sheet .wardrobe-note,.sheet .tx p{color:#d7eae7;font-size:14px;line-height:1.5;margin:6px 0}
+.sheet .profile-action{min-height:49px;padding:10px 9px;font-size:15px;line-height:1.3}
+.sheet .profile-action.secondary{border-color:#77a2a3;background:#24494f;color:#fff}
+.sheet .profile-action:disabled{opacity:1;color:#c0cfce;background:#182f33;border:1px dashed #648082}
+.sheet .section-label{color:#e1ffae;font-size:15px;letter-spacing:.04em}
+.fish-panel{border:1px solid #558f9c;border-radius:15px;padding:13px;background:linear-gradient(150deg,#124857,#0c2838)}
+.fish-panel strong{display:block;color:#9beaff;font-size:16px;margin-bottom:8px}
+.fish-counts{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+.fish-counts b{padding:7px 9px;background:#0a232a;border:1px solid currentColor;border-radius:9px;font-size:14px}
+.fish-counts .short{color:#ffd098}.fish-counts .enough{color:#b0f69d}
+.fish-status{display:block;font-size:18px;color:#fff}
+.fish-meter{height:8px;background:#081e2a;border-radius:6px;overflow:hidden;margin-top:12px}
+.fish-meter i{display:block;height:100%;background:#76dbff}
+.fish-panel[data-phase=bite] .fish-status{color:#ffdc81}
+.fish-panel[data-phase=bite] .fish-meter i,.fish-panel[data-phase=bite] .fish-go{background:#ffcf61;color:#2c2313;border-color:#fff0aa}
+.sheet .fish-go{font-size:17px;min-height:54px}
+@media(max-width:350px){.sheet .survival-tabs{padding:4px;gap:5px}.sheet .profile-card{padding:11px}}
+@media(max-height:520px){.sheet .survival-tabs .shop-tab{flex-direction:row-reverse;min-height:44px;font-size:13px}.survival-tabs .shop-tab span{font-size:16px}}
