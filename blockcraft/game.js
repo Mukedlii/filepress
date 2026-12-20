@@ -531,11 +531,11 @@ function box(w, h, d, color, x, y, z) {
 /* tiered pickaxe model: distinct material per tier, curved head + tips.
    Local space: grip at origin, handle up +Y, head at top. */
 const PICKAXE_MAT = {
-  wood:    { head: 0xa9834f, hi: 0xc7a468, emissive: 0x000000 },
-  stone:   { head: 0x8d8d8d, hi: 0xb5b5b5, emissive: 0x000000 },
-  iron:    { head: 0xe8edf2, hi: 0xffffff, emissive: 0x222831 },
-  gold:    { head: 0xffc926, hi: 0xffe082, emissive: 0x4a3200 },
-  diamond: { head: 0x4fe8d8, hi: 0xb2fff5, emissive: 0x0e5a52 },
+  wood:    { head: 0x9b5b29, hi: 0xe9aa56, emissive: 0x000000, collar: 0xb47c41, grip: 0x5d321a, inset: 0x673c1e, hex:'#d49b50' },
+  stone:   { head: 0x686b78, hi: 0xbec5ce, emissive: 0x000000, collar: 0x777e89, grip: 0x51545b, inset: 0x454954, hex:'#b0bacb' },
+  iron:    { head: 0xc3d0db, hi: 0xffffff, emissive: 0x111921, collar: 0x75889a, grip: 0x6a8292, inset: 0x506675, hex:'#e1edf9' },
+  gold:    { head: 0xf6b900, hi: 0xffef8c, emissive: 0x442700, collar: 0xffca38, grip: 0x9d580e, inset: 0xffe6a5, hex:'#ffcf4d' },
+  diamond: { head: 0x12d8db, hi: 0xb5ffff, emissive: 0x005765, collar: 0x41ffff, grip: 0x157c84, inset: 0x2bf7ff, hex:'#52f8e9' },
 };
 function makePickaxe(tier) {
   const m = PICKAXE_MAT[tier] || PICKAXE_MAT.wood;
@@ -545,9 +545,9 @@ function makePickaxe(tier) {
   const handle = box(0.055, 0.64, 0.055, 0x8a5a33, 0, 0.32, 0);
   g.add(handle);
   // grip wraps
-  [0.06, 0.15, 0.24].forEach(y => g.add(box(0.068, 0.045, 0.068, 0x5d3a1e, 0, y, 0)));
+  [0.06, 0.15, 0.24].forEach(y => g.add(box(0.068, 0.045, 0.068, m.grip, 0, y, 0)));
   // collar where head meets handle
-  g.add(box(0.1, 0.11, 0.1, m.head, 0, 0.62, 0));
+  g.add(box(0.11, 0.13, 0.11, m.collar, 0, 0.62, 0));
   // curved head: centre bar + angled arms + pointed tips
   const bar = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.085, 0.085), headMat);
   bar.position.set(0, 0.68, 0); g.add(bar);
@@ -563,6 +563,12 @@ function makePickaxe(tier) {
     tip.rotation.z = side * 0.85;
     g.add(tip);
   });
+  // Faceted front and rear rivets make the tier recognizable in both camera modes.
+  for (const z of [-0.052,0.052]) {
+    const inset=box(0.095,0.095,0.025,m.inset,0,0.68,z);
+    inset.rotation.z=Math.PI/4; g.add(inset);
+  }
+  g.add(box(0.077,0.055,0.077,m.collar,0,0.025,0));
   g.userData.tier = tier;
   return g;
 }
@@ -1255,12 +1261,31 @@ function renderVitals() {
   $('xplevel').textContent = 'Lv ' + lv.level;
   $('xpfill').style.width = Math.min(100, lv.into / lv.need * 100) + '%';
 }
+// Original generated voxel inventory artwork, packed into one optimized atlas.
+const ITEM_ART = { materials:0, builder_pack:1, glow_pack:2, lanterns:2, boom_pack:3, diamond_tool:4,
+ skin_knight:5, skin_ninja:6, skin_royal:7, pet_fox:8, sky_island:9, coin_chest:10, rations:11,
+ wood:12, stone:13, iron:14, gold:15, diamond:4 };
+function artStyle(id) {
+  const i=ITEM_ART[id];
+  return Number.isInteger(i)?'--art-x:'+((i%4)*100/3)+'%;--art-y:'+(Math.floor(i/4)*100/3)+'%':'';
+}
+function itemArt(id,fallback) {
+  return Number.isInteger(ITEM_ART[id]) ? '<div class="ic item-art" style="'+artStyle(id)+'" aria-hidden="true"></div>' :
+    '<div class="ic" aria-hidden="true">'+fallback+'</div>';
+}
 function refreshHUD() {
   renderVitals();
   for (const id of ['coins', 'shop-coins', 'inv-coins']) {
     const el = $(id); if (el) el.querySelector('span').textContent = S.coins;
   }
-  $('toolpill').querySelector('span').textContent = toolDef().name.replace(' Pickaxe', '');
+  const material = PICKAXE_MAT[S.tool], toolPill = $('toolpill');
+  toolPill.querySelector('span').textContent = toolDef().name.replace(' Pickaxe', '');
+  toolPill.style.setProperty('--tier-color',material?.hex || '#c4e6d7');
+  toolPill.dataset.tier=S.tool;
+  const toolIcon = toolPill.querySelector('.ic');
+  if (toolIcon && material) {
+    toolIcon.classList.add('tier-icon'); toolIcon.setAttribute('style',artStyle(S.tool));
+  } else if (toolIcon) { toolIcon.classList.remove('tier-icon'); toolIcon.removeAttribute('style'); }
   $('btn-sound').innerHTML = '<svg class="ic"><use href="#i-' + (S.sound ? 'sound' : 'mute') + '"/></svg>';
   const expedition = L.ensureExpeditions(S);
   const ready = L.EXPEDITIONS.filter(q => !expedition.claimed[q.id] && L.expeditionProgress(S,q) >= q.goal);
@@ -1749,7 +1774,7 @@ function renderShop() {
   const body = $('shop-body'); body.innerHTML = '';
   const worldCard = document.createElement('div');
   worldCard.className = 'card';
-  worldCard.innerHTML = `<div class="ic">🌍</div><div class="tx"><b>World: ${S.worldKind === 'sky' ? 'Sky Island 🏝️' : 'Meadow 🌳'}</b>
+  worldCard.innerHTML = `${itemArt("sky_island","🌍")}<div class="tx"><b>World: ${S.worldKind === 'sky' ? 'Sky Island 🏝️' : 'Meadow 🌳'}</b>
     <p>${S.unlockedSky ? 'Tap to travel between worlds' : 'Sky Island unlocks in the shop below'}</p></div>`;
   const travel = document.createElement('button');
   travel.className = 'buy'; travel.textContent = S.worldKind === 'sky' ? 'Go Meadow' : 'Go Sky';
@@ -1769,8 +1794,8 @@ function renderShop() {
   marketLabel.className = 'section-label'; marketLabel.textContent = 'Supply market · earned coins';
   body.appendChild(marketLabel);
   for (const offer of L.MARKET) {
-    const card = document.createElement('div'); card.className = 'card';
-    card.innerHTML = `<div class="ic">${offer.icon}</div><div class="tx"><b>${offer.name}</b><p>${offer.desc}</p></div>`;
+    const card = document.createElement('div'); card.className = "card item-card";
+    card.innerHTML = `${itemArt(offer.id,offer.icon)}<div class="tx"><b>${offer.name}</b><p>${offer.desc}</p></div>`;
     const buy = document.createElement('button'); buy.className = 'buy'; buy.textContent = '🪙 ' + offer.cost;
     buy.disabled = S.coins < offer.cost;
     buy.onclick = () => { if (L.buyMarket(S, offer.id)) { sfx.buy(); toast(offer.name + ' added'); refreshAll(); saveNow(); renderShop(); } };
@@ -1782,9 +1807,9 @@ function renderShop() {
   body.appendChild(label);
   const ordered = [...L.SHOP].sort((a,b) => Number(b.id === 'pet_fox') - Number(a.id === 'pet_fox'));
   for (const item of ordered) {
-    const card = document.createElement('div'); card.className = 'card';
+    const card = document.createElement('div'); card.className = "card item-card premium-item";
     const owned = S.owned[item.id] && !item.grant.blocks && !item.grant.coins;
-    card.innerHTML = `<div class="ic">${item.icon}</div><div class="tx"><b>${item.name}</b><p>${item.desc}</p></div>`;
+    card.innerHTML = `${itemArt(item.id,item.icon)}<div class="tx"><b>${item.name}</b><p>${item.desc}</p></div>`;
     const btn = document.createElement('button'); btn.className = 'buy premium-buy';
     const equipable = owned && (item.grant.skin || item.grant.pet || item.grant.tool);
     const equipped = equipable && ((item.grant.skin && S.skin === item.grant.skin) ||
@@ -1891,7 +1916,8 @@ function renderInventory() {
   body.appendChild(grid);
   const tool = document.createElement('div'); tool.className = 'card';
   tool.style.marginTop = '12px';
-  tool.innerHTML = '<div class="ic">' + toolDef().icon + '</div><div class="tx"><b>' +
+  tool.className = 'card item-card';
+  tool.innerHTML = itemArt(S.tool,toolDef().icon) + '<div class="tx"><b>' +
     toolDef().name + '</b><p>Mining speed ×' + toolDef().speed +
     ' · Level ' + L.levelForXp(S.xp || 0).level + ' · ' + (S.xp || 0) + ' XP</p></div>';
   body.appendChild(tool);
@@ -1928,7 +1954,9 @@ function renderCraft() {
     const cost = Object.keys(t.craft).map(id => L.itemName(+id) + ' ×' + t.craft[id] +
       ' (have ' + (S.inv[id] || 0) + ')').join(' + ');
     const can = Object.keys(t.craft).every(id => (S.inv[id] || 0) >= t.craft[id]);
-    card.innerHTML = '<div class="ic">' + t.icon + '</div><div class="tx"><b>' + t.name +
+    card.className = 'card item-card tier-card';
+    card.style.setProperty('--tier-color',PICKAXE_MAT[t.id].hex);
+    card.innerHTML = itemArt(t.id,t.icon) + '<div class="tx"><b>' + t.name +
       '</b><p>Mine ' + t.speed + 'x faster · needs ' + cost + '</p></div>';
     const btn = document.createElement('button'); btn.className = 'buy';
     btn.textContent = S.tool === t.id ? '✅ Equipped' : 'Craft';
