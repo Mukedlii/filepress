@@ -1,0 +1,598 @@
+
+/* BlockCraft — pure game logic (world gen, blocks, shop, quests).
+   UMD: works in browser (window.BCLogic) and Node tests.
+   Original procedural game; no third-party assets. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.BCLogic = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // ---- seeded RNG -------------------------------------------------------
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function hash2(x, z, seed) {
+    let h = (x * 374761393 + z * 668265263 + seed * 1442695041) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+  function smooth(t) { return t * t * (3 - 2 * t); }
+  function valueNoise(x, z, seed) {
+    const xi = Math.floor(x), zi = Math.floor(z);
+    const xf = x - xi, zf = z - zi;
+    const a = hash2(xi, zi, seed), b = hash2(xi + 1, zi, seed);
+    const c = hash2(xi, zi + 1, seed), d = hash2(xi + 1, zi + 1, seed);
+    const u = smooth(xf), v = smooth(zf);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  }
+  function fbm(x, z, seed) {
+    return valueNoise(x, z, seed) * 0.55 +
+           valueNoise(x * 2.1, z * 2.1, seed + 7) * 0.3 +
+           valueNoise(x * 4.3, z * 4.3, seed + 13) * 0.15;
+  }
+
+  // ---- blocks -----------------------------------------------------------
+  // tile = index into the procedural texture atlas (see index.html)
+  const BLOCKS = {
+    1:  { name: 'Grass',   tile: 0,  top: 1,  bottom: 2, hard: 0.45, drop: 2 },
+    2:  { name: 'Dirt',    tile: 2,  hard: 0.4 },
+    3:  { name: 'Stone',   tile: 3,  hard: 1.4 },
+    4:  { name: 'Sand',    tile: 4,  hard: 0.4 },
+    5:  { name: 'Log',     tile: 5,  top: 6, bottom: 6, hard: 0.9 },
+    6:  { name: 'Leaves',  tile: 7,  hard: 0.18 },
+    7:  { name: 'Planks',  tile: 8,  hard: 0.8 },
+    8:  { name: 'Glass',   tile: 9,  hard: 0.25, transparent: true },
+    9:  { name: 'Brick',   tile: 10, hard: 1.6 },
+    10: { name: 'Coal Ore',    tile: 11, hard: 1.8, coins: 2 },
+    11: { name: 'Iron Ore',    tile: 12, hard: 2.2, coins: 5 },
+    12: { name: 'Gold Ore',    tile: 13, hard: 2.6, coins: 12 },
+    13: { name: 'Diamond Ore', tile: 14, hard: 3.2, coins: 30 },
+    14: { name: 'Glow Block',  tile: 15, hard: 0.6, glow: true },
+    15: { name: 'Rainbow Block', tile: 16, hard: 0.6, rainbow: true },
+    16: { name: 'Boom Block',  tile: 17, hard: 0.5, boom: true },
+    17: { name: 'Water',   tile: 18, hard: Infinity, liquid: true, transparent: true },
+    18: { name: 'Bedrock', tile: 19, hard: Infinity },
+    19: { name: 'Snow',    tile: 20, hard: 0.35 },
+    20: { name: 'Crystal', tile: 21, hard: 1.0, glow: true, coins: 8 },
+    21: { name: 'Pink Leaves', tile: 22, hard: 0.18, drop: 6 },
+    22: { name: 'Autumn Leaves', tile: 23, hard: 0.18, drop: 6 },
+    23: { name: 'Flowers', tile: 24, hard: 0.08, passable: true, drop: 23 },
+    24: { name: 'Treasure Chest', tile: 25, top: 25, hard: 0.7, chest: true },
+    25: { name: 'Cactus', tile: 26, hard: 0.3 },
+    26: { name: 'Sandstone', tile: 27, hard: 1.1 },
+    27: { name: 'Lava', tile: 28, hard: Infinity, liquid: true, glow: true, transparent: true },
+    28: { name: 'Torch', tile: 29, hard: 0.1, passable: true, glow: true },
+    29: { name: 'Stone Brick', tile: 30, hard: 1.8 },
+    30: { name: 'Bookshelf', tile: 31, hard: 0.9 },
+  };
+  // non-block inventory items (crafting / food)
+  const ITEMS = {
+    101: { name: 'Stick', icon: '🥢' },
+    102: { name: 'Apple', icon: '🍎', food: 4 },
+    103: { name: 'Bread', icon: '🍞', food: 6 },
+    104: { name: 'Slime Gel', icon: '🟢', food: 2 },
+  };
+  function itemName(id) {
+    return (BLOCKS[id] && BLOCKS[id].name) || (ITEMS[id] && ITEMS[id].name) || ('Item ' + id);
+  }
+  // crafting recipes: needs -> gives (block/item ids), or tool upgrade
+  const RECIPES = [
+    { id: 'planks', icon: '🟫', name: 'Planks ×4', needs: { 5: 1 }, gives: { 7: 4 } },
+    { id: 'sticks', icon: '🥢', name: 'Sticks ×4', needs: { 7: 2 }, gives: { 101: 4 } },
+    { id: 'torches', icon: '🔦', name: 'Torches ×4', needs: { 101: 1, 10: 1 }, gives: { 28: 4 } },
+    { id: 'bread', icon: '🍞', name: 'Bread', needs: { 23: 3 }, gives: { 103: 1 } },
+    { id: 'stonebrick', icon: '🧱', name: 'Stone Bricks ×4', needs: { 3: 4 }, gives: { 29: 4 } },
+    { id: 'bookshelf', icon: '📚', name: 'Bookshelf', needs: { 7: 6, 23: 2 }, gives: { 30: 1 } },
+    { id: 'glass', icon: '🪟', name: 'Glass ×2', needs: { 4: 2 }, gives: { 8: 2 } },
+  ];
+  function canCraft(state, recipe) {
+    return Object.keys(recipe.needs).every(id => (state.inv[id] || 0) >= recipe.needs[id]);
+  }
+  function doCraft(state, recipe) {
+    if (!canCraft(state, recipe)) return false;
+    for (const id in recipe.needs) state.inv[id] -= recipe.needs[id];
+    for (const id in recipe.gives) state.inv[id] = (state.inv[id] || 0) + recipe.gives[id];
+    return true;
+  }
+  // XP / levels: level n needs 40*n xp cumulative-ish curve
+  function levelForXp(xp) {
+    let lvl = 1, need = 40, acc = 0;
+    while (xp >= acc + need && lvl < 50) { acc += need; lvl++; need = 40 + (lvl - 1) * 25; }
+    return { level: lvl, into: xp - acc, need };
+  }
+  const PLACEABLE = [2, 3, 4, 5, 7, 8, 9, 14, 15, 16, 19, 20, 28, 29, 30];
+
+  const TOOLS = [
+    { id: 'hand',    name: 'Hand',            speed: 1,   icon: '✋' },
+    { id: 'wood',    name: 'Wood Pickaxe',    speed: 2,   icon: '⛏️', craft: { 5: 3 } },
+    { id: 'stone',   name: 'Stone Pickaxe',   speed: 3.2, icon: '⛏️', craft: { 3: 8, 5: 2 } },
+    { id: 'iron',    name: 'Iron Pickaxe',    speed: 5,   icon: '⛏️', craft: { 11: 6, 5: 2 } },
+    { id: 'gold',    name: 'Gold Pickaxe',    speed: 7,   icon: '⛏️', craft: { 12: 6, 5: 2 } },
+    { id: 'diamond', name: 'Diamond Pickaxe', speed: 10,  icon: '💎', craft: { 13: 4, 5: 2 } },
+  ];
+
+  // ---- shop (Telegram Stars; in-game items only) ------------------------
+  const SHOP = [
+    { id: 'builder_pack', icon: '🧱', name: 'Builder Pack', stars: 50,
+      desc: '64 Planks + 64 Brick + 32 Glass for your builds',
+      grant: { blocks: { 7: 64, 9: 64, 8: 32 } } },
+    { id: 'glow_pack', icon: '✨', name: 'Glow & Rainbow Pack', stars: 75,
+      desc: '32 Glow Blocks + 32 Rainbow Blocks + 16 Crystal',
+      grant: { blocks: { 14: 32, 15: 32, 20: 16 } } },
+    { id: 'boom_pack', icon: '💥', name: 'Boom Pack', stars: 50,
+      desc: '16 Boom Blocks — place, tap, BOOM!',
+      grant: { blocks: { 16: 16 } } },
+    { id: 'diamond_tool', icon: '💎', name: 'Diamond Pickaxe', stars: 150,
+      desc: 'Mine 10x faster, forever',
+      grant: { tool: 'diamond' } },
+    { id: 'skin_knight', icon: '🛡️', name: 'Knight Skin', stars: 100,
+      desc: 'Shiny armor outfit for your character',
+      grant: { skin: 'knight' } },
+    { id: 'skin_ninja', icon: '🥷', name: 'Ninja Skin', stars: 100,
+      desc: 'Stealth black outfit with red bandana',
+      grant: { skin: 'ninja' } },
+    { id: 'skin_royal', icon: '👑', name: 'Royal Skin', stars: 250,
+      desc: 'Golden crown and purple robe',
+      grant: { skin: 'royal' } },
+    { id: 'pet_fox', icon: '🦊', name: 'Fox Companion', stars: 200,
+      desc: 'A loyal fox that follows you everywhere',
+      grant: { pet: 'fox' } },
+    { id: 'sky_island', icon: '🏝️', name: 'Sky Island World', stars: 300,
+      desc: 'Unlock a floating island world with crystal caves',
+      grant: { world: 'sky' } },
+    { id: 'coin_chest', icon: '🪙', name: 'Coin Chest', stars: 25,
+      desc: '500 coins for quests and crafting',
+      grant: { coins: 500 } },
+  ];
+
+  const QUESTS = [
+    { id: 'mine50',   icon: '⛏️', name: 'Mine 50 blocks',        goal: 50,  stat: 'mined',  reward: 50 },
+    { id: 'mine300',  icon: '⛏️', name: 'Mine 300 blocks',       goal: 300, stat: 'mined',  reward: 200 },
+    { id: 'build100', icon: '🧱', name: 'Place 100 blocks',      goal: 100, stat: 'placed', reward: 100 },
+    { id: 'diamond1', icon: '💎', name: 'Find a Diamond Ore',    goal: 1,   stat: 'diamonds', reward: 150 },
+    { id: 'gold5',    icon: '🥇', name: 'Mine 5 Gold Ore',       goal: 5,   stat: 'gold',   reward: 120 },
+    { id: 'trees10',  icon: '🌳', name: 'Chop 10 logs',          goal: 10,  stat: 'logs',   reward: 60 },
+    { id: 'boom3',    icon: '💥', name: 'Set off 3 Boom Blocks', goal: 3,   stat: 'booms',  reward: 80 },
+    { id: 'chest1',   icon: '🎁', name: 'Open a Treasure Chest', goal: 1,   stat: 'chests', reward: 120 },
+    { id: 'cave1',    icon: '🕳️', name: 'Explore the Crystal Cave', goal: 1, stat: 'cave', reward: 100 },
+    { id: 'king1',    icon: '👑', name: 'Defeat the King Slime', goal: 1,   stat: 'kings',  reward: 300 },
+    { id: 'star1',    icon: '🌠', name: 'Catch a Falling Star',  goal: 1,   stat: 'stars',  reward: 150 },
+  ];
+
+  // First-open guided tutorial (skippable, replayable). target = HUD element id.
+  const TUTORIAL = [
+    { icon: '🕹️', title: 'Walk around', target: 'joy',
+      text: 'Push the joystick (bottom left) to walk. Drag anywhere to look around. Tap JUMP to jump — or double-tap the joystick!' },
+    { icon: '⛏️', title: 'Mine blocks', target: 'btn-break',
+      text: 'Aim the + at a block and HOLD the MINE button until it breaks. Slide your finger — or drag with another — to turn while mining!' },
+    { icon: '🧱', title: 'Build anything', target: 'hotbar',
+      text: 'Pick a block in the bottom bar, aim at the ground and tap PLACE. Build a house, a tower — anything!' },
+    { icon: '💎', title: 'Find treasure', target: 'btn-craft',
+      text: 'Dig deep for gold and diamond, explore the glowing Crystal Cave, and craft faster pickaxes with 🔨.' },
+    { icon: '🌙', title: 'Survive the night', target: 'btn-quests',
+      text: 'At night slimes bounce around — and the King Slime may appear! Check 🏆 for quests and your daily chest.' },
+  ];
+
+  function nextQuest(state) {
+    for (const q of QUESTS) {
+      if (!state.questsDone[q.id]) {
+        return { quest: q, cur: Math.min(state.stats[q.stat] || 0, q.goal) };
+      }
+    }
+    return null;
+  }
+
+  // Treasure chest loot roll (in-game coins/blocks only).
+  function rollChest(rng) {
+    const r = rng();
+    if (r < 0.12) return { coins: 250, blocks: { 20: 8, 14: 8 }, label: 'JACKPOT chest!' };
+    if (r < 0.45) return { coins: 120, blocks: { 14: 8, 15: 8 }, label: 'Rare chest!' };
+    return { coins: 60, blocks: { 7: 16, 9: 8 }, label: 'Treasure chest!' };
+  }
+
+  // ---- world generation -------------------------------------------------
+  // world v2 (2026-12-20): 112x112x36 = 4x the old 56x56 area
+  const W = 112, D = 112, H = 36, SEA = 10, WORLD_VERSION = 2;
+  function idx(x, y, z) { return (y * D + z) * W + x; }
+  function inBounds(x, y, z) { return x >= 0 && x < W && y >= 0 && y < H && z >= 0 && z < D; }
+
+  function generateWorld(seed, kind) {
+    kind = kind || 'meadow';
+    const data = new Uint8Array(W * D * H);
+    const rng = mulberry32(seed);
+    const heights = new Int16Array(W * D);
+    for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+      let h;
+      if (kind === 'sky') {
+        const dx = x - W / 2, dz = z - D / 2;
+        const dist = Math.sqrt(dx * dx + dz * dz) / (W / 2);
+        const dome = Math.max(0, 1 - dist * dist);
+        h = Math.floor(5 + dome * 16 + fbm(x / 14, z / 14, seed) * 6);
+        if (dist > 0.94) h = 0;
+      } else {
+        h = Math.floor(6 + fbm(x / 17, z / 17, seed) * 13 +
+                       Math.max(0, fbm(x / 7.5, z / 7.5, seed + 31) - 0.60) * 20);
+        h = Math.min(h, H - 9);
+        // winding river across the south meadow
+        const riverZ = D * 0.68 + Math.sin(x * 0.055 + (seed % 17)) * 11 +
+                       Math.sin(x * 0.013) * 6;
+        const rd = Math.abs(z - riverZ);
+        if (rd < 6) h = Math.min(h, Math.floor(SEA - 2 + rd * 0.9));
+        // second lake in the north-east
+        const ldx = x - W * 0.80, ldz = z - D * 0.20;
+        const ld = Math.sqrt(ldx * ldx + ldz * ldz);
+        if (ld < 15) h = Math.min(h, Math.floor(SEA - 3 + (ld / 15) * 5));
+        // gentle rim so the world edge reads as hills, not a cliff cut
+        const edge = Math.min(x, z, W - 1 - x, D - 1 - z);
+        if (edge < 5) h = Math.max(h, SEA + 2 + edge);
+      }
+      heights[z * W + x] = h;
+    }
+    for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+      const h = heights[z * W + x];
+      if (h <= 0) continue;
+      for (let y = 0; y <= h && y < H; y++) {
+        let b;
+        if (y === 0) b = 18;
+        else if (y === h) b = (h <= SEA + 1 && kind !== 'sky') ? 4 : (h >= 24 ? 19 : 1);
+        else if (y >= h - 2) b = (h <= SEA + 1 && kind !== 'sky') ? 4 : 2;
+        else {
+          b = 3;
+          const r = rng();
+          const depthFrac = 1 - y / Math.max(1, h);
+          if (y <= 5 && r < 0.012) b = 13;
+          else if (y <= 9 && r < 0.02) b = 12;
+          else if (r < 0.035) b = 11;
+          else if (r < 0.075) b = 10;
+          else if (kind === 'sky' && r < 0.09) b = 20;
+          else if (depthFrac > 0.75 && r < 0.085) b = 20;
+        }
+        data[idx(x, y, z)] = b;
+      }
+      if (kind !== 'sky' && h < SEA) {
+        for (let y = h + 1; y <= SEA; y++) data[idx(x, y, z)] = 17;
+      }
+    }
+    // biome corners (meadow world): desert SW, snowy NE — cheap tint variety
+    if (kind !== 'sky') {
+      for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+        const h = heights[z * W + x];
+        if (h <= SEA) continue;
+        const desert = x < 30 && z > D - 32 && fbm(x / 6, z / 6, seed + 51) > 0.38;
+        const snowy = x > W - 32 && z < 30 && fbm(x / 6, z / 6, seed + 67) > 0.38;
+        if (desert) {
+          data[idx(x, h, z)] = 4;
+          if (h > 1) data[idx(x, h - 1, z)] = 26;
+          if (rng() < 0.02 && h + 2 < H) { data[idx(x, h + 1, z)] = 25; data[idx(x, h + 2, z)] = 25; }
+        } else if (snowy) {
+          data[idx(x, h, z)] = 19;
+        }
+      }
+    }
+    // trees — green, pink blossom and autumn variants
+    for (let z = 2; z < D - 2; z++) for (let x = 2; x < W - 2; x++) {
+      const h = heights[z * W + x];
+      if (h <= SEA + 1 || h >= 24) continue;
+      if (data[idx(x, h, z)] !== 1) continue;
+      if (rng() > 0.022) continue;
+      const leafRoll = rng();
+      const leaf = leafRoll < 0.22 ? 21 : leafRoll < 0.44 ? 22 : 6;
+      const trunk = 4 + Math.floor(rng() * 2);
+      for (let y = h + 1; y <= h + trunk; y++) data[idx(x, y, z)] = 5;
+      for (let dy = h + trunk - 1; dy <= h + trunk + 1; dy++)
+        for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+          if (Math.abs(dx) === 2 && Math.abs(dz) === 2 && rng() < 0.6) continue;
+          if (dy === h + trunk + 1 && (Math.abs(dx) > 1 || Math.abs(dz) > 1)) continue;
+          const p = idx(x + dx, dy, z + dz);
+          if (data[p] === 0) data[p] = leaf;
+        }
+      data[idx(x, h + trunk + 2, z)] = leaf;
+    }
+    // flower patches on grass (passable decoration)
+    for (let z = 1; z < D - 1; z++) for (let x = 1; x < W - 1; x++) {
+      const h = heights[z * W + x];
+      if (data[idx(x, h, z)] !== 1 || h + 1 >= H) continue;
+      if (data[idx(x, h + 1, z)] !== 0) continue;
+      const patch = fbm(x / 4.5, z / 4.5, seed + 83);
+      if (patch > 0.58 && rng() < 0.55) data[idx(x, h + 1, z)] = 23;
+    }
+    // crystal cave: tunnel carved into a hillside + glowing chamber
+    let cave = null;
+    const chests = [];
+    if (kind !== 'sky') {
+      let bestHill = null, bestScore = -1;
+      for (let z = 16; z < D - 16; z++) for (let x = 16; x < W - 16; x++) {
+        const h = heights[z * W + x];
+        if (h < 17) continue;
+        // slope facing +z (entrance side lower) makes a visible doorway
+        const slope = h - heights[(z + 3) * W + x];
+        const score = h + slope * 2 - Math.abs(x - W / 2) * 0.15;
+        if (slope >= 1 && score > bestScore) { bestScore = score; bestHill = { x, z, h }; }
+      }
+      if (bestHill) {
+        const { x: cx, z: cz, h: ch } = bestHill;
+        const floorY = Math.max(4, ch - 7);
+        // tunnel from entrance (cz+4) into the hill (cz-4), 3 wide, 3 tall
+        for (let z = cz + 4; z >= cz - 4; z--)
+          for (let dx = -1; dx <= 1; dx++)
+            for (let y = floorY; y <= floorY + 2; y++)
+              if (inBounds(cx + dx, y, z)) data[idx(cx + dx, y, z)] = 0;
+        // chamber 7x4x7 at the end
+        for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++)
+          for (let y = floorY; y <= floorY + 3; y++)
+            if (inBounds(cx + dx, y, cz - 6 + dz) && data[idx(cx + dx, y, cz - 6 + dz)] !== 18)
+              data[idx(cx + dx, y, cz - 6 + dz)] = 0;
+        // glowing crystals + rich ores lining the chamber
+        const crng = mulberry32(seed + 777);
+        for (let i = 0; i < 26; i++) {
+          const dx = Math.floor(crng() * 7) - 3, dz = Math.floor(crng() * 7) - 3;
+          const y = floorY + Math.floor(crng() * 4);
+          const px = cx + dx, pz = cz - 6 + dz;
+          if (!inBounds(px, y, pz)) continue;
+          const edge = Math.abs(dx) === 3 || Math.abs(dz) === 3 || y === floorY;
+          if (edge && data[idx(px, y, pz)] === 0 && crng() < 0.75)
+            data[idx(px, y, pz)] = crng() < 0.55 ? 20 : crng() < 0.5 ? 12 : 13;
+        }
+        // stone roof where the hill is too thin to enclose the cave
+        for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
+          const px = cx + dx, pz = cz - 6 + dz;
+          if (inBounds(px, floorY + 4, pz) && data[idx(px, floorY + 4, pz)] === 0)
+            data[idx(px, floorY + 4, pz)] = 3;
+        }
+        for (let z = cz + 1; z >= cz - 4; z--)
+          for (let dx = -1; dx <= 1; dx++)
+            if (inBounds(cx + dx, floorY + 3, z) && data[idx(cx + dx, floorY + 3, z)] === 0)
+              data[idx(cx + dx, floorY + 3, z)] = 3;
+        // crystal pillars flanking the entrance so it reads from outside
+        [[-2, cz + 4], [2, cz + 4]].forEach(p => {
+          const gy = heights[(cz + 4) * W + (cx + p[0])];
+          if (gy > SEA && gy + 1 < H) data[idx(cx + p[0], gy + 1, p[1])] = 20;
+        });
+        cave = { x: cx + 0.5, y: floorY, z: cz + 4.5, chamber: { x: cx + 0.5, y: floorY, z: cz - 5.5 } };
+        chests.push({ x: cx, y: floorY, z: cz - 8 });
+      }
+      // two more hidden chests: hilltop + lakeshore
+      let topSpot = null, topH = -1, shoreSpot = null;
+      for (let z = 3; z < D - 3; z++) for (let x = 3; x < W - 3; x++) {
+        const h = heights[z * W + x];
+        if (h > topH && data[idx(x, h, z)] !== 17) { topH = h; topSpot = { x, y: h + 1, z }; }
+        if (!shoreSpot && h === SEA + 1 && rng() < 0.05) shoreSpot = { x, y: h + 1, z };
+      }
+      if (topSpot) chests.push(topSpot);
+      if (shoreSpot) chests.push(shoreSpot);
+      // v2 bigger world: more hidden chests spread across biomes
+      const extraSpots = [
+        (x, z, h) => x < 26 && z > D - 28 && data[idx(x, h, z)] === 4,          // desert
+        (x, z, h) => x > W - 28 && z < 26 && data[idx(x, h, z)] === 19,         // snow
+        (x, z, h) => h === SEA + 1 && z > D * 0.55,                             // riverbank
+        (x, z, h) => data[idx(x, h, z)] === 1 && h > SEA + 3,                   // deep forest
+      ];
+      for (const match of extraSpots) {
+        let found = null;
+        for (let tries = 0; tries < 900 && !found; tries++) {
+          const x = 4 + Math.floor(rng() * (W - 8)), z = 4 + Math.floor(rng() * (D - 8));
+          const h = heights[z * W + x];
+          if (h > SEA && h + 1 < H && data[idx(x, h + 1, z)] === 0 && match(x, z, h))
+            found = { x, y: h + 1, z };
+        }
+        if (found) chests.push(found);
+      }
+      for (const c of chests) if (inBounds(c.x, c.y, c.z)) data[idx(c.x, c.y, c.z)] = 24;
+    }
+    // ---- round 3: village huts, lava pool, waterfall -------------------
+    let village = null, waterfall = null;
+    if (kind !== 'sky') {
+      // find a flat grassy spot for 2 huts
+      let spot = null, spotScore = 1e9;
+      for (let z = 10; z < D - 14; z++) for (let x = 10; x < W - 14; x++) {
+        const h = heights[z * W + x];
+        if (h <= SEA + 1 || h > 17) continue;
+        let flat = true;
+        for (let dx = 0; dx < 9 && flat; dx++) for (let dz = 0; dz < 6; dz++)
+          if (Math.abs(heights[(z + dz) * W + x + dx] - h) > 1) flat = false;
+        if (!flat) continue;
+        const distC = Math.abs(x - W / 2) + Math.abs(z - D / 2);
+        const score = Math.abs(distC - 42);  // near-ish centre but not on spawn
+        if (score < spotScore) { spotScore = score; spot = { x, z, h }; }
+      }
+      if (spot) {
+        const hut = (hx, hz, hy) => {
+          // 5x4 hut: plank walls, log corners, glass windows, brick roof, door gap
+          for (let dx = 0; dx < 5; dx++) for (let dz = 0; dz < 4; dz++) {
+            const edge = dx === 0 || dx === 4 || dz === 0 || dz === 3;
+            if (edge) for (let dy = 1; dy <= 3; dy++) {
+              let b = 7;
+              if ((dx === 0 || dx === 4) && (dz === 0 || dz === 3)) b = 5;
+              if (dy === 2 && ((dz === 0 && dx === 1) || (dz === 3 && dx === 3))) b = 8;
+              if (dz === 0 && dx === 2 && dy <= 2) b = 0; // doorway
+              data[idx(hx + dx, hy + dy, hz + dz)] = b;
+            } else {
+              data[idx(hx + dx, hy, hz + dz)] = 7; // floor
+              for (let dy = 1; dy <= 3; dy++) data[idx(hx + dx, hy + dy, hz + dz)] = 0;
+            }
+          }
+          for (let dx = -1; dx < 6; dx++) for (let dz = -1; dz < 5; dz++) {
+            const rim = dx === -1 || dx === 5 || dz === -1 || dz === 4;
+            data[idx(hx + dx, hy + 4, hz + dz)] = 9;
+            if (!rim) data[idx(hx + dx, hy + 5, hz + dz)] = 9;
+          }
+          data[idx(hx + 3, hy + 1, hz + 2)] = 24; // loot chest
+          data[idx(hx + 1, hy + 1, hz + 2)] = 30; // bookshelf
+          data[idx(hx + 1, hy + 3, hz + 1)] = 28; // torch
+          chests.push({ x: hx + 3, y: hy + 1, z: hz + 2 });
+        };
+        hut(spot.x, spot.z, spot.h);
+        hut(spot.x + 7 > W - 6 ? spot.x - 7 : spot.x + 7, spot.z + 1, spot.h);
+        // gravel-ish path between huts (sandstone)
+        for (let dx = 0; dx < 9; dx++) data[idx(spot.x + dx, spot.h, spot.z + 5)] = 26;
+        village = { x: spot.x + 4.5, y: spot.h + 1, z: spot.z + 2 };
+      }
+      // lava pool in the crystal cave chamber corner + glow crystals
+      if (cave) {
+        const c = cave.chamber, fy = Math.floor(c.y);
+        for (let dx = -3; dx <= -1; dx++) for (let dz = 1; dz <= 3; dz++) {
+          const px = Math.floor(c.x) + dx, pz = Math.floor(c.z) + dz;
+          if (inBounds(px, fy - 1, pz)) data[idx(px, fy - 1, pz)] = 27;
+          if (inBounds(px, fy, pz) && data[idx(px, fy, pz)] === 0) data[idx(px, fy, pz)] = 0;
+        }
+        // stone rim so players can stand and look
+        for (let dz = 1; dz <= 3; dz++) {
+          const px = Math.floor(c.x), pz = Math.floor(c.z) + dz;
+          if (inBounds(px, fy - 1, pz)) data[idx(px, fy - 1, pz)] = 29;
+        }
+      }
+      // waterfall: high cliff near water -> water column into a pool
+      let wf = null, wfScore = -1;
+      for (let z = 4; z < D - 4; z++) for (let x = 4; x < W - 4; x++) {
+        const h = heights[z * W + x];
+        if (h < 16) continue;
+        const drop = h - heights[(z + 2) * W + x];
+        if (drop >= 4 && h + drop > wfScore) { wfScore = h + drop; wf = { x, z, h }; }
+      }
+      if (wf) {
+        const baseH = heights[(wf.z + 2) * W + wf.x];
+        for (let y = baseH + 1; y <= wf.h; y++) data[idx(wf.x, y, wf.z + 1)] = 17;
+        for (let dx = -1; dx <= 1; dx++) for (let dz = 1; dz <= 3; dz++)
+          if (data[idx(wf.x + dx, baseH, wf.z + dz)] !== 17)
+            data[idx(wf.x + dx, baseH, wf.z + dz)] = 17;
+        data[idx(wf.x, wf.h, wf.z)] = 17; // source
+        waterfall = { x: wf.x + 0.5, y: wf.h, z: wf.z + 1.5 };
+      }
+    }
+    // spawn: highest-ish flat spot near centre above sea
+    let spawn = { x: W / 2, y: 20, z: D / 2 };
+    let best = 1e9;
+    for (let z = 14; z < D - 14; z++) for (let x = 14; x < W - 14; x++) {
+      const h = heights[z * W + x];
+      if (h <= SEA) continue;
+      let treeNear = false;
+      for (let dx = -2; dx <= 2 && !treeNear; dx++) for (let dz = -2; dz <= 2; dz++)
+        for (let y = h + 1; y <= h + 3; y++)
+          if (data[idx(x + dx, y, z + dz)] === 5) treeNear = true;
+      if (treeNear) continue;
+      // avoid spawning inside village huts / structures
+      let structureNear = false;
+      for (let dx = -3; dx <= 3 && !structureNear; dx++) for (let dz = -3; dz <= 3; dz++)
+        for (let y = h + 1; y <= h + 4; y++) {
+          const b = data[idx(x + dx, y, z + dz)];
+          if (b === 7 || b === 9 || b === 30) structureNear = true;
+        }
+      if (structureNear) continue;
+      const score = Math.abs(x - W / 2) + Math.abs(z - D / 2) + (data[idx(x, h, z)] === 1 ? 0 : 60);
+      if (score < best) { best = score; spawn = { x: x + 0.5, y: h + 2, z: z + 0.5 }; }
+    }
+    return { data, heights, spawn, seed, kind, cave, chests, village, waterfall };
+  }
+
+  function applyEdits(data, edits) {
+    for (const k in edits) {
+      const p = k.split(',').map(Number);
+      if (inBounds(p[0], p[1], p[2])) data[idx(p[0], p[1], p[2])] = edits[k];
+    }
+    return data;
+  }
+
+  // voxel raycast (Amanatides & Woo). Returns {x,y,z,nx,ny,nz,id} or null.
+  function raycast(get, ox, oy, oz, dx, dy, dz, maxDist) {
+    let x = Math.floor(ox), y = Math.floor(oy), z = Math.floor(oz);
+    const stepX = dx > 0 ? 1 : -1, stepY = dy > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
+    const tdx = dx !== 0 ? Math.abs(1 / dx) : Infinity;
+    const tdy = dy !== 0 ? Math.abs(1 / dy) : Infinity;
+    const tdz = dz !== 0 ? Math.abs(1 / dz) : Infinity;
+    let tmx = dx !== 0 ? ((dx > 0 ? x + 1 - ox : ox - x) * tdx) : Infinity;
+    let tmy = dy !== 0 ? ((dy > 0 ? y + 1 - oy : oy - y) * tdy) : Infinity;
+    let tmz = dz !== 0 ? ((dz > 0 ? z + 1 - oz : oz - z) * tdz) : Infinity;
+    let nx = 0, ny = 0, nz = 0, t = 0;
+    for (let i = 0; i < 128; i++) {
+      const id = get(x, y, z);
+      // mineable-fix-v1: passable decor (flowers/torch) IS hittable; only liquids are skipped
+      if (id && !(BLOCKS[id] && BLOCKS[id].liquid) && t > 0) return { x, y, z, nx, ny, nz, id, dist: t };
+      if (tmx < tmy && tmx < tmz) { x += stepX; t = tmx; tmx += tdx; nx = -stepX; ny = 0; nz = 0; }
+      else if (tmy < tmz) { y += stepY; t = tmy; tmy += tdy; nx = 0; ny = -stepY; nz = 0; }
+      else { z += stepZ; t = tmz; tmz += tdz; nx = 0; ny = 0; nz = -stepZ; }
+      if (t > maxDist) return null;
+    }
+    return null;
+  }
+
+  // Local progression: no cash value. UTC date keys prevent duplicate daily claims
+  // within the same save; this is intentionally not an authoritative economy.
+  const EXPEDITIONS = [
+    { id: 'mine', icon: '⛏️', name: 'Deep Digger', stat: 'mined', goal: 20, reward: 90 },
+    { id: 'build', icon: '🧱', name: 'Base Builder', stat: 'placed', goal: 12, reward: 80 },
+    { id: 'logs', icon: '🌲', name: 'Timber Trail', stat: 'logs', goal: 5, reward: 60 },
+    { id: 'xp', icon: '✨', name: 'Level Trail', stat: 'xp', goal: 45, reward: 85 },
+  ];
+  const MARKET = [
+    { id: 'rations', icon: '🍎', name: 'Explorer Rations', desc: '3 apples + 2 bread', cost: 45, blocks: { 102: 3, 103: 2 } },
+    { id: 'materials', icon: '🧱', name: 'Workshop Supplies', desc: '16 brick + 16 planks', cost: 80, blocks: { 9: 16, 7: 16 } },
+    { id: 'lanterns', icon: '💡', name: 'Trail Lights', desc: '12 glow blocks', cost: 110, blocks: { 14: 12 } },
+  ];
+  function dayKey(date = new Date()) { return date.toISOString().slice(0, 10); }
+  function statValue(s, stat) {
+    return Math.max(0, Number(stat === 'xp' ? s.xp : s.stats[stat]) || 0);
+  }
+  function ensureExpeditions(s, date = new Date()) {
+    const day = dayKey(date);
+    // Never "roll back" the day if a device clock goes backwards.
+    if (s.expedition && s.expedition.day >= day &&
+        s.expedition.baseline && s.expedition.claimed) return s.expedition;
+    const baseline = Object.fromEntries(EXPEDITIONS.map(q => [q.stat, statValue(s, q.stat)]));
+    s.expedition = { day, baseline, claimed: {} };
+    return s.expedition;
+  }
+  function expeditionProgress(s, q, date = new Date()) {
+    const e = ensureExpeditions(s, date);
+    return Math.min(q.goal, Math.max(0, statValue(s, q.stat) - (Number(e.baseline[q.stat]) || 0)));
+  }
+  function claimExpedition(s, id, date = new Date()) {
+    const q = EXPEDITIONS.find(q => q.id === id);
+    const e = ensureExpeditions(s, date);
+    if (!q || e.claimed[id] || expeditionProgress(s, q, date) < q.goal) return false;
+    e.claimed[id] = true; s.coins += q.reward;
+    return true;
+  }
+  function claimDaily(s, date = new Date()) {
+    const day = dayKey(date);
+    if (s.lastDaily && s.lastDaily >= day) return null;
+    const yesterday = dayKey(new Date(date.getTime() - 86400000));
+    s.dailyStreak = s.lastDaily === yesterday ? Math.min(7, (s.dailyStreak || 1) + 1) : 1;
+    s.lastDaily = day;
+    const coins = 100 + (s.dailyStreak - 1) * 15;
+    s.coins += coins; s.inv[14] = (s.inv[14] || 0) + 16;
+    return { coins, streak: s.dailyStreak };
+  }
+  function buyMarket(s, id) {
+    const offer = MARKET.find(o => o.id === id);
+    if (!offer || !Number.isFinite(s.coins) || s.coins < offer.cost) return false;
+    s.coins -= offer.cost;
+    for (const [id, count] of Object.entries(offer.blocks)) s.inv[id] = (s.inv[id] || 0) + count;
+    return true;
+  }
+
+  function defaultState() {
+    return {
+      v: 1, worldVersion: WORLD_VERSION, coins: 0, tool: 'hand', skin: 'default', pet: null,
+      worlds: { meadow: { seed: 20261220, edits: {} } },
+      worldKind: 'meadow', unlockedSky: false, mpOff: true,
+      inv: { 2: 32, 7: 16, 8: 8, 3: 16, 5: 4, 102: 3 },
+      stats: { mined: 0, placed: 0, diamonds: 0, gold: 0, logs: 0, booms: 0, chests: 0, cave: 0, kings: 0, stars: 0 },
+      tutorialDone: false, chestDay: '', hp: 20, hunger: 20, xp: 0,
+      expedition: null, dailyStreak: 0, questsDone: {}, lastDaily: '', owned: {}, sound: true,
+    };
+  }
+
+  return { mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
+           levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
+           nextQuest, rollChest,
+           W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
+           raycast, defaultState, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
+});
+
