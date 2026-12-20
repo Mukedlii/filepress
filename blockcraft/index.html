@@ -57,7 +57,7 @@ canvas{display:block;touch-action:none}
 .abtn:active,.abtn.on{background:rgba(255,213,79,.75);color:#000}
 #toast{position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:40;background:rgba(0,0,0,.78);color:#fff;padding:10px 18px;border-radius:14px;font-weight:800;font-size:15px;display:none;text-align:center;max-width:88vw;border:2px solid rgba(255,255,255,.3)}
 #banner{position:fixed;left:50%;top:26%;transform:translateX(-50%);z-index:41;color:#ffd54f;font-size:26px;font-weight:900;text-shadow:0 2px 8px #000;display:none;text-align:center;pointer-events:none}
-.sheet{position:fixed;inset:0;z-index:30;background:rgba(10,14,24,.88);display:none;flex-direction:column;color:#fff}
+.sheet{position:fixed;inset:0;z-index:30;background:rgba(10,14,24,.97);display:none;flex-direction:column;color:#fff}
 .sheet.open{display:flex}
 .sheet header{display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 10px}
 .sheet header h2{flex:1;font-size:20px}
@@ -75,7 +75,7 @@ canvas{display:block;touch-action:none}
 #loading .sub{font-weight:700;opacity:.95;text-align:center;padding:0 24px}
 #playbtn{background:linear-gradient(180deg,#8bc34a,#558b2f);border:3px solid #33691e;color:#fff;font-size:24px;font-weight:900;padding:14px 54px;border-radius:16px;cursor:pointer;box-shadow:0 6px 0 #33691e}
 #playbtn:active{transform:translateY(4px);box-shadow:0 2px 0 #33691e}
-.cube{font-size:64px;animation:bob 1.2s ease-in-out infinite}
+.cube{color:#fff}.cube .ic{width:72px;height:72px;stroke-width:1.4}.cube{font-size:64px;animation:bob 1.2s ease-in-out infinite}
 @keyframes bob{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-14px) rotate(4deg)}}
 #goal{position:fixed;top:calc(env(safe-area-inset-top,0px) + 52px);left:50%;transform:translateX(-50%);z-index:10;background:rgba(0,0,0,.45);border:2px solid rgba(255,213,79,.55);color:#ffe082;border-radius:12px;padding:4px 12px;font-weight:800;font-size:13px;text-shadow:0 1px 3px #000;pointer-events:none;white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis}
 #tutorial{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 150px);transform:translateX(-50%);z-index:45;width:min(92vw,380px);background:rgba(13,20,38,.94);border:3px solid #ffd54f;border-radius:20px;color:#fff;padding:16px 18px 14px;box-shadow:0 10px 34px rgba(0,0,0,.55);display:none;text-align:center}
@@ -110,28 +110,96 @@ canvas{display:block;touch-action:none}
 .invcell small{opacity:.75;font-size:10px}
 @media(min-width:700px){.slot{width:54px;height:54px}}
 @media(max-width:480px){#title{display:none}.pill{padding:4px 7px;font-size:12.5px}.tbtn{padding:5px 6.5px;font-size:14px;border-radius:10px}#topbar{gap:4px}}
+
+/* icon-ui-v2: consistent tiles, tidy HUD, fly controls */
+.ic{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ic.fill{fill:currentColor;stroke:none}
+#topbar{gap:5px}
+.pill{height:38px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:12px;background:rgba(13,20,38,.62);border:1.5px solid rgba(255,255,255,.28);white-space:nowrap}
+.pill .ic{color:#ffd54f}
+#toolpill .ic{color:#b3e5fc}
+.tbtn{width:38px;height:38px;padding:0;display:grid;place-items:center;border-radius:12px;background:rgba(13,20,38,.62);border:1.5px solid rgba(255,255,255,.28)}
+.tbtn .ic{width:20px;height:20px}
+.tbtn.pressed,.abtn.pressed{transform:scale(.92);background:rgba(255,213,79,.9)!important;color:#263238!important}
+#goal{top:calc(env(safe-area-inset-top,0px) + 54px);background:rgba(13,20,38,.62)}
+#hotbar{gap:3px;padding:4px;border-radius:13px;background:rgba(13,20,38,.55)}
+.slot{width:41px;height:44px;border-width:2.5px;border-radius:9px}
+#joy{width:112px;height:112px;bottom:calc(env(safe-area-inset-bottom,0px) + 112px);background:rgba(13,20,38,.28)}
+#joyknob{width:50px;height:50px;background:rgba(255,255,255,.62);border:2px solid rgba(255,255,255,.75)}
+.controls{position:fixed;right:12px;bottom:calc(env(safe-area-inset-bottom,0px) + 112px);z-index:11;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.abtns{position:static;display:grid;grid-template-columns:60px 60px;gap:8px}
+.abtn{width:60px;height:60px;border-radius:17px;border:1.5px solid rgba(255,255,255,.4);background:rgba(13,20,38,.58);box-shadow:0 3px 10px rgba(0,0,0,.28);position:relative;touch-action:none}
+.abtn .ic{width:25px;height:25px}
+.abtn small{font-size:8.5px;letter-spacing:.7px;margin-top:2px}
+.abtn .badge{position:absolute;top:-5px;right:-5px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#ff7043;color:#fff;font-size:11px;font-weight:900;display:grid;place-items:center;border:2px solid #fff}
+#btn-fly.on{background:linear-gradient(180deg,#69f0ae,#00c853);color:#06351c;border-color:#d9ffe6}
+.flybtns{display:none;gap:8px}
+.flybtns.show{display:flex}
+.flybtn{width:60px;height:46px;border-radius:15px;border:1.5px solid rgba(255,255,255,.45);background:rgba(0,105,92,.72);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;touch-action:none;box-shadow:0 3px 10px rgba(0,0,0,.28)}
+.flybtn .ic{width:20px;height:20px}.flybtn small{font-size:8.5px;font-weight:900;letter-spacing:.7px}
+.flybtn.pressed{transform:scale(.92);background:#ffd54f;color:#263238}
+#vitals{bottom:calc(env(safe-area-inset-bottom,0px) + 62px);width:min(94vw,357px)}
+#vrow{gap:6px}
+.vpill{display:inline-flex;align-items:center;gap:5px;background:rgba(13,20,38,.62);border:1.5px solid rgba(255,255,255,.24);border-radius:999px;padding:3px 9px 3px 7px;font-size:13px;font-weight:900;color:#fff}
+.vpill .ic{width:16px;height:16px}
+#hearts .ic{color:#ff5252}#hunger .ic{color:#ffb74d}
+.vbar{width:44px;height:5px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}
+.vbar i{display:block;height:100%;border-radius:3px}
+#hpbar i{background:#ff5252}#hubar i{background:#ffb74d}
+#xpwrap{margin-top:3px}
+#tutorial{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 128px);width:min(92vw,340px);pointer-events:none;padding:13px 15px 11px}
+#tutorial .trow{pointer-events:auto}
+#tutorial .tic{font-size:34px}
+#hint{bottom:calc(env(safe-area-inset-bottom,0px) + 300px);font-size:12px}
+.card .ic{width:52px;height:52px;flex:none;display:grid;place-items:center;background:rgba(255,255,255,.1);border:1.5px solid rgba(255,255,255,.16);border-radius:14px;font-size:28px}
+.invcell .ic{width:46px;height:46px;margin:0 auto;display:grid;place-items:center;background:rgba(255,255,255,.09);border:1.5px solid rgba(255,255,255,.14);border-radius:12px;font-size:25px}
+.sheet header h2{display:flex;align-items:center;gap:8px}
+@media(max-width:480px){.pill{font-size:12.5px;padding:0 8px}.tbtn{width:36px;height:36px}}
+.sheet header .tbtn{width:auto;padding:0 14px;font-size:15px}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/></symbol>
+<symbol id="i-pick" viewBox="0 0 24 24"><path d="M4 5c5-2.6 11-2.6 16 0-2.2.4-3.8 1.4-5 3L13 6.6C11.8 5.2 9.8 4.6 7.6 5L6 8C5.4 6.6 4.8 5.6 4 5Z"/><path d="M12.5 7.5 6 20"/></symbol>
+<symbol id="i-cam" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="3"/><circle cx="12" cy="13.5" r="3.6"/><path d="M8.5 7 10 4h4l1.5 3"/></symbol>
+<symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 8h12l-1 12H7L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/><path d="M9.5 13h5"/></symbol>
+<symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4a3 3 0 0 0 3.4 3M17 6h3a3 3 0 0 1-3.4 3M12 14v3M8.5 20h7M10 17h4l.7 3H9.3L10 17Z"/></symbol>
+<symbol id="i-hammer" viewBox="0 0 24 24"><path d="m14 5 5 5M11.5 3.5l9 9-2.8 2.8-9-9z"/><path d="m10 10-6.5 6.5a2.1 2.1 0 1 0 3 3L13 13"/></symbol>
+<symbol id="i-cart" viewBox="0 0 24 24"><path d="M3 4h2.5L8 16h10l2-8H6"/><circle cx="9" cy="20" r="1.6"/><circle cx="17" cy="20" r="1.6"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2A2.7 2.7 0 1 1 12 12.4V14"/><circle cx="12" cy="17.4" r=".6" fill="currentColor"/></symbol>
+<symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4h3.5L12 18V6L7.5 10H4Z"/><path d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10"/></symbol>
+<symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 10v4h3.5L12 18V6L7.5 10H4Z"/><path d="m16 10 5 5m0-5-5 5"/></symbol>
+<symbol id="i-apple" viewBox="0 0 24 24"><path d="M12 8c1-2.4 3-3.6 5.4-3.4C17.2 7 15.8 8.4 13.6 8.6"/><path d="M12 8.5c-1.2-1.3-3-1.8-4.6-1C4.8 8.7 4.6 12.4 6 15.6c1.2 2.9 2.7 5 4.3 5 .8 0 1-.4 1.7-.4s.9.4 1.7.4c1.6 0 3.1-2.1 4.3-5 1.4-3.2 1.2-6.9-1.4-8.1-1.6-.8-3.4-.3-4.6 1Z"/></symbol>
+<symbol id="i-wing" viewBox="0 0 24 24"><path d="M20 4C13 4 6.5 8 4 15l5-1-3.5 4L11 16.5 8 20c6.5-1 11-6.5 12-16Z"/><path d="M20 4c-4.5 4.8-8.6 8.3-13 10.5"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v13M6 13l6 6 6-6"/></symbol>
+<symbol id="i-brick" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 12h18M9 6v6M15 12v6M15 6v6M9 12v6"/></symbol>
+<symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5S4 15.4 4 9.6A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.6c0 5.8-8 10.9-8 10.9Z"/></symbol>
+<symbol id="i-food" viewBox="0 0 24 24"><path d="M15.5 4.5a5 5 0 1 1-6.7 6.7L5 15"/><circle cx="5" cy="18" r="2.4"/><path d="M7.2 15.8 9 17.6"/></symbol>
+<symbol id="i-cube" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></symbol>
+<symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.7-3 2.7-4.5 5.5-4.5s4.8 1.5 5.5 4.5M16 5.8a3.2 3.2 0 0 1 0 5.9M17.8 15.3c1.6.7 2.5 2 2.9 4.2"/></symbol>
+</defs></svg>
+
 <div id="game"></div>
 <div id="cross">+</div>
 <div id="breakbar"><div id="breakfill"></div></div>
 <div class="hud" id="topbar">
-  <div class="pill" id="title">🧊 BlockCraft</div>
-  <div class="pill" id="coins">🪙 0</div>
-  <div class="pill" id="toolpill">✋ Hand</div>
+  <div class="pill" id="title"><svg class="ic"><use href="#i-cube"/></svg>BlockCraft</div>
+  <div class="pill" id="coins"><svg class="ic"><use href="#i-coin"/></svg><span>0</span></div>
+  <div class="pill" id="toolpill"><svg class="ic"><use href="#i-pick"/></svg><span>Hand</span></div>
   <div class="spacer"></div>
-  <button class="tbtn" id="btn-cam" title="Camera">📷</button>
-  <button class="tbtn" id="btn-inv" title="Inventory">🎒</button>
-  <button class="tbtn" id="btn-quests">🏆</button>
-  <button class="tbtn" id="btn-craft">🔨</button>
-  <button class="tbtn" id="btn-shop">🛒</button>
-  <button class="tbtn" id="btn-help">❓</button>
-  <button class="tbtn" id="btn-sound">🔊</button>
+  <button class="tbtn" id="btn-cam" title="Camera" aria-label="Camera"><svg class="ic"><use href="#i-cam"/></svg></button>
+  <button class="tbtn" id="btn-inv" title="Inventory" aria-label="Inventory"><svg class="ic"><use href="#i-bag"/></svg></button>
+  <button class="tbtn" id="btn-quests" title="Quests" aria-label="Quests"><svg class="ic"><use href="#i-trophy"/></svg></button>
+  <button class="tbtn" id="btn-craft" title="Crafting" aria-label="Crafting"><svg class="ic"><use href="#i-hammer"/></svg></button>
+  <button class="tbtn" id="btn-shop" title="Shop" aria-label="Shop"><svg class="ic"><use href="#i-cart"/></svg></button>
+  <button class="tbtn" id="btn-help" title="Help" aria-label="Help"><svg class="ic"><use href="#i-help"/></svg></button>
+  <button class="tbtn" id="btn-sound" title="Sound" aria-label="Sound"><svg class="ic"><use href="#i-sound"/></svg></button>
 </div>
-<div id="goal">🎯 Goal: explore!</div>
-<div class="hud" style="top:calc(env(safe-area-inset-top,0px) + 88px);left:8px"><div class="pill" id="mp-pill">👥 Solo</div></div>
-<div id="vitals"><div id="vrow"><div id="hearts"></div><div id="hunger"></div></div>
+<div id="goal">Goal: explore!</div>
+<div class="hud" style="top:calc(env(safe-area-inset-top,0px) + 88px);left:8px"><div class="pill" id="mp-pill"><svg class="ic"><use href="#i-users"/></svg><span>Solo</span></div></div>
+<div id="vitals"><div id="vrow"><div class="vpill" id="hearts"><svg class="ic fill"><use href="#i-heart"/></svg><span>×10</span><span class="vbar" id="hpbar"><i style="width:100%"></i></span></div><div class="vpill" id="hunger"><svg class="ic"><use href="#i-food"/></svg><span>×10</span><span class="vbar" id="hubar"><i style="width:100%"></i></span></div></div>
 <div id="xpwrap"><div id="xplevel">Lv 1</div><div id="xpbar"><div id="xpfill"></div></div></div></div>
 <div id="hint"></div>
 <div id="tut-ring"></div>
@@ -143,23 +211,29 @@ canvas{display:block;touch-action:none}
   <div class="trow"><button id="tut-skip">Skip</button><button id="tut-next">Next ▶</button></div>
 </div>
 <div id="joy"><div id="joyknob"></div></div>
-<div class="abtns">
-  <button class="abtn" id="btn-eat">🍎<small>EAT</small></button>
-  <button class="abtn" id="btn-fly">🪽<small>FLY</small></button>
-  <button class="abtn" id="btn-jump">⬆️<small>JUMP</small></button>
-  <button class="abtn" id="btn-break">⛏️<small>MINE</small></button>
-  <button class="abtn" id="btn-place">🧱<small>PLACE</small></button>
+<div class="controls">
+  <div class="flybtns" id="flybtns">
+    <button class="flybtn" id="btn-fly-down"><svg class="ic"><use href="#i-down"/></svg><small>DOWN</small></button>
+    <button class="flybtn" id="btn-fly-up"><svg class="ic"><use href="#i-up"/></svg><small>UP</small></button>
+  </div>
+  <div class="abtns">
+    <button class="abtn" id="btn-eat"><svg class="ic"><use href="#i-apple"/></svg><small>EAT</small><span class="badge" id="eat-count">0</span></button>
+    <button class="abtn" id="btn-fly"><svg class="ic"><use href="#i-wing"/></svg><small id="fly-label">FLY OFF</small></button>
+    <button class="abtn" id="btn-jump"><svg class="ic"><use href="#i-up"/></svg><small>JUMP</small></button>
+    <button class="abtn" id="btn-break"><svg class="ic"><use href="#i-pick"/></svg><small>MINE</small></button>
+    <button class="abtn" id="btn-place"><svg class="ic"><use href="#i-brick"/></svg><small>PLACE</small></button>
+  </div>
 </div>
 <div id="hotbar"></div>
 <div id="toast"></div><div id="banner"></div>
 
-<div class="sheet" id="sheet-shop"><header><button class="tbtn" data-close>← Back</button><h2>🛒 Shop</h2><div class="pill" id="shop-coins">🪙 0</div></header><div class="body" id="shop-body"></div></div>
-<div class="sheet" id="sheet-quests"><header><button class="tbtn" data-close>← Back</button><h2>🏆 Quests & Daily</h2></header><div class="body" id="quests-body"></div></div>
-<div class="sheet" id="sheet-craft"><header><button class="tbtn" data-close>← Back</button><h2>🔨 Crafting</h2></header><div class="body" id="craft-body"></div></div>
-<div class="sheet" id="sheet-inv"><header><button class="tbtn" data-close>← Back</button><h2>🎒 Inventory</h2><div class="pill" id="inv-coins">🪙 0</div></header><div class="body" id="inv-body"></div></div>
+<div class="sheet" id="sheet-shop"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-cart"/></svg> Shop</h2><div class="pill" id="shop-coins"><svg class="ic"><use href="#i-coin"/></svg><span>0</span></div></header><div class="body" id="shop-body"></div></div>
+<div class="sheet" id="sheet-quests"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-trophy"/></svg> Quests & Daily</h2></header><div class="body" id="quests-body"></div></div>
+<div class="sheet" id="sheet-craft"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-hammer"/></svg> Crafting</h2></header><div class="body" id="craft-body"></div></div>
+<div class="sheet" id="sheet-inv"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-bag"/></svg> Inventory</h2><div class="pill" id="inv-coins"><svg class="ic"><use href="#i-coin"/></svg><span>0</span></div></header><div class="body" id="inv-body"></div></div>
 
 <div id="loading">
-  <div class="cube">🧊</div>
+  <div class="cube"><svg class="ic"><use href="#i-cube"/></svg></div>
   <h1>BlockCraft</h1>
   <div class="sub">Mine ⛏️ Build 🧱 Explore 🌳<br>Your own voxel world in Telegram</div>
   <button id="playbtn">▶ PLAY</button>
@@ -1340,28 +1414,31 @@ function eatFood() {
   toast(L.ITEMS[foodId].icon + ' Yum! Hunger ' + S.hunger + '/20');
   refreshHUD(); save();
 }
-$('btn-eat').addEventListener('pointerdown', e => { e.preventDefault(); eatFood(); });
 function renderVitals() {
-  const hp = Math.round(S.hp ?? 20), hu = Math.round(S.hunger ?? 20);
-  let hearts = '', food = '';
-  for (let i = 0; i < 10; i++) hearts += hp >= (i + 1) * 2 ? '❤️' : hp === i * 2 + 1 ? '💔' : '🖤';
-  for (let i = 0; i < 10; i++) food += hu >= (i + 1) * 2 ? '🍗' : hu === i * 2 + 1 ? '🍖' : '🦴';
-  $('hearts').textContent = hearts;
-  $('hunger').textContent = food;
+  const hp = Math.max(0, Math.min(20, Math.round(S.hp ?? 20)));
+  const hu = Math.max(0, Math.min(20, Math.round(S.hunger ?? 20)));
+  // one icon + count + slim bar (Mark: too many heart/apple icons)
+  $('hearts').querySelector('span').textContent = '×' + Math.ceil(hp / 2);
+  $('hunger').querySelector('span').textContent = '×' + Math.ceil(hu / 2);
+  $('hpbar').firstElementChild.style.width = (hp / 20 * 100) + '%';
+  $('hubar').firstElementChild.style.width = (hu / 20 * 100) + '%';
+  const foodCount = (S.inv[102] || 0) + (S.inv[103] || 0);
+  const ec = $('eat-count'); if (ec) { ec.textContent = foodCount; ec.style.display = foodCount ? 'grid' : 'none'; }
   const lv = L.levelForXp(S.xp || 0);
   $('xplevel').textContent = 'Lv ' + lv.level;
   $('xpfill').style.width = Math.min(100, lv.into / lv.need * 100) + '%';
 }
 function refreshHUD() {
   renderVitals();
-  $('coins').textContent = '🪙 ' + S.coins;
-  $('shop-coins').textContent = '🪙 ' + S.coins;
-  $('toolpill').textContent = toolDef().icon + ' ' + toolDef().name.replace(' Pickaxe', '');
-  $('btn-sound').textContent = S.sound ? '🔊' : '🔇';
+  for (const id of ['coins', 'shop-coins', 'inv-coins']) {
+    const el = $(id); if (el) el.querySelector('span').textContent = S.coins;
+  }
+  $('toolpill').querySelector('span').textContent = toolDef().name.replace(' Pickaxe', '');
+  $('btn-sound').innerHTML = '<svg class="ic"><use href="#i-' + (S.sound ? 'sound' : 'mute') + '"/></svg>';
   const nq = L.nextQuest(S);
   $('goal').textContent = nq
-    ? '🎯 ' + nq.quest.icon + ' ' + nq.quest.name + ' (' + nq.cur + '/' + nq.quest.goal + ') · +' + nq.quest.reward + ' 🪙'
-    : '🎯 All quests done — free build! 🏰';
+    ? 'Goal: ' + nq.quest.name + ' (' + nq.cur + '/' + nq.quest.goal + ') · +' + nq.quest.reward + ' coins'
+    : 'All quests done — free build!';
 }
 let toastTimer = null;
 function toast(msg, ms) {
@@ -1527,29 +1604,68 @@ addEventListener('pointermove', e => {
 });
 addEventListener('pointerup', e => { if (e.pointerId === lookId) { lookId = null; lookLast = null; } });
 
-function holdBtn(id, down, up) {
-  const el = $(id);
-  el.addEventListener('pointerdown', e => { e.preventDefault(); el.classList.add('on'); down(); });
-  const end = () => { el.classList.remove('on'); if (up) up(); };
-  el.addEventListener('pointerup', end); el.addEventListener('pointerleave', end); el.addEventListener('pointercancel', end);
+/* controls-fix-v2: iOS-proof buttons. A quick tap can start+end between
+   two animation frames on a busy phone, so jump presses are buffered;
+   pointer capture stops pointerleave cancelling a held button; a
+   touchstart fallback (deduped) covers Telegram iOS webview quirks. */
+function pressBtn(id, down, up) {
+  const el = $(id); if (!el) return;
+  const active = new Set(); let lastDownAt = 0;
+  const start = (key, e) => {
+    if (e) e.preventDefault();
+    const now = performance.now();
+    if (active.size === 0 && now - lastDownAt < 90) return; // pointer+touch duplicate
+    if (active.has(key)) return;
+    const first = active.size === 0;
+    active.add(key); lastDownAt = now;
+    el.classList.add('pressed');
+    if (first && down) down();
+  };
+  const end = key => {
+    if (!active.delete(key)) return;
+    if (active.size === 0) { el.classList.remove('pressed'); if (up) up(); }
+  };
+  el.addEventListener('pointerdown', e => {
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    start('p' + e.pointerId, e);
+  });
+  el.addEventListener('pointerup', e => end('p' + e.pointerId));
+  el.addEventListener('pointercancel', e => end('p' + e.pointerId));
+  el.addEventListener('touchstart', e => {
+    for (const t of e.changedTouches) start('t' + t.identifier, e);
+  }, { passive: false });
+  const touchEnd = e => { for (const t of e.changedTouches) end('t' + t.identifier); };
+  el.addEventListener('touchend', touchEnd);
+  el.addEventListener('touchcancel', touchEnd);
+  el.addEventListener('contextmenu', e => e.preventDefault());
 }
-let jumpHeld = false;
-holdBtn('btn-jump', () => jumpHeld = true, () => jumpHeld = false);
-holdBtn('btn-break', () => breakHeld = true, () => { breakHeld = false; breakProgress = 0; });
-$('btn-place').addEventListener('pointerdown', e => { e.preventDefault(); placeBlock(); });
+let jumpHeld = false, jumpBufferUntil = 0, flyUpHeld = false, flyDownHeld = false;
+pressBtn('btn-jump',
+  () => { jumpHeld = true; jumpBufferUntil = performance.now() + 350; },
+  () => { jumpHeld = false; });
+pressBtn('btn-break', () => breakHeld = true, () => { breakHeld = false; breakProgress = 0; });
+pressBtn('btn-place', () => placeBlock());
+pressBtn('btn-fly-up', () => flyUpHeld = true, () => flyUpHeld = false);
+pressBtn('btn-fly-down', () => flyDownHeld = true, () => flyDownHeld = false);
 function toggleFly() {
-  player.fly = !player.fly; player.vel.y = 0;
+  player.fly = !player.fly;
+  player.vel.y = player.fly ? 3.2 : 0;   // visible lift so FLY clearly does something
   $('btn-fly').classList.toggle('on', player.fly);
-  toast(player.fly ? '🪽 Fly ON — JUMP to rise' : '🚶 Fly OFF');
+  $('fly-label').textContent = player.fly ? 'FLY ON' : 'FLY OFF';
+  $('flybtns').classList.toggle('show', player.fly);
+  sfx.pop();
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+  toast(player.fly ? 'Fly ON — hold UP / DOWN' : 'Fly OFF');
 }
-$('btn-fly').addEventListener('pointerdown', e => { e.preventDefault(); toggleFly(); });
+pressBtn('btn-fly', () => toggleFly());
+pressBtn('btn-eat', () => eatFood());
 function toggleCam() {
   thirdPerson = !thirdPerson; hero.visible = thirdPerson;
   toast(thirdPerson ? '📷 Third person — see your character!' : '📷 First person');
   sfx.pop();
 }
 $('title').addEventListener('pointerdown', toggleCam);
-$('btn-cam').addEventListener('pointerdown', e => { e.preventDefault(); toggleCam(); });
+pressBtn('btn-cam', () => toggleCam());
 
 // ---- tutorial ------------------------------------------------------------------
 let tutStep = -1;
@@ -1581,13 +1697,13 @@ function endTutorial() {
 }
 $('tut-next').addEventListener('pointerdown', e => { e.preventDefault(); sfx.pop(); showTutorial(tutStep + 1); });
 $('tut-skip').addEventListener('pointerdown', e => { e.preventDefault(); endTutorial(); toast('❓ Tap ? anytime to replay the guide'); });
-$('btn-help').addEventListener('pointerdown', e => { e.preventDefault(); showTutorial(0); });
+pressBtn('btn-help', () => showTutorial(0));
 addEventListener('resize', () => { if (tutStep >= 0) tutRing(L.TUTORIAL[tutStep].target); });
 
 // ---- sheets: shop / quests / craft -------------------------------------------
 function openSheet(id) { document.querySelectorAll('.sheet').forEach(s => s.classList.remove('open')); $(id).classList.add('open'); }
 function closeSheets() { document.querySelectorAll('.sheet').forEach(s => s.classList.remove('open')); }
-document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('pointerdown', e => { e.preventDefault(); closeSheets(); }));
+document.querySelectorAll('[data-close]').forEach(b => pressBtn(b.id || (b.id = 'close-' + Math.random().toString(36).slice(2, 7)), () => closeSheets()));
 
 function grantItem(item) {
   const g = item.grant;
@@ -1676,7 +1792,6 @@ function invIcon(id) {
   return '<div class="ic"><img src="' + tileDataURL(L.BLOCKS[id].tile) + '"></div>';
 }
 function renderInventory() {
-  $('inv-coins').textContent = '🪙 ' + S.coins;
   const body = $('inv-body'); body.innerHTML = '';
   const info = document.createElement('p');
   info.style.cssText = 'opacity:.85;font-size:13px;margin-bottom:10px';
@@ -1758,12 +1873,12 @@ function renderCraft() {
     card.appendChild(btn); body.appendChild(card);
   }
 }
-$('btn-shop').addEventListener('pointerdown', e => { e.preventDefault(); renderShop(); openSheet('sheet-shop'); });
-$('btn-quests').addEventListener('pointerdown', e => { e.preventDefault(); renderQuests(); openSheet('sheet-quests'); });
-$('btn-craft').addEventListener('pointerdown', e => { e.preventDefault(); renderCraft(); openSheet('sheet-craft'); });
-$('btn-inv').addEventListener('pointerdown', e => { e.preventDefault(); renderInventory(); openSheet('sheet-inv'); });
-$('btn-sound').addEventListener('pointerdown', e => {
-  e.preventDefault(); S.sound = !S.sound; refreshHUD(); save();
+pressBtn('btn-shop', () => { renderShop(); openSheet('sheet-shop'); });
+pressBtn('btn-quests', () => { renderQuests(); openSheet('sheet-quests'); });
+pressBtn('btn-craft', () => { renderCraft(); openSheet('sheet-craft'); });
+pressBtn('btn-inv', () => { renderInventory(); openSheet('sheet-inv'); });
+pressBtn('btn-sound', () => {
+  S.sound = !S.sound; refreshHUD(); save();
   if (S.sound) { unlockAudio(); sfx.coin(); toast('🔊 Sound on'); } else toast('🔇 Sound off');
 });
 
@@ -2121,9 +2236,9 @@ function mpSaveEdits() {
 function mpPill() {
   const pill = $('mp-pill');
   const n = Object.keys(mpPeers).length;
-  if (S.worldKind !== 'meadow') { pill.textContent = '👥 Solo (Sky)'; pill.classList.remove('on'); return; }
-  if (S.mpOff) { pill.textContent = '👥 Multiplayer OFF'; pill.classList.remove('on'); return; }
-  pill.textContent = mpConnected ? '👥 Online: ' + (n + 1) + (n ? ' players' : ' (you)') : '👥 Connecting…';
+  if (S.worldKind !== 'meadow') { pill.querySelector('span').textContent = 'Solo (Sky)'; pill.classList.remove('on'); return; }
+  if (S.mpOff) { pill.querySelector('span').textContent = 'Multiplayer OFF'; pill.classList.remove('on'); return; }
+  pill.querySelector('span').textContent = mpConnected ? 'Online: ' + (n + 1) + (n ? ' players' : ' (you)') : 'Connecting…';
   pill.classList.toggle('on', mpConnected);
 }
 function nameTag(name) {
@@ -2249,7 +2364,7 @@ function mpConnect() {
     mpClient = null; mpBrokerIdx++;
     if (mpBrokerIdx < MP_BROKERS.length * 2 && !S.mpOff)
       setTimeout(mpConnect, 3000);
-    else { $('mp-pill').textContent = '👥 Solo (offline)'; }
+    else { $('mp-pill').querySelector('span').textContent = 'Solo (offline)'; }
   };
   mpClient.on('error', fail);
   mpClient.on('close', () => { if (!mpConnected) fail(); });
@@ -2333,14 +2448,22 @@ requestAnimationFrame(step);
   if (moving) walkCycle += dt * 9;
 
   const swim = inWater() && !player.fly;
+  const jumpWanted = jumpHeld || keys.Space || performance.now() < jumpBufferUntil;
   if (player.fly) {
-    player.vel.y = (jumpHeld || keys.Space) ? 7 : (keys.KeyC ? -7 : 0);
+    const targetVy = (flyUpHeld || jumpHeld || keys.Space) ? 7.5
+      : (flyDownHeld || keys.KeyC || keys.ShiftLeft) ? -7.5 : 0;
+    player.vel.y += (targetVy - player.vel.y) * Math.min(1, dt * 10);
   } else if (swim) {
     player.vel.y += ((jumpHeld || keys.Space) ? 14 : -4) * dt;
     player.vel.y *= 0.86;
   } else {
     player.vel.y -= 26 * dt;
-    if ((jumpHeld || keys.Space) && player.onGround) { player.vel.y = 8.6; player.onGround = false; sfx.jump(); }
+    const grounded = player.onGround || performance.now() - (step._lastGroundAt || 0) < 140; // coyote time
+    if (jumpWanted && grounded) {
+      player.vel.y = 8.6; player.onGround = false; jumpBufferUntil = 0;
+      step._jumpDip = 0.09; sfx.jump();
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+    }
   }
   player.onGround = false;
   const wasGround = step._ground;
@@ -2367,6 +2490,11 @@ requestAnimationFrame(step);
   const vyBefore = player.vel.y;
   moveAxis('y', player.vel.y * dt);
   step._ground = player.onGround;
+  if (player.onGround) {
+    if (!step._wasGround && vyBefore < -4) step._landDip = Math.min(0.16, -vyBefore * 0.012);
+    step._lastGroundAt = performance.now();
+  }
+  step._wasGround = player.onGround;
   // fall damage (friendly: capped, respawn at 0 hp)
   if (player.onGround && vyBefore < -17 && !player.fly && !swim)
     damage(Math.min(8, Math.floor((-vyBefore - 16) / 2.2)), 'fall');
@@ -2403,7 +2531,9 @@ requestAnimationFrame(step);
     u.armL.rotation.x = -sw; u.armR.rotation.x = breakHeld ? -2.2 + Math.sin(now * 0.03) * 0.7 : sw;
   } else {
     const bob = moving && player.onGround ? Math.sin(walkCycle * 2) * 0.045 : 0;
-    camera.position.set(eye.x, eye.y + bob, eye.z);
+    step._landDip = Math.max(0, (step._landDip || 0) - dt * 0.55);
+    step._jumpDip = Math.max(0, (step._jumpDip || 0) - dt * 0.4);
+    camera.position.set(eye.x, eye.y + bob - step._landDip + step._jumpDip, eye.z);
   }
   camera.lookAt(camera.position.clone().add(lookDir()));
 
@@ -2624,7 +2754,7 @@ mpConnect(); mpPill();
 requestAnimationFrame(step);
 
 // test hooks
-window.__bc = { player, get S() { return S; }, targetBlock, breakBlock, placeBlock,
+window.__bc = { player, toggleFly, get jumpHeld() { return jumpHeld; }, get flyUpHeld() { return flyUpHeld; }, get S() { return S; }, targetBlock, breakBlock, placeBlock,
   setDay: t => { dayT = t; }, loadWorld, grantItem, buyItem, renderShop,
   get world() { return world; }, getB, setB, showTutorial, spawnKing, spawnStar,
   setWeather, get king() { return king; }, mpPeers, mpPeerMesh, eatFood, addXp, damage, renderInventory, renderCraft, get mpConnected() { return mpConnected; } };
