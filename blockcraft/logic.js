@@ -92,6 +92,14 @@
     { id: 'bookshelf', icon: '📚', name: 'Bookshelf', needs: { 7: 6, 23: 2 }, gives: { 30: 1 } },
     { id: 'glass', icon: '🪟', name: 'Glass ×2', needs: { 4: 2 }, gives: { 8: 2 } },
   ];
+  for(const [id,name,icon] of [[105,'Iron bar','⚙️'],[106,'Gold bar','🟨'],[107,'Wheat','🌾'],[108,'Arrow','🏹'],[109,'Wool','🧶']])ITEMS[id]={name,icon};
+ const dyes=[['Coral',[1,.29,.26]],['Honey',[1,.68,.12]],['Mint',[.21,1,.6]],['Sky',[.23,.7,1]],['Indigo',[.3,.28,1]],['Orchid',[.85,.32,1]],['Rose',[1,.44,.68]],['Slate',[.28,.36,.44]],['Lime',[.6,1,.2]],['Teal',[.1,.76,.82]],['Copper',[.86,.39,.2]],['Ice',[.7,.92,1]]];
+ for(const [i,[name,tint]] of dyes.entries())for(const [j,[kind,tile,base]] of [['mosaic',31,30],['brick',30,29],['panel',20,7],['glass',9,8]].entries()){
+  const id=31+i*4+j;
+  BLOCKS[id]={name:name+' '+kind,tile,tint,hard:1,transparent:j===3};
+  RECIPES.push({id:'decor'+id,name:BLOCKS[id].name+' ×4',icon:['🟥','🟨','🟩','🟦','🟪','🟣','🩷','⬛','🟢','🔹','🟧','⬜'][i],needs:{[base]:4,[ [23,12,6,20,104,21,22,10,25,109,11,19][i] ]:1},gives:{[id]:4}});
+ }
+ RECIPES.push({id:'wheatbread',name:'Wheat loaf',icon:'🍞',needs:{107:2},gives:{103:1}});
   function canCraft(state, recipe) {
     return Object.keys(recipe.needs).every(id => (state.inv[id] || 0) >= recipe.needs[id]);
   }
@@ -109,6 +117,7 @@
   }
   const PLACEABLE = [2, 3, 4, 5, 7, 8, 9, 14, 15, 16, 19, 20, 28, 29, 30];
 
+  for(let id=31;id<=78;id++)PLACEABLE.push(id);
   const TOOLS = [
     { id: 'hand',    name: 'Hand',            speed: 1,   icon: '✋' },
     { id: 'wood',    name: 'Wood Pickaxe',    speed: 2,   icon: '⛏️', craft: { 5: 3 } },
@@ -185,6 +194,11 @@
 
   // ---- shop (Telegram Stars; in-game items only) ------------------------
   const SHOP = [
+    {id:'second_realm',name:'Second realm slot',icon:'🏝️',stars:90,desc:'Host another private build. Each map expires after 30 inactive days.',grant:{realm:true}},
+    {id:'aurora_pick',name:'Aurora finish',icon:'🌌',stars:35,desc:'Cosmetic pickaxe colour · equip in Forge. Also earned in Season 1.',grant:{finish:true}},
+    {id:'cinder_pass',name:'Cinder Pass',icon:'🎟️',stars:75,desc:'Season 1 harvest mission and spectral fox · no subscription',grant:{pet:'spectral'}},
+    {id:'glacier_set',name:'Glacier architect',icon:'🏰',stars:45,desc:'32 Ice bricks, 32 Ice panels and 16 Ice glass',grant:{blocks:{76:32,77:32,78:16}}},
+    {id:'skin_comet',name:'Comet Scout',icon:'☄️',stars:65,desc:'Midnight armour with a cyan visor',grant:{skin:'comet'}},
     { id: 'builder_pack', icon: '🧱', name: 'Builder Pack', stars: 50,
       desc: '64 Planks + 64 Brick + 32 Glass for your builds',
       grant: { blocks: { 7: 64, 9: 64, 8: 32 } } },
