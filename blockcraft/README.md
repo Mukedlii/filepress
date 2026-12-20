@@ -34,3 +34,13 @@ Official payment docs: https://core.telegram.org/bots/payments-stars and https:/
 ## Source layout
 
 `index.html` markup and existing base styles; `turbo.css` visual overrides; `logic.js` testable procedural world/economy; `game.js` UI, rendering and game integration; `vendor/` unchanged original bundled Three.js and MQTT scripts. This split avoids editing a 1.2 MB monolithic HTML file.
+
+## Player profile and outfits
+
+Tap the multiplayer HUD or Inventory → Profile & wardrobe to choose a public nickname, skin tone and unlocked outfit. Other connected players receive the chosen nickname and appearance; Telegram account names and IDs are not sent to the public relay.
+
+- Welcome chest: one free outfit, then another free discovery chest after every 100 mined blocks. The roll probability is Common 62%, Rare 30%, Epic 7%, Legendary 1%; if the selected tier is fully owned, the duplicate gives 50 non-purchasable-choice game coins. Free-chest access cannot be bought.
+- Eight original voxel outfits, two in each rarity. Equipped Epic gives +10% mining speed; Legendary gives +15% mining speed and +10% ground movement. Only one equipped bonus applies.
+- Fixed-content Stars outfit chests show exactly which outfit is supplied before purchase. The production frontend keeps these offers inactive until the verified Stars backend is enabled; no paid random roll, cash-out or item transfer.
+- Profile and free chest history are saved locally and best-effort in a separate Telegram CloudStorage key. This is not a tamper-proof shared identity, presence, or account-level loot ledger; full server authority requires the payment/data integration.
+- The odds are displayed before the free opening. No paid odds or artificial urgency.

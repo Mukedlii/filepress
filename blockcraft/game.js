@@ -34,6 +34,7 @@ const isOwner = CONFIG.ownerIds.includes(myId);
 
 // ---- state ---------------------------------------------------------------
 let S = L.defaultState();
+let wardrobeReady=!(inTelegram&&tg.CloudStorage), cloudWardrobe=null;
 let worldMigrated = false, localLoaded = false, cloudReady = !(inTelegram && tg.CloudStorage), startedPlaying = false;
 /* world-v2 migration: bigger 112x112 world = new terrain layout, so old
    block edits (old coordinates) reset. Coins, inventory, tools, skins,
@@ -41,6 +42,8 @@ let worldMigrated = false, localLoaded = false, cloudReady = !(inTelegram && tg.
 function adoptState(parsed) {
   const old = !parsed.worldVersion || parsed.worldVersion < L.WORLD_VERSION;
   S = Object.assign(L.defaultState(), parsed);
+  L.ensureWardrobe(S);
+  if(cloudWardrobe)mergeWardrobe(cloudWardrobe);
   if (old) {
     for (const k in S.worlds) if (S.worlds[k]) S.worlds[k].edits = {};
     S.worldVersion = L.WORLD_VERSION;
@@ -523,6 +526,7 @@ const SKINS = {
   explorer: { shirt: 0xbcaaa4, pants: 0x5d4037, skin: 0xc68642, hat: 0x795548 },
   builder: { shirt: 0xfb8c00, pants: 0x263238, skin: 0xf2c79b, hat: 0xffd740 },
 };
+for(const o of L.OUTFITS) SKINS[o.id]=o;
 function box(w, h, d, color, x, y, z) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
     new THREE.MeshLambertMaterial({ color }));
@@ -572,8 +576,9 @@ function makePickaxe(tier) {
   g.userData.tier = tier;
   return g;
 }
-function makeCharacter(skinId, toolTier) {
-  const s = SKINS[skinId] || SKINS.default;
+function makeCharacter(skinId, toolTier, appearance='default') {
+  const base = Object.hasOwn(SKINS,skinId)?SKINS[skinId]:SKINS.default;
+  const s = {...base,skin:L.APPEARANCES[L.cleanAppearance(appearance)]||base.skin};
   const g = new THREE.Group();
   const legL = box(0.22, 0.7, 0.24, s.pants, -0.14, 0.35, 0);
   const legR = box(0.22, 0.7, 0.24, s.pants, 0.14, 0.35, 0);
@@ -588,6 +593,15 @@ function makeCharacter(skinId, toolTier) {
   const eyeR = box(0.07, 0.09, 0.02, 0x212121, 0.11, 1.62, 0.24);
   g.add(legL, legR, torso, armL, armR, head, eyeL, eyeR);
   if (s.hat) g.add(box(0.52, 0.16, 0.52, s.hat, 0, 1.86, 0));
+  if(s.trim) {
+    g.add(box(0.53,0.07,0.33,s.trim,0,0.76,0));
+    g.add(box(0.15,0.15,0.025,s.trim,0,1.14,0.165));
+    if(s.rarity==='epic'||s.rarity==='legendary') {
+      g.add(box(0.62,0.11,0.31,s.trim,0,1.33,0));
+      g.add(box(0.43,0.56,0.055,s.trim,0,1.04,-0.18));
+    }
+    if(s.rarity==='legendary')for(const x of [-0.18,0,0.18])g.add(box(0.08,0.16,0.1,s.trim,x,2.01,0.18));
+  }
   if (toolTier && toolTier !== 'hand') {
     const pick = makePickaxe(toolTier);
     pick.scale.setScalar(0.88);
@@ -598,7 +612,7 @@ function makeCharacter(skinId, toolTier) {
   g.userData = { legL, legR, armL, armR, head };
   return g;
 }
-let hero = makeCharacter(S.skin, S.tool);
+let hero = makeCharacter(S.skin, S.tool, S.appearance);
 let heroTool = S.tool;
 hero.visible = false; scene.add(hero);
 let thirdPerson = false;
@@ -1122,7 +1136,7 @@ let heldMesh = null, heldKey = '';
 const TOOL_COLOR = { hand: 0xf2c79b, wood: 0xa9834f, stone: 0x8d8d8d, iron: 0xd8d8d8, gold: 0xffd93b, diamond: 0x5ff2e0 };
 function buildHeld() {
   const selId = HOTBAR[selSlot];
-  const key = S.tool + ':' + selId;
+  const key = S.tool + ':' + selId + ':' + S.skin + ':' + S.appearance;
   if (key === heldKey) return;
   heldKey = key;
   if (heldMesh) { heldGroup.remove(heldMesh); heldMesh = null; }
@@ -1130,7 +1144,7 @@ function buildHeld() {
   // sleeve + hand gripping the handle
   const arm = box(0.13, 0.13, 0.42, (SKINS[S.skin] || SKINS.default).shirt, 0.02, -0.09, 0.14);
   arm.rotation.x = 0.35; g.add(arm);
-  g.add(box(0.115, 0.13, 0.13, 0xf2c79b, 0, -0.02, -0.1));
+  g.add(box(0.115, 0.13, 0.13, L.APPEARANCES[S.appearance] || (SKINS[S.skin]||SKINS.default).skin, 0, -0.02, -0.1));
   if (S.tool !== 'hand') {
     const pick = makePickaxe(S.tool);
     pick.scale.setScalar(0.82);
@@ -1154,7 +1168,7 @@ function updateHeldItem(dt, now) {
   if (heroTool !== S.tool) {   // third-person avatar shows equipped tier too
     const vis = hero.visible;
     scene.remove(hero);
-    hero = makeCharacter(S.skin, S.tool);
+    hero = makeCharacter(S.skin, S.tool, S.appearance);
     heroTool = S.tool; hero.visible = vis; scene.add(hero);
   }
   heldGroup.visible = !thirdPerson; heldGroup.scale.setScalar(0.6);
@@ -1434,7 +1448,7 @@ function placeBlock() {
 
 // ---- input -------------------------------------------------------------------
 const keys = {};
-addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyF') toggleFly(); if (e.code === 'KeyV') toggleCam(); });
+addEventListener('keydown', e => { if(e.target?.matches?.('input,textarea,select,[contenteditable]')||document.querySelector('.sheet.open'))return; keys[e.code] = true; if (e.code === 'KeyF') toggleFly(); if (e.code === 'KeyV') toggleCam(); });
 addEventListener('keyup', e => keys[e.code] = false);
 let joyVec = { x: 0, y: 0 }, joyId = null, sprinting = false, lastJoyTap = 0;
 const joy = $('joy'), knob = $('joyknob');
@@ -1728,7 +1742,7 @@ function grantItem(item) {
   const g = item.grant;
   if (g.blocks) for (const id in g.blocks) addInv(+id, g.blocks[id], true);
   if (g.tool) S.tool = g.tool;
-  if (g.skin) { S.skin = g.skin; scene.remove(hero); hero = makeCharacter(S.skin, S.tool); heroTool = S.tool; hero.visible = thirdPerson; scene.add(hero); }
+  if (g.skin) { S.skin = g.skin; scene.remove(hero); hero = makeCharacter(S.skin, S.tool, S.appearance); heroTool = S.tool; hero.visible = thirdPerson; scene.add(hero); }
   if (g.pet) { S.pet = g.pet; refreshPet(); }
   if (g.coins) S.coins += g.coins;
   if (g.world === 'sky') { S.unlockedSky = true; }
@@ -1782,14 +1796,15 @@ function renderShop() {
   travel.onclick = () => { loadWorld(S.worldKind === 'sky' ? 'meadow' : 'sky'); closeSheets(); banner(S.worldKind === 'sky' ? '🏝️ Sky Island' : '🌳 Meadow'); };
   worldCard.appendChild(travel); body.appendChild(worldCard);
   const tabs = document.createElement('div'); tabs.className = 'shop-tabs';
-  for (const [id, name] of [['stars','⭐ Star upgrades'],['coins','🪙 Supply market']]) {
+  for (const [id, name] of [['stars','⭐ Star upgrades'],['coins','🪙 Supply market'],['outfits','🧥 Outfits']]) {
     const tab = document.createElement('button'); tab.className = 'shop-tab' + (shopTab === id ? ' active' : '');
     tab.textContent = name; tab.setAttribute('aria-pressed',String(shopTab === id));
     tab.onclick = () => { shopTab = id; renderShop(); };
     tabs.appendChild(tab);
   }
   body.appendChild(tabs);
-  if (shopTab === 'coins') {
+  if (shopTab === 'outfits') { renderOutfitStore(body); }
+  else if (shopTab === 'coins') {
   const marketLabel = document.createElement('h3');
   marketLabel.className = 'section-label'; marketLabel.textContent = 'Supply market · earned coins';
   body.appendChild(marketLabel);
@@ -1887,6 +1902,7 @@ function invIcon(id) {
 }
 function renderInventory() {
   const body = $('inv-body'); body.innerHTML = '';
+  const wardrobe=document.createElement('button');wardrobe.className='profile-action secondary';wardrobe.textContent='Profile & wardrobe';wardrobe.onclick=()=>{renderProfile();openSheet('sheet-profile');};body.appendChild(wardrobe);
   const info = document.createElement('p');
   info.style.cssText = 'opacity:.85;font-size:13px;margin-bottom:10px';
   info.textContent = 'Tap a block to put it in the selected hotbar slot (' +
@@ -2420,7 +2436,7 @@ let mpSharedEdits = {};
 try { mpSharedEdits = JSON.parse(localStorage.getItem('blockcraft_mp_edits_v2') || '{}'); } catch (e) {}
 // The broker is public: never publish Telegram IDs or names.
 const mpMyId = myRefId;
-const mpMyName = 'Explorer-' + mpMyId.slice(-4);
+const defaultMpName = 'Explorer-' + mpMyId.slice(-4);
 if (typeof S.mpOff !== 'boolean') S.mpOff = true;
 const mpPeers = Object.create(null);   // id -> {g, tag, tx,ty,tz,tyaw, last, name, editsWindow:[]}
 let mpPresenceT = 0, mpSyncSent = 0;
@@ -2431,7 +2447,7 @@ function mpPill() {
   const pill = $('mp-pill');
   const n = Object.keys(mpPeers).length;
   if (S.worldKind !== 'meadow') { pill.querySelector('span').textContent = 'Solo (Sky)'; pill.classList.remove('on'); return; }
-  if (S.mpOff) { pill.querySelector('span').textContent = 'Solo · tap to join'; pill.classList.remove('on'); return; }
+  if (S.mpOff) { pill.querySelector('span').textContent = 'Solo · profile'; pill.classList.remove('on'); return; }
   pill.querySelector('span').textContent = mpConnected ? 'Online: ' + (n + 1) + (n ? ' players' : ' (you)') : 'Connecting…';
   pill.classList.toggle('on', mpConnected);
 }
@@ -2447,22 +2463,23 @@ function nameTag(name) {
   sp.scale.set(1.35, 0.3, 1); sp.position.y = 2.2;
   return sp;
 }
-function mpPeerMesh(id, name, skin, tool) {
+function mpPeerMesh(id, name, skin, tool, appearance='default') {
+  name=L.cleanName(name)||'Explorer';appearance=L.cleanAppearance(appearance);
   let p = mpPeers[id];
   if (!p) {
-    const g = makeCharacter(SKINS[skin] ? skin : 'default', tool);
+    const g = makeCharacter(Object.hasOwn(SKINS,skin) ? skin : 'default', tool, appearance);
     const tag = nameTag(name || 'Miner');
     g.add(tag); scene.add(g);
     p = mpPeers[id] = { g, tag, tx: 56, ty: 16, tz: 56, tyaw: 0, last: performance.now(),
-                        name: name || 'Miner', skin, tool, walk: 0, editTimes: [] };
+                        name: name || 'Miner', skin, tool, appearance, walk: 0, editTimes: [] };
     toast('👋 ' + p.name + ' joined the world!');
     sfx.pop();
-  } else if ((skin && p.skin !== skin) || (tool && p.tool !== tool)) {
+  } else if ((skin && p.skin !== skin) || (tool && p.tool !== tool) || p.appearance!==appearance || p.name!==name) {
     const pos = p.g.position.clone();
     scene.remove(p.g);
-    p.g = makeCharacter(SKINS[skin] ? skin : 'default', tool || p.tool);
-    p.g.add(nameTag(p.name)); p.g.position.copy(pos); scene.add(p.g);
-    p.skin = skin; p.tool = tool || p.tool;
+    p.g = makeCharacter(Object.hasOwn(SKINS,skin) ? skin : 'default', tool || p.tool, appearance);
+    p.name=name;p.tag=nameTag(name);p.g.add(p.tag);p.g.position.copy(pos);scene.add(p.g);
+    p.skin = skin; p.tool = tool || p.tool;p.appearance=appearance;
   }
   return p;
 }
@@ -2514,10 +2531,10 @@ function mpConnect() {
     if (sub === 'presence') {
       if (![m.x,m.y,m.z,m.yaw].every(Number.isFinite) || m.x < -5 || m.x > L.W + 5 || m.z < -5 || m.z > L.D + 5 || m.y < -10 || m.y > L.H+80) return;
       if (!mpPeers[m.from] && Object.keys(mpPeers).length >= 24) return;
-      m.name = typeof m.name === 'string' ? m.name.slice(0,16) : 'Explorer';
+      m.name = L.cleanName(m.name)||'Explorer';
       m.skin = typeof m.skin === 'string' && Object.hasOwn(SKINS,m.skin) ? m.skin : 'default';
       m.tool = L.TOOLS.some(t => t.id === m.tool) ? m.tool : 'hand';
-      const p = mpPeerMesh(String(m.from), m.name, m.skin, m.tool);
+      const p = mpPeerMesh(String(m.from), m.name, m.skin, m.tool, m.appearance);
       p.tx = m.x; p.ty = m.y; p.tz = m.z; p.tyaw = m.yaw || 0;
       p.last = performance.now();
       if (p.g.position.lengthSq() === 0) p.g.position.set(m.x, m.y, m.z);
@@ -2579,7 +2596,7 @@ function mpConnect() {
 function mpSendPresence(force) {
   if (!mpConnected || S.worldKind !== 'meadow') return;
   mpPublish('presence', {
-    from: mpMyId, name: mpMyName, skin: S.skin, tool: S.tool,
+    from: mpMyId, name: L.cleanName(S.playerName)||defaultMpName, skin: S.skin, tool: S.tool, appearance:L.cleanAppearance(S.appearance),
     x: +player.pos.x.toFixed(2), y: +player.pos.y.toFixed(2),
     z: +player.pos.z.toFixed(2), yaw: +player.yaw.toFixed(2),
   });
@@ -2605,8 +2622,7 @@ function mpTick(dt) {
     p.g.visible = S.worldKind === 'meadow';
   }
 }
-$('mp-pill').addEventListener('pointerdown', e => {
-  e.preventDefault();
+function toggleMultiplayer() {
   S.mpOff = !S.mpOff; save();
   if (S.mpOff) {
     mpPublish('bye', { from: mpMyId });
@@ -2619,8 +2635,112 @@ $('mp-pill').addEventListener('pointerdown', e => {
     toast('👥 Multiplayer ON — joining shared world…');
   }
   mpPill();
-});
+}
+$('mp-pill').addEventListener('pointerdown', e=>{e.preventDefault();renderProfile();openSheet('sheet-profile');});
 addEventListener('beforeunload', () => mpPublish('bye', { from: mpMyId }));
+
+
+// ---- multiplayer profile / free wardrobe chests ---------------------------
+function mergeWardrobe(record) {
+  if(!record||typeof record!=='object')return;
+  const w=L.ensureWardrobe(S),past=L.ensureWardrobe({wardrobe:record.wardrobe});
+  w.freeClaimed=w.freeClaimed||past.freeClaimed;
+  w.minedBaseline=Math.max(w.minedBaseline,past.minedBaseline);
+  w.freeOwned=[...new Set([...w.freeOwned,...past.freeOwned])];
+  if(Number(record.updatedAt||0)>Number(S.profileUpdatedAt||0)){
+    S.playerName=L.cleanName(record.playerName);S.appearance=L.cleanAppearance(record.appearance);
+    S.profileUpdatedAt=Number(record.updatedAt)||0;
+    if(L.ownsOutfit(S,record.skin))S.skin=record.skin;
+  }
+}
+function persistWardrobe() {
+  S.profileUpdatedAt=Date.now();saveNow();
+  if(inTelegram&&tg.CloudStorage&&wardrobeReady) {
+    cloudWardrobe={wardrobe:L.ensureWardrobe(S),playerName:S.playerName,appearance:S.appearance,skin:S.skin,updatedAt:S.profileUpdatedAt};
+    try{tg.CloudStorage.setItem('blockcraft_wardrobe_v1',JSON.stringify(cloudWardrobe),()=>{});}catch(e){}
+  }
+}
+function initWardrobeCloud(){
+  if(wardrobeReady)return;
+  try{tg.CloudStorage.getItem('blockcraft_wardrobe_v1',(err,raw)=>{
+    if(!err&&raw){try{cloudWardrobe=JSON.parse(raw);mergeWardrobe(cloudWardrobe);refreshAvatar();saveNow();}catch(e){}}
+    wardrobeReady=true;
+    if($('sheet-profile').classList.contains('open'))renderProfile();
+  });}catch(e){wardrobeReady=true;}
+}
+function outfitPreview(o) {
+  const clr=n=>'#'+Number(n).toString(16).padStart(6,'0');
+  const tier=L.RARITIES.find(r=>r.id===o.rarity)||L.RARITIES[0];
+  return `<div class="wardrobe-figure" style="--cloth:${clr(o.shirt)};--pants:${clr(o.pants)};--skin:${clr(L.APPEARANCES[S.appearance]||o.skin)};--hat:${clr(o.hat||o.shirt)};--trim:${clr(o.trim||o.shirt)};--rarity:${tier.color}" aria-hidden="true"><i></i><b></b><em></em><span></span></div>`;
+}
+function refreshAvatar() {
+  const old=hero;const pos=old.position.clone(), rot=old.rotation.y;
+  scene.remove(old);hero=makeCharacter(S.skin,S.tool,S.appearance);
+  hero.position.copy(pos);hero.rotation.y=rot;heroTool=S.tool;hero.visible=thirdPerson;scene.add(hero);heldKey='';
+  mpSendPresence(true);
+}
+function equipWardrobe(id) {
+  if(!L.ownsOutfit(S,id))return;
+  S.skin=id;refreshAvatar();persistWardrobe();renderProfile();sfx.pop();
+}
+function renderProfile() {
+  L.ensureWardrobe(S);
+  const body=$('profile-body');body.innerHTML='';
+  const profile=document.createElement('section');profile.className='profile-card';
+  const equipped=L.outfitById(S.skin)||{...SKINS[S.skin]||SKINS.default,rarity:'common',name:'Current outfit'};
+  profile.innerHTML=`<div class="profile-top">${outfitPreview(equipped)}<div><h3>Player profile</h3><p>${equipped.name||'Explorer'} · ${L.outfitBonus(S).description}</p></div></div><label for="profile-name">Public nickname</label>`;
+  const name=document.createElement('input');name.id='profile-name';name.type='text';name.maxLength=24;name.value=S.playerName||'';name.placeholder='Explorer';name.autocomplete='off';profile.appendChild(name);
+  const hint=document.createElement('p');hint.textContent='Visible to other players. Use a nickname, not your personal name.';profile.appendChild(hint);
+  const label=document.createElement('label');label.textContent='Skin tone';profile.appendChild(label);
+  const tones=document.createElement('div');tones.className='profile-tones';
+  for(const [id,color] of Object.entries(L.APPEARANCES)){
+    const b=document.createElement('button');b.type='button';b.textContent=id==='default'?'Auto':'';b.className='tone '+(S.appearance===id?'active':'');b.title=id;b.setAttribute('aria-label',id);b.setAttribute('aria-pressed',String(S.appearance===id));
+    if(color)b.style.backgroundColor='#'+color.toString(16).padStart(6,'0');
+    b.onclick=()=>{S.playerName=L.cleanName(name.value);S.appearance=id;refreshAvatar();persistWardrobe();renderProfile();};tones.appendChild(b);
+  }profile.appendChild(tones);
+  const saveBtn=document.createElement('button');saveBtn.className='profile-action';saveBtn.textContent='Save profile';saveBtn.onclick=()=>{S.playerName=L.cleanName(name.value);refreshAvatar();persistWardrobe();toast('Profile saved');renderProfile();};profile.appendChild(saveBtn);
+  const online=document.createElement('button');online.className='profile-action secondary';online.textContent=S.mpOff?'Join multiplayer':'Leave multiplayer';
+  online.disabled=S.worldKind!=='meadow';online.onclick=()=>{S.playerName=L.cleanName(name.value);toggleMultiplayer();persistWardrobe();closeSheets();};profile.appendChild(online);
+  body.appendChild(profile);
+  const chest=document.createElement('section');chest.className='wardrobe-chest';
+  const progress=L.chestProgress(S),opened=S.wardrobe.freeClaimed;
+  chest.innerHTML=`<div class="chest-top">${itemArt('coin_chest','🎁')}<div><h3>${opened?'Explorer chest':'Welcome chest'}</h3><p>${opened?'Mine 100 blocks for another free chest.':'Your first outfit is free.'}</p></div></div>
+    <div class="rarity-odds">${L.RARITIES.map(r=>`<span style="--rarity:${r.color}"><b>${r.name}</b>${r.chance}%</span>`).join('')}</div>
+    <div class="qbar"><div style="width:${progress/L.FREE_CHEST_GOAL*100}%"></div></div><p>One outfit per chest. Duplicate: 50 game coins. Free only.</p>`;
+  const roll=document.createElement('button');roll.className='profile-action';roll.disabled=!wardrobeReady||progress<L.FREE_CHEST_GOAL;
+  roll.textContent=!wardrobeReady?'Loading wardrobe…':roll.disabled?`${progress} / ${L.FREE_CHEST_GOAL} blocks mined`:'Open free chest';
+  roll.onclick=()=>{if(!wardrobeReady)return;roll.disabled=true;const result=L.rollOutfit(S);if(!result)return;S.playerName=L.cleanName(name.value);persistWardrobe();sfx.chest();renderProfile();
+    const reward=document.createElement('div');reward.className='wardrobe-reward';reward.style.setProperty('--rarity',result.rarity.color);
+    reward.innerHTML=`${outfitPreview(result.outfit)}<div><b>${result.rarity.name} · ${result.outfit.name}</b><p>${result.duplicate?'Duplicate · +50 game coins':result.rarity.description}</p></div>`;
+    if(!result.duplicate){const equip=document.createElement('button');equip.className='buy';equip.textContent='Equip';equip.onclick=()=>equipWardrobe(result.outfit.id);reward.appendChild(equip);}body.insertBefore(reward,body.firstChild);
+    if(tg?.HapticFeedback)try{tg.HapticFeedback.notificationOccurred('success');}catch(e){}
+  };chest.appendChild(roll);body.appendChild(chest);
+  const h=document.createElement('h3');h.className='section-label';h.textContent='Your wardrobe';body.appendChild(h);
+  const grid=document.createElement('div');grid.className='wardrobe-grid';
+  const base={...SKINS.default,id:'default',name:'Explorer',rarity:'common'};
+  const legacy=['knight','ninja','royal'].filter(id=>L.ownsOutfit(S,id)).map(id=>({...SKINS[id],id,name:id[0].toUpperCase()+id.slice(1),rarity:'common'}));
+  for(const o of [base,...legacy,...L.OUTFITS]){
+    const tier=L.RARITIES.find(r=>r.id===o.rarity),owned=L.ownsOutfit(S,o.id);
+    const card=document.createElement('div');card.className='wardrobe-item';card.style.setProperty('--rarity',tier.color);
+    card.innerHTML=`<span class="rarity-tag">${tier.name}</span>${outfitPreview(o)}<b>${o.name}</b><small>${tier.description}</small>`;
+    const b=document.createElement('button');b.className='buy';b.textContent=S.skin===o.id?'Equipped':owned?'Equip':'Locked';b.disabled=!owned||S.skin===o.id;b.onclick=()=>equipWardrobe(o.id);card.appendChild(b);grid.appendChild(card);
+  }body.appendChild(grid);
+  const store=document.createElement('button');store.className='profile-action secondary';store.textContent='Shop · guaranteed outfit chests';store.onclick=()=>{shopTab='outfits';renderShop();openSheet('sheet-shop');};body.appendChild(store);
+}
+function renderOutfitStore(body) {
+  const title=document.createElement('h3');title.className='section-label';title.textContent='Guaranteed outfit chests';body.appendChild(title);
+  const desc=document.createElement('p');desc.className='wardrobe-note';desc.textContent='Choose the exact outfit before paying. No randomized Stars purchases. Every outfit can also be found in free chests.';body.appendChild(desc);
+  for(const item of L.WARDROBE_OFFERS){
+    const o=L.outfitById(item.grant.skin),tier=L.RARITIES.find(r=>r.id===o.rarity),owned=L.ownsOutfit(S,o.id);
+    const card=document.createElement('div');card.className='outfit-store-card';card.style.setProperty('--rarity',tier.color);
+    card.innerHTML=`${outfitPreview(o)}<div class="tx"><span class="rarity-tag">${tier.name}</span><b>${o.name}</b><small>${tier.description}</small><small>Guaranteed · one outfit</small></div>`;
+    const b=document.createElement('button');b.className='buy';b.textContent=owned?(S.skin===o.id?'Equipped':'Equip'):'⭐ '+item.stars;
+    b.disabled=owned?S.skin===o.id:true;
+    if(!owned&&b.disabled)b.title='Secure Telegram Stars checkout not yet active';
+    b.onclick=()=>{if(owned){S.skin=o.id;refreshAvatar();persistWardrobe();renderShop();}else{toast('Secure Stars checkout coming soon');}};card.appendChild(b);body.appendChild(card);
+  }
+  const note=document.createElement('p');note.className='wardrobe-note';note.textContent='Stars checkout is being prepared; free discovery chests are available now.';body.appendChild(note);
+}
 
 // ---- main loop -------------------------------------------------------------------
 let last = performance.now(), walkCycle = 0, hintShown = false;
@@ -2660,7 +2780,7 @@ function step(now) {
   if (keys.KeyD || keys.ArrowRight) mx += 1;
   const movingPre = Math.hypot(mx, mz) > 0.12;
   const sprint = (keys.ShiftLeft || sprinting) && mz < -0.3 ? 1.65 : 1;
-  const speed = (player.fly ? 11 : 5.4) * sprint;
+  const speed = (player.fly ? 11 : 5.4) * sprint * (player.fly ? 1 : L.outfitBonus(S).speed);
   const targetFov = sprint > 1 && movingPre ? 79 : 72;
   if (Math.abs(camera.fov - targetFov) > 0.2) {
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 7);
@@ -2843,7 +2963,7 @@ function step(now) {
     const def = L.BLOCKS[hit.id];
     if (def.hard === Infinity) { toast('🪨 ' + def.name + ' is unbreakable'); breakProgress = 0; }
     else {
-      breakProgress += dt * toolDef().speed / def.hard;
+      breakProgress += dt * toolDef().speed * L.outfitBonus(S).mining / def.hard;
       if (Math.random() < dt * 14) {
         sfx.hit(matOf(hit.id)); triggerSwing();
         burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_COLOR[hit.id] || 0x999999, 3, 1.6);
@@ -3128,7 +3248,7 @@ if (shotMode === 'mining') {
   }
 }
 referralInit();
-mpConnect(); mpPill();
+mpConnect(); mpPill(); initWardrobeCloud();
 requestAnimationFrame(step);
 
 // test hooks
@@ -3137,7 +3257,7 @@ if (debugMode) window.__bc = { get mobs() { return mobs; }, inWater, headInWater
   get flyUpHeld() { return flyUpHeld; }, get S() { return S; }, targetBlock, breakBlock, placeBlock,
   setDay: t => { dayT = t; }, loadWorld, grantItem, buyItem, renderShop,
   get world() { return world; }, getB, setB, showTutorial, spawnKing, spawnStar,
-  setWeather, get king() { return king; }, mpPeers, mpPeerMesh, eatFood, addXp, damage, renderInventory, renderCraft, get mpConnected() { return mpConnected; },
+  setWeather, get king() { return king; }, mpPeers, mpPeerMesh, eatFood, addXp, damage, renderInventory, renderCraft, renderProfile, equipWardrobe, get mpConnected() { return mpConnected; },
   get breakHeld() { return breakHeld; }, get placeHeld() { return placeHeld; },
   get swingT() { return swingT; }, get swingAmt() { return swingAmt; }, triggerSwing, heldGroup,
   get joyVec() { return joyVec; }, get lookCount() { return lookPointers.size; },
