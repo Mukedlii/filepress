@@ -237,7 +237,7 @@ canvas{display:block;touch-action:none}
 <div class="body">
   <section class="audio-panel">
     <div class="audio-cover"><svg class="ic"><use href="#i-sound"/></svg></div>
-    <div class="audio-now"><small>NOW PLAYING</small><h3 id="music-title">Neon Quarry</h3><span id="music-detail">Bass / dubstep · 144 BPM</span></div>
+    <div class="audio-now"><small id="music-state">SOUNDTRACK</small><h3 id="music-title">Neon Quarry</h3><span id="music-detail">Bass / dubstep · 144 BPM</span></div>
     <button class="audio-skip" id="music-next" type="button" aria-label="Next track">⏭</button>
     <label class="audio-toggle" for="audio-music"><span>Music</span><input id="audio-music" type="checkbox" checked></label>
     <label class="audio-volume" for="music-volume"><span>Music volume <strong id="music-volume-label">32%</strong></span><input id="music-volume" type="range" min="0" max="100" step="1" value="32"></label>
@@ -254,6 +254,7 @@ canvas{display:block;touch-action:none}
   <p class="sub" id="boot-status" role="status" aria-live="polite"></p>
   <div class="sub" style="font-size:12px">Joystick to walk · drag to look · hold ⛏️ to mine</div>
 </div>
+<audio id="soundtrack-player" preload="none" hidden></audio>
 <script src="./logic.js"></script>
 <script src="./music.js"></script>
 <script src="./game.js"></script>

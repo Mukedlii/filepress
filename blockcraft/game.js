@@ -83,6 +83,7 @@ if (inTelegram && tg.CloudStorage) {
 let AC = null;
 const musicPlayer=window.BCMusic?.createPlayer({
   storage: (()=>{try{return localStorage;}catch{return null;}})(),
+  makeAudio:()=>{const el=document.getElementById('soundtrack-player');return typeof el?.play==='function'?el:new Audio();},
   isHidden:()=>document.hidden,onChange:info=>updateMusicStatus(info)
 });
 function unlockAudio(force=false) {
@@ -174,7 +175,8 @@ const sfx = {
 };
 function startMusic() { musicPlayer?.start(AC); }
 function updateMusicStatus(info) {
-  const title=$('music-title'),detail=$('music-detail'),selector=$('music-track');
+  const title=$('music-title'),detail=$('music-detail'),selector=$('music-track'),label=$('music-state');
+  if(label)label.textContent=!info.enabled?'MUSIC OFF':info.playing?'NOW PLAYING':info.failed?'TRACK UNAVAILABLE':info.blocked?'TAP TO RESUME':'SOUNDTRACK';
   if(title)title.textContent=info.track.name;
   if(detail)detail.textContent=info.failed?'Track unavailable — try Next':info.blocked?'Tap the game to resume':info.track.style+' · '+info.track.bpm+' BPM';
   if(selector)selector.value=info.mode;
