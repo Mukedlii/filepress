@@ -118,6 +118,71 @@
     { id: 'diamond', name: 'Diamond Pickaxe', speed: 10,  icon: '💎', craft: { 13: 4, 5: 2 } },
   ];
 
+
+  // Wardrobe: free, play-earned discovery only; Stars offers are fixed contents.
+  const RARITIES = Object.freeze([
+    {id:'common',name:'Common',chance:62,color:'#aeb9ca',speed:1,mining:1,description:'Cosmetic'},
+    {id:'rare',name:'Rare',chance:30,color:'#55c6ff',speed:1,mining:1,description:'Cosmetic'},
+    {id:'epic',name:'Epic',chance:7,color:'#d994ff',speed:1,mining:1.10,description:'+10% mining speed'},
+    {id:'legendary',name:'Legendary',chance:1,color:'#ffca55',speed:1.10,mining:1.15,description:'+15% mining speed · +10% movement'}
+  ]);
+  const OUTFITS = Object.freeze([
+    {id:'trail_moss',name:'Moss Runner',rarity:'common',shirt:0x507f46,pants:0x384a33,skin:0xc58a60,hat:0x607a41,trim:0xc3df86,stars:25},
+    {id:'trail_sand',name:'Dune Scout',rarity:'common',shirt:0xc58e4a,pants:0x69452f,skin:0xe9b38a,hat:0x885f39,trim:0xf7d8a1,stars:25},
+    {id:'frost_guard',name:'Frost Guard',rarity:'rare',shirt:0x257eab,pants:0x223650,skin:0xf1cfa6,hat:0xa5e5f7,trim:0x72e9ff,stars:65},
+    {id:'reef_ranger',name:'Reef Ranger',rarity:'rare',shirt:0x16877f,pants:0x174c64,skin:0xa46e45,hat:0x69e4c2,trim:0x7affd8,stars:65},
+    {id:'void_weaver',name:'Void Weaver',rarity:'epic',shirt:0x682cb0,pants:0x291e53,skin:0xe6b292,hat:0xa344eb,trim:0xe6a2ff,stars:160},
+    {id:'ember_warden',name:'Ember Warden',rarity:'epic',shirt:0xb54b32,pants:0x52253d,skin:0xac6f48,hat:0xdf6e46,trim:0xffae72,stars:160},
+    {id:'sunforged',name:'Sunforged',rarity:'legendary',shirt:0xd9a026,pants:0x5b4127,skin:0xf0bf92,hat:0xffdb66,trim:0xfff0a3,stars:350},
+    {id:'astral_monarch',name:'Astral Monarch',rarity:'legendary',shirt:0x264f97,pants:0x172648,skin:0xb47c5b,hat:0xf5c24d,trim:0xffd66a,stars:350}
+  ]);
+  const APPEARANCES = Object.freeze({default:0,fair:0xf2c79b,warm:0xd69d73,brown:0xa96f49,deep:0x77452f});
+  function cleanName(value) {
+    return typeof value==='string' ? [...value.normalize('NFKC').replace(/[^\p{L}\p{N} _-]/gu,'').replace(/ +/g,' ').trim()].slice(0,16).join('') : '';
+  }
+  function cleanAppearance(value) { return Object.hasOwn(APPEARANCES,value) ? value : 'default'; }
+  function ensureWardrobe(s) {
+    if (!s.wardrobe || typeof s.wardrobe!=='object' || Array.isArray(s.wardrobe)) s.wardrobe={};
+    const w=s.wardrobe;
+    w.freeClaimed=w.freeClaimed===true;
+    w.minedBaseline=Number.isSafeInteger(w.minedBaseline)&&w.minedBaseline>=0 ? w.minedBaseline : 0;
+    w.freeOwned=Array.isArray(w.freeOwned)?[...new Set(w.freeOwned.filter(id=>OUTFITS.some(o=>o.id===id)))]:[];
+    s.playerName=cleanName(s.playerName);
+    s.appearance=cleanAppearance(s.appearance);
+    return w;
+  }
+  function outfitById(id) { return OUTFITS.find(o=>o.id===id); }
+  function ownsOutfit(s,id) {
+    if(id==='default')return true;
+    if(outfitById(id)) return ensureWardrobe(s).freeOwned.includes(id) || s.owned?.['outfit_'+id]===true;
+    return s.skin===id || s.owned?.['skin_'+id]===true;
+  }
+  function outfitBonus(s) {
+    const o=outfitById(s.skin);
+    return o&&ownsOutfit(s,o.id)?RARITIES.find(r=>r.id===o.rarity):RARITIES[0];
+  }
+  const FREE_CHEST_GOAL=100;
+  function chestProgress(s) {
+    const w=ensureWardrobe(s);
+    return w.freeClaimed?Math.max(0,Math.min(FREE_CHEST_GOAL,(Number(s.stats?.mined)||0)-w.minedBaseline)):FREE_CHEST_GOAL;
+  }
+  function rollOutfit(s,rng=Math.random) {
+    const w=ensureWardrobe(s);
+    if(chestProgress(s)<FREE_CHEST_GOAL) return null;
+    const roll=Math.max(0,Math.min(0.999999999,Number(rng())||0))*100;
+    let total=0; const tier=RARITIES.find(r=>{total+=r.chance;return roll<total;})||RARITIES[3];
+    const pool=OUTFITS.filter(o=>o.rarity===tier.id);
+    const missing=pool.filter(o=>!ownsOutfit(s,o.id)), choices=missing.length?missing:pool;
+    const outfit=choices[Math.min(choices.length-1,Math.max(0,Math.floor((Number(rng())||0)*choices.length)))];
+    w.freeClaimed=true;w.minedBaseline=Math.max(0,Math.floor(Number(s.stats?.mined)||0));
+    const duplicate=ownsOutfit(s,outfit.id);
+    if(!duplicate)w.freeOwned.push(outfit.id);
+    else s.coins=(Number(s.coins)||0)+50;
+    return {outfit,rarity:tier,duplicate};
+  }
+  const WARDROBE_OFFERS=OUTFITS.map(o=>({id:'outfit_'+o.id,icon:'🧥',name:o.name+' Outfit Chest',stars:o.stars,
+    desc:'Guaranteed '+o.rarity+' outfit: '+o.name+' · '+RARITIES.find(r=>r.id===o.rarity).description+' · no random contents',grant:{skin:o.id}}));
+
   // ---- shop (Telegram Stars; in-game items only) ------------------------
   const SHOP = [
     { id: 'builder_pack', icon: '🧱', name: 'Builder Pack', stars: 50,
@@ -581,7 +646,7 @@
     return {
       v: 1, worldVersion: WORLD_VERSION, coins: 0, tool: 'hand', skin: 'default', pet: null,
       worlds: { meadow: { seed: 20261220, edits: {} } },
-      worldKind: 'meadow', unlockedSky: false, mpOff: true,
+      worldKind: 'meadow', unlockedSky: false, mpOff: true, playerName: '', appearance:'default', wardrobe:{freeClaimed:false,minedBaseline:0,freeOwned:[]},
       inv: { 2: 32, 7: 16, 8: 8, 3: 16, 5: 4, 102: 3 },
       stats: { mined: 0, placed: 0, diamonds: 0, gold: 0, logs: 0, booms: 0, chests: 0, cave: 0, kings: 0, stars: 0 },
       tutorialDone: false, chestDay: '', hp: 20, hunger: 20, xp: 0,
@@ -593,6 +658,6 @@
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
-           raycast, defaultState, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
+           raycast, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
 
