@@ -194,6 +194,11 @@
 
   // ---- shop (Telegram Stars; in-game items only) ------------------------
   const SHOP = [
+    {id:'sky_wings',name:'Sky wings',icon:'🪽',stars:55,desc:'Crystal feathers · equip in Trail',grant:{back:'wings'}},
+    {id:'dusk_cape',name:'Dusk cape',icon:'🧣',stars:30,desc:'Crimson cloak · equip in Trail',grant:{back:'cape'}},
+    {id:'vip_aura',name:'Sunfire VIP',icon:'☀️',stars:45,desc:'Gold name and sparkles · toggle in Trail',grant:{aura:true}},
+    {id:'pet_regal',name:'Legendary royal wolf',icon:'🐺',stars:85,desc:'Crowned companion with gold paws',grant:{pet:'regal'}},
+    {id:'skin_solstice',name:'Solstice Ranger',icon:'❄️',stars:50,desc:'Limited event outfit · frost and amber',grant:{skin:'solstice'}},
     {id:'second_realm',name:'Second realm slot',icon:'🏝️',stars:90,desc:'Host another private build. Each map expires after 30 inactive days.',grant:{realm:true}},
     {id:'aurora_pick',name:'Aurora finish',icon:'🌌',stars:35,desc:'Cosmetic pickaxe colour · equip in Forge. Also earned in Season 1.',grant:{finish:true}},
     {id:'cinder_pass',name:'Cinder Pass',icon:'🎟️',stars:75,desc:'Season 1 harvest mission and spectral fox · no subscription',grant:{pet:'spectral'}},
