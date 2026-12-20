@@ -118,3 +118,6 @@ The GM picks a fixed catalog reward or a server-drawn Lucky Outfit Gift, claim l
 
 ### GM-assisted webhook setup
 With checkout disabled, temporarily set BLOCKCRAFT_WEBHOOK_SETUP_ENABLED=1 in production. The signed GM Events panel can check the bot identity and current webhook. The operator must explicitly confirm that no other handler/polling process is active. It refuses another webhook, checks support delivery, installs the secret-authenticated endpoint without dropping pending updates, and verifies the result. Disable the setup flag after verification; activate checkout only after that and after verifying the new production deployment.
+
+## Original soundtrack
+Three original synthesized instrumental tracks (Neon Quarry, Iron Pulse, Skyline Drift) are bundled as MP3 files. Music starts on Enter World, respects visibility and local mute/volume preferences, and rotates through the playlist by default. Audio settings offer track selection, skip, music volume and separate effects control. No commercial recording, artist sample or copied melody is included. Reproduce the assets using tools/compose_music.py (Python, NumPy, SciPy, ffmpeg).

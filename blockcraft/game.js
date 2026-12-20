@@ -64,18 +64,30 @@ if (inTelegram && tg.CloudStorage) {
 }
 // ---- sound (iOS unlock pattern from Crypto Miner) ------------------------
 let AC = null;
-function unlockAudio() {
-  if (!S.sound) return;
+const musicPlayer=window.BCMusic?.createPlayer({
+  storage: (()=>{try{return localStorage;}catch{return null;}})(),
+  makeAudio:()=>{const el=document.getElementById('soundtrack-player');return typeof el?.play==='function'?el:new Audio();},
+  isHidden:()=>document.hidden,onChange:info=>updateMusicStatus(info)
+});
+function unlockAudio(force=false) {
+  if (force!==true && !S.sound && !musicPlayer?.state().enabled) return;
   try {
     if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
-    if (AC.state === 'suspended') AC.resume();
+    if (AC.state !== 'running') Promise.resolve(AC.resume()).catch(()=>{});
     const b = AC.createBuffer(1, 1, 22050), s = AC.createBufferSource();
     s.buffer = b; s.connect(AC.destination); s.start(0);
   } catch (e) {}
+  if(startedPlaying)musicPlayer?.resume(AC);
 }
 document.addEventListener('pointerdown', unlockAudio, { passive: true });
 document.addEventListener('touchend', unlockAudio, { passive: true });
-document.addEventListener('visibilitychange', () => { if (AC && AC.state === 'suspended') AC.resume(); });
+document.addEventListener('visibilitychange', () => {
+  if(document.hidden){musicPlayer?.pause();return;}
+  if(AC&&AC.state!=='running')Promise.resolve(AC.resume()).catch(()=>{});
+  if(startedPlaying)musicPlayer?.resume(AC);
+});
+addEventListener('pagehide',()=>musicPlayer?.pause());
+addEventListener('pageshow',()=>{if(startedPlaying)musicPlayer?.resume(AC);});
 function tone(freq, dur, type, gain, slideTo) {
   if (!S.sound || !AC) return;
   const t = AC.currentTime + 0.01;
@@ -144,26 +156,46 @@ const sfx = {
   kingDown: () => [392, 523, 659, 784, 1047, 1319, 1568].forEach((f, i) => setTimeout(() => tone(f, 0.3, 'triangle', 0.24), i * 110)),
   star: () => [1568, 1319, 1047, 1568].forEach((f, i) => setTimeout(() => tone(f, 0.2, 'sine', 0.2), i * 90)),
 };
-let musicTimer = null, musicStep = 0;
-const CHORDS = [[262, 330, 392], [220, 262, 330], [175, 220, 262], [196, 247, 294]];
-function startMusic() {
-  if (musicTimer) return;
-  const play = () => {
-    if (S.sound && AC && AC.state === 'running') {
-      const chord = CHORDS[musicStep % CHORDS.length]; musicStep++;
-      chord.forEach((f, i) => setTimeout(() => {
-        if (!AC) return;
-        const t = AC.currentTime + 0.02, o = AC.createOscillator(), g = AC.createGain();
-        o.type = 'sine'; o.frequency.value = f * (i === 2 ? 2 : 1);
-        g.gain.setValueAtTime(0, t);
-        g.gain.linearRampToValueAtTime(0.035, t + 1.6);
-        g.gain.linearRampToValueAtTime(0, t + 5.4);
-        o.connect(g).connect(AC.destination); o.start(t); o.stop(t + 5.6);
-      }, i * 240));
+function startMusic() { musicPlayer?.start(AC); }
+function updateMusicStatus(info) {
+  const title=$('music-title'),detail=$('music-detail'),selector=$('music-track'),label=$('music-state');
+  if(label)label.textContent=!info.enabled?'MUSIC OFF':info.playing?'NOW PLAYING':info.failed?'TRACK UNAVAILABLE':info.blocked?'TAP TO RESUME':'SOUNDTRACK';
+  if(title)title.textContent=info.track.name;
+  if(detail)detail.textContent=info.failed?'Track unavailable — try Next':info.blocked?'Tap the game to resume':info.track.style+' · '+info.track.bpm+' BPM';
+  if(selector)selector.value=info.mode;
+}
+function renderAudioSettings(){
+  const info=musicPlayer?.state();
+  $('audio-sfx').checked=!!S.sound;
+  $('audio-music').checked=!!info?.enabled;
+  $('music-volume').value=Math.round((info?.volume??.32)*100);
+  $('music-volume-label').textContent=$('music-volume').value+'%';
+  if(info)updateMusicStatus(info);
+}
+function connectAudioControls(){
+  const chooser=$('music-track');
+  if(!chooser)return;
+  if(window.BCMusic){
+    for(const track of window.BCMusic.TRACKS){
+      const o=document.createElement('option');o.value=track.id;o.textContent=track.name+' · '+track.style;chooser.appendChild(o);
     }
-    musicTimer = setTimeout(play, 5600);
+  }
+  $('audio-sfx').onchange=()=>{
+    S.sound=$('audio-sfx').checked;
+    if(S.sound){unlockAudio();sfx.coin();}
+    setRainSound(weather==='rain');refreshHUD();save();
   };
-  musicTimer = setTimeout(play, 2500);
+  $('audio-music').onchange=()=>{
+    const enabled=$('audio-music').checked;
+    if(enabled)unlockAudio(true);
+    musicPlayer?.setEnabled(enabled,AC);refreshHUD();renderAudioSettings();
+  };
+  $('music-volume').oninput=()=>{
+    const n=Number($('music-volume').value);
+    $('music-volume-label').textContent=n+'%';musicPlayer?.setVolume(n/100);
+  };
+  chooser.onchange=()=>{unlockAudio();musicPlayer?.select(chooser.value,AC);renderAudioSettings();};
+  $('music-next').onclick=()=>{unlockAudio();musicPlayer?.next(AC);renderAudioSettings();};
 }
 let rainGain = null;
 function setRainSound(on) {
@@ -1282,7 +1314,7 @@ function refreshHUD() {
   if (toolIcon && material) {
     toolIcon.classList.add('tier-icon'); toolIcon.setAttribute('style',artStyle(S.tool));
   } else if (toolIcon) { toolIcon.classList.remove('tier-icon'); toolIcon.removeAttribute('style'); }
-  $('btn-sound').innerHTML = '<svg class="ic"><use href="#i-' + (S.sound ? 'sound' : 'mute') + '"/></svg>';
+  $('btn-sound').innerHTML = '<svg class="ic"><use href="#i-' + ((S.sound||musicPlayer?.state().enabled) ? 'sound' : 'mute') + '"/></svg>';
   const expedition = L.ensureExpeditions(S);
   const ready = L.EXPEDITIONS.filter(q => !expedition.claimed[q.id] && L.expeditionProgress(S,q) >= q.goal);
   const pending = L.EXPEDITIONS.find(q => !expedition.claimed[q.id]);
@@ -2048,10 +2080,8 @@ pressBtn('btn-quests', () => { renderQuests(); openSheet('sheet-quests'); });
 pressBtn('goal', () => { renderQuests(); openSheet('sheet-quests'); });
 pressBtn('btn-craft', () => { renderCraft(); openSheet('sheet-craft'); });
 pressBtn('btn-inv', () => { renderInventory(); openSheet('sheet-inv'); });
-pressBtn('btn-sound', () => {
-  S.sound = !S.sound; refreshHUD(); save();
-  if (S.sound) { unlockAudio(); sfx.coin(); toast('🔊 Sound on'); } else toast('🔇 Sound off');
-});
+connectAudioControls();
+pressBtn('btn-sound', () => { if($('sheet-audio')){renderAudioSettings();openSheet('sheet-audio');}else{S.sound=!S.sound;refreshHUD();save();} });
 
 // ---- day/night -----------------------------------------------------------------
 let dayT = 0.32; // 0..1, 0.25 sunrise-ish
