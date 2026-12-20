@@ -63,8 +63,22 @@ canvas{display:block}
 #playbtn:active{transform:translateY(4px);box-shadow:0 2px 0 #33691e}
 .cube{font-size:64px;animation:bob 1.2s ease-in-out infinite}
 @keyframes bob{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-14px) rotate(4deg)}}
+#goal{position:fixed;top:calc(env(safe-area-inset-top,0px) + 52px);left:50%;transform:translateX(-50%);z-index:10;background:rgba(0,0,0,.45);border:2px solid rgba(255,213,79,.55);color:#ffe082;border-radius:12px;padding:4px 12px;font-weight:800;font-size:13px;text-shadow:0 1px 3px #000;pointer-events:none;white-space:nowrap;max-width:94vw;overflow:hidden;text-overflow:ellipsis}
+#tutorial{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 150px);transform:translateX(-50%);z-index:45;width:min(92vw,380px);background:rgba(13,20,38,.94);border:3px solid #ffd54f;border-radius:20px;color:#fff;padding:16px 18px 14px;box-shadow:0 10px 34px rgba(0,0,0,.55);display:none;text-align:center}
+#tutorial.open{display:block}
+#tutorial .tic{font-size:44px;line-height:1.1}
+#tutorial h3{font-size:20px;margin:4px 0 6px;color:#ffd54f}
+#tutorial p{font-size:15px;line-height:1.45;opacity:.96}
+#tutorial .dots{margin:10px 0 4px;font-size:12px;letter-spacing:3px;color:#ffd54f}
+#tutorial .trow{display:flex;gap:10px;margin-top:10px}
+#tutorial button{flex:1;border:none;border-radius:13px;padding:12px;font-size:16px;font-weight:900;cursor:pointer}
+#tut-next{background:linear-gradient(180deg,#8bc34a,#558b2f);color:#fff;box-shadow:0 4px 0 #33691e}
+#tut-skip{background:rgba(255,255,255,.14);color:#fff}
+#tut-ring{position:fixed;z-index:44;border:4px solid #ffd54f;border-radius:18px;pointer-events:none;display:none;box-shadow:0 0 0 4px rgba(255,213,79,.35),0 0 22px #ffd54f;animation:tutpulse .8s ease-in-out infinite}
+@keyframes tutpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
 #hint{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 228px);transform:translateX(-50%);z-index:9;color:#fff;font-weight:800;font-size:13px;text-shadow:0 1px 4px #000;pointer-events:none;text-align:center;width:92vw}
 @media(min-width:700px){.slot{width:54px;height:54px}}
+@media(max-width:480px){#title{display:none}.pill{padding:5px 8px;font-size:13px}.tbtn{padding:6px 8px;font-size:15px}}
 </style>
 </head>
 <body>
@@ -79,9 +93,19 @@ canvas{display:block}
   <button class="tbtn" id="btn-quests">🏆</button>
   <button class="tbtn" id="btn-craft">🔨</button>
   <button class="tbtn" id="btn-shop">🛒</button>
+  <button class="tbtn" id="btn-help">❓</button>
   <button class="tbtn" id="btn-sound">🔊</button>
 </div>
+<div id="goal">🎯 Goal: explore!</div>
 <div id="hint"></div>
+<div id="tut-ring"></div>
+<div id="tutorial">
+  <div class="tic" id="tut-icon">🕹️</div>
+  <h3 id="tut-title">Welcome!</h3>
+  <p id="tut-text"></p>
+  <div class="dots" id="tut-dots"></div>
+  <div class="trow"><button id="tut-skip">Skip</button><button id="tut-next">Next ▶</button></div>
+</div>
 <div id="joy"><div id="joyknob"></div></div>
 <div class="abtns">
   <button class="abtn" id="btn-fly">🪽<small>FLY</small></button>
@@ -166,6 +190,12 @@ canvas{display:block}
     18: { name: 'Bedrock', tile: 19, hard: Infinity },
     19: { name: 'Snow',    tile: 20, hard: 0.35 },
     20: { name: 'Crystal', tile: 21, hard: 1.0, glow: true, coins: 8 },
+    21: { name: 'Pink Leaves', tile: 22, hard: 0.18, drop: 6 },
+    22: { name: 'Autumn Leaves', tile: 23, hard: 0.18, drop: 6 },
+    23: { name: 'Flowers', tile: 24, hard: 0.08, passable: true, drop: 23 },
+    24: { name: 'Treasure Chest', tile: 25, top: 25, hard: 0.7, chest: true },
+    25: { name: 'Cactus', tile: 26, hard: 0.3 },
+    26: { name: 'Sandstone', tile: 27, hard: 1.1 },
   };
   const PLACEABLE = [2, 3, 4, 5, 7, 8, 9, 14, 15, 16, 19, 20];
 
@@ -220,7 +250,42 @@ canvas{display:block}
     { id: 'gold5',    icon: '🥇', name: 'Mine 5 Gold Ore',       goal: 5,   stat: 'gold',   reward: 120 },
     { id: 'trees10',  icon: '🌳', name: 'Chop 10 logs',          goal: 10,  stat: 'logs',   reward: 60 },
     { id: 'boom3',    icon: '💥', name: 'Set off 3 Boom Blocks', goal: 3,   stat: 'booms',  reward: 80 },
+    { id: 'chest1',   icon: '🎁', name: 'Open a Treasure Chest', goal: 1,   stat: 'chests', reward: 120 },
+    { id: 'cave1',    icon: '🕳️', name: 'Explore the Crystal Cave', goal: 1, stat: 'cave', reward: 100 },
+    { id: 'king1',    icon: '👑', name: 'Defeat the King Slime', goal: 1,   stat: 'kings',  reward: 300 },
+    { id: 'star1',    icon: '🌠', name: 'Catch a Falling Star',  goal: 1,   stat: 'stars',  reward: 150 },
   ];
+
+  // First-open guided tutorial (skippable, replayable). target = HUD element id.
+  const TUTORIAL = [
+    { icon: '🕹️', title: 'Walk around', target: 'joy',
+      text: 'Push the joystick (bottom left) to walk. Drag anywhere on the screen to look around.' },
+    { icon: '⛏️', title: 'Mine blocks', target: 'btn-break',
+      text: 'Aim the + at a block and HOLD the MINE button until it breaks. You collect everything you mine!' },
+    { icon: '🧱', title: 'Build anything', target: 'hotbar',
+      text: 'Pick a block in the bottom bar, aim at the ground and tap PLACE. Build a house, a tower — anything!' },
+    { icon: '💎', title: 'Find treasure', target: 'btn-craft',
+      text: 'Dig deep for gold and diamond, explore the glowing Crystal Cave, and craft faster pickaxes with 🔨.' },
+    { icon: '🌙', title: 'Survive the night', target: 'btn-quests',
+      text: 'At night slimes bounce around — and the King Slime may appear! Check 🏆 for quests and your daily chest.' },
+  ];
+
+  function nextQuest(state) {
+    for (const q of QUESTS) {
+      if (!state.questsDone[q.id]) {
+        return { quest: q, cur: Math.min(state.stats[q.stat] || 0, q.goal) };
+      }
+    }
+    return null;
+  }
+
+  // Treasure chest loot roll (in-game coins/blocks only).
+  function rollChest(rng) {
+    const r = rng();
+    if (r < 0.12) return { coins: 250, blocks: { 20: 8, 14: 8 }, label: 'JACKPOT chest!' };
+    if (r < 0.45) return { coins: 120, blocks: { 14: 8, 15: 8 }, label: 'Rare chest!' };
+    return { coins: 60, blocks: { 7: 16, 9: 8 }, label: 'Treasure chest!' };
+  }
 
   // ---- world generation -------------------------------------------------
   const W = 56, D = 56, H = 30, SEA = 8;
@@ -271,12 +336,30 @@ canvas{display:block}
         for (let y = h + 1; y <= SEA; y++) data[idx(x, y, z)] = 17;
       }
     }
-    // trees
+    // biome corners (meadow world): desert SW, snowy NE — cheap tint variety
+    if (kind !== 'sky') {
+      for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+        const h = heights[z * W + x];
+        if (h <= SEA) continue;
+        const desert = x < 15 && z > D - 16 && fbm(x / 6, z / 6, seed + 51) > 0.38;
+        const snowy = x > W - 16 && z < 15 && fbm(x / 6, z / 6, seed + 67) > 0.38;
+        if (desert) {
+          data[idx(x, h, z)] = 4;
+          if (h > 1) data[idx(x, h - 1, z)] = 26;
+          if (rng() < 0.02 && h + 2 < H) { data[idx(x, h + 1, z)] = 25; data[idx(x, h + 2, z)] = 25; }
+        } else if (snowy) {
+          data[idx(x, h, z)] = 19;
+        }
+      }
+    }
+    // trees — green, pink blossom and autumn variants
     for (let z = 2; z < D - 2; z++) for (let x = 2; x < W - 2; x++) {
       const h = heights[z * W + x];
       if (h <= SEA + 1 || h >= 19) continue;
       if (data[idx(x, h, z)] !== 1) continue;
       if (rng() > 0.022) continue;
+      const leafRoll = rng();
+      const leaf = leafRoll < 0.22 ? 21 : leafRoll < 0.44 ? 22 : 6;
       const trunk = 4 + Math.floor(rng() * 2);
       for (let y = h + 1; y <= h + trunk; y++) data[idx(x, y, z)] = 5;
       for (let dy = h + trunk - 1; dy <= h + trunk + 1; dy++)
@@ -284,9 +367,83 @@ canvas{display:block}
           if (Math.abs(dx) === 2 && Math.abs(dz) === 2 && rng() < 0.6) continue;
           if (dy === h + trunk + 1 && (Math.abs(dx) > 1 || Math.abs(dz) > 1)) continue;
           const p = idx(x + dx, dy, z + dz);
-          if (data[p] === 0) data[p] = 6;
+          if (data[p] === 0) data[p] = leaf;
         }
-      data[idx(x, h + trunk + 2, z)] = 6;
+      data[idx(x, h + trunk + 2, z)] = leaf;
+    }
+    // flower patches on grass (passable decoration)
+    for (let z = 1; z < D - 1; z++) for (let x = 1; x < W - 1; x++) {
+      const h = heights[z * W + x];
+      if (data[idx(x, h, z)] !== 1 || h + 1 >= H) continue;
+      if (data[idx(x, h + 1, z)] !== 0) continue;
+      const patch = fbm(x / 4.5, z / 4.5, seed + 83);
+      if (patch > 0.58 && rng() < 0.55) data[idx(x, h + 1, z)] = 23;
+    }
+    // crystal cave: tunnel carved into a hillside + glowing chamber
+    let cave = null;
+    const chests = [];
+    if (kind !== 'sky') {
+      let bestHill = null, bestScore = -1;
+      for (let z = 10; z < D - 10; z++) for (let x = 10; x < W - 10; x++) {
+        const h = heights[z * W + x];
+        if (h < 14) continue;
+        // slope facing +z (entrance side lower) makes a visible doorway
+        const slope = h - heights[(z + 3) * W + x];
+        const score = h + slope * 2 - Math.abs(x - W / 2) * 0.15;
+        if (slope >= 1 && score > bestScore) { bestScore = score; bestHill = { x, z, h }; }
+      }
+      if (bestHill) {
+        const { x: cx, z: cz, h: ch } = bestHill;
+        const floorY = Math.max(3, ch - 6);
+        // tunnel from entrance (cz+4) into the hill (cz-4), 3 wide, 3 tall
+        for (let z = cz + 4; z >= cz - 4; z--)
+          for (let dx = -1; dx <= 1; dx++)
+            for (let y = floorY; y <= floorY + 2; y++)
+              if (inBounds(cx + dx, y, z)) data[idx(cx + dx, y, z)] = 0;
+        // chamber 7x4x7 at the end
+        for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++)
+          for (let y = floorY; y <= floorY + 3; y++)
+            if (inBounds(cx + dx, y, cz - 6 + dz) && data[idx(cx + dx, y, cz - 6 + dz)] !== 18)
+              data[idx(cx + dx, y, cz - 6 + dz)] = 0;
+        // glowing crystals + rich ores lining the chamber
+        const crng = mulberry32(seed + 777);
+        for (let i = 0; i < 26; i++) {
+          const dx = Math.floor(crng() * 7) - 3, dz = Math.floor(crng() * 7) - 3;
+          const y = floorY + Math.floor(crng() * 4);
+          const px = cx + dx, pz = cz - 6 + dz;
+          if (!inBounds(px, y, pz)) continue;
+          const edge = Math.abs(dx) === 3 || Math.abs(dz) === 3 || y === floorY;
+          if (edge && data[idx(px, y, pz)] === 0 && crng() < 0.75)
+            data[idx(px, y, pz)] = crng() < 0.55 ? 20 : crng() < 0.5 ? 12 : 13;
+        }
+        // stone roof where the hill is too thin to enclose the cave
+        for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
+          const px = cx + dx, pz = cz - 6 + dz;
+          if (inBounds(px, floorY + 4, pz) && data[idx(px, floorY + 4, pz)] === 0)
+            data[idx(px, floorY + 4, pz)] = 3;
+        }
+        for (let z = cz + 1; z >= cz - 4; z--)
+          for (let dx = -1; dx <= 1; dx++)
+            if (inBounds(cx + dx, floorY + 3, z) && data[idx(cx + dx, floorY + 3, z)] === 0)
+              data[idx(cx + dx, floorY + 3, z)] = 3;
+        // crystal pillars flanking the entrance so it reads from outside
+        [[-2, cz + 4], [2, cz + 4]].forEach(p => {
+          const gy = heights[(cz + 4) * W + (cx + p[0])];
+          if (gy > SEA && gy + 1 < H) data[idx(cx + p[0], gy + 1, p[1])] = 20;
+        });
+        cave = { x: cx + 0.5, y: floorY, z: cz + 4.5, chamber: { x: cx + 0.5, y: floorY, z: cz - 5.5 } };
+        chests.push({ x: cx, y: floorY, z: cz - 8 });
+      }
+      // two more hidden chests: hilltop + lakeshore
+      let topSpot = null, topH = -1, shoreSpot = null;
+      for (let z = 3; z < D - 3; z++) for (let x = 3; x < W - 3; x++) {
+        const h = heights[z * W + x];
+        if (h > topH && data[idx(x, h, z)] !== 17) { topH = h; topSpot = { x, y: h + 1, z }; }
+        if (!shoreSpot && h === SEA + 1 && rng() < 0.05) shoreSpot = { x, y: h + 1, z };
+      }
+      if (topSpot) chests.push(topSpot);
+      if (shoreSpot) chests.push(shoreSpot);
+      for (const c of chests) if (inBounds(c.x, c.y, c.z)) data[idx(c.x, c.y, c.z)] = 24;
     }
     // spawn: highest-ish flat spot near centre above sea
     let spawn = { x: W / 2, y: 20, z: D / 2 };
@@ -294,10 +451,15 @@ canvas{display:block}
     for (let z = 8; z < D - 8; z++) for (let x = 8; x < W - 8; x++) {
       const h = heights[z * W + x];
       if (h <= SEA) continue;
+      let treeNear = false;
+      for (let dx = -2; dx <= 2 && !treeNear; dx++) for (let dz = -2; dz <= 2; dz++)
+        for (let y = h + 1; y <= h + 3; y++)
+          if (data[idx(x + dx, y, z + dz)] === 5) treeNear = true;
+      if (treeNear) continue;
       const score = Math.abs(x - W / 2) + Math.abs(z - D / 2);
       if (score < best) { best = score; spawn = { x: x + 0.5, y: h + 2, z: z + 0.5 }; }
     }
-    return { data, heights, spawn, seed, kind };
+    return { data, heights, spawn, seed, kind, cave, chests };
   }
 
   function applyEdits(data, edits) {
@@ -321,7 +483,7 @@ canvas{display:block}
     let nx = 0, ny = 0, nz = 0, t = 0;
     for (let i = 0; i < 128; i++) {
       const id = get(x, y, z);
-      if (id && id !== 17 && t > 0) return { x, y, z, nx, ny, nz, id, dist: t };
+      if (id && id !== 17 && !(BLOCKS[id] && BLOCKS[id].passable) && t > 0) return { x, y, z, nx, ny, nz, id, dist: t };
       if (tmx < tmy && tmx < tmz) { x += stepX; t = tmx; tmx += tdx; nx = -stepX; ny = 0; nz = 0; }
       else if (tmy < tmz) { y += stepY; t = tmy; tmy += tdy; nx = 0; ny = -stepY; nz = 0; }
       else { z += stepZ; t = tmz; tmz += tdz; nx = 0; ny = 0; nz = -stepZ; }
@@ -336,12 +498,14 @@ canvas{display:block}
       worlds: { meadow: { seed: 20261220, edits: {} } },
       worldKind: 'meadow', unlockedSky: false,
       inv: { 2: 32, 7: 16, 8: 8, 3: 16, 5: 4 },
-      stats: { mined: 0, placed: 0, diamonds: 0, gold: 0, logs: 0, booms: 0 },
+      stats: { mined: 0, placed: 0, diamonds: 0, gold: 0, logs: 0, booms: 0, chests: 0, cave: 0, kings: 0, stars: 0 },
+      tutorialDone: false, chestDay: '',
       questsDone: {}, lastDaily: '', owned: {}, sound: true,
     };
   }
 
-  return { mulberry32, fbm, BLOCKS, PLACEABLE, TOOLS, SHOP, QUESTS,
+  return { mulberry32, fbm, BLOCKS, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
+           nextQuest, rollChest,
            W, D, H, SEA, idx, inBounds, generateWorld, applyEdits,
            raycast, defaultState };
 });
@@ -359,7 +523,18 @@ if (tg) { try { tg.ready(); tg.expand(); } catch (e) {} }
 
 // ---- config: invoice links drop in here after BotFather launch ----------
 const CONFIG = {
-  invoiceLinks: {},            // itemId -> https://t.me/$... (createInvoiceLink)
+  invoiceLinks: {
+    "builder_pack": "https://t.me/$DRFsy0XhOVHwBwAA-FmCCqh3x08",
+    "glow_pack": "https://t.me/$5whT6UXhOVHxBwAAfuKj1VaaJTY",
+    "boom_pack": "https://t.me/$qMCUxEXhOVHyBwAAdb2IP2vm7lY",
+    "diamond_tool": "https://t.me/$JRZ2iEXhOVHzBwAA0PibtQgQSaI",
+    "skin_knight": "https://t.me/$9zapv0XhOVH0BwAAC2vRaGfVBZ0",
+    "skin_ninja": "https://t.me/$Xaj-HkXhOVH1BwAAQqT8zSIp1Ac",
+    "skin_royal": "https://t.me/$nCn4FkXhOVH2BwAAu8DtJmQkReE",
+    "pet_fox": "https://t.me/$zT9el0XhOVH3BwAAidltdNuhA2Q",
+    "sky_island": "https://t.me/$wFmSe0XhOVH4BwAAcO3CiHcun8c",
+    "coin_chest": "https://t.me/$X1eqr0XhOVH5BwAAHszkQj5RjYk"
+  },
   ownerIds: [5080373675],      // Mark: shop free, gameplay drains for everyone
 };
 const myId = tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.id;
@@ -432,7 +607,26 @@ const sfx = {
   buy: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'triangle', 0.22), i * 70)),
   boom: () => { noiseHit(0.7, 0.9, 140); tone(90, 0.6, 'sine', 0.5, 35); },
   jump: () => tone(300, 0.12, 'sine', 0.08, 520),
+  chest: () => [523, 659, 784, 1047, 1319].forEach((f, i) => setTimeout(() => tone(f, 0.24, 'triangle', 0.24), i * 90)),
+  kingHit: () => { tone(180, 0.14, 'sawtooth', 0.16, 90); noiseHit(0.12, 0.4, 500); },
+  kingDown: () => [392, 523, 659, 784, 1047, 1319, 1568].forEach((f, i) => setTimeout(() => tone(f, 0.3, 'triangle', 0.24), i * 110)),
+  star: () => [1568, 1319, 1047, 1568].forEach((f, i) => setTimeout(() => tone(f, 0.2, 'sine', 0.2), i * 90)),
 };
+let rainGain = null;
+function setRainSound(on) {
+  if (!AC) return;
+  try {
+    if (on && !rainGain) {
+      const n = AC.sampleRate * 2, buf = AC.createBuffer(1, n, AC.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      const src = AC.createBufferSource(); src.buffer = buf; src.loop = true;
+      const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
+      rainGain = AC.createGain(); rainGain.gain.value = 0;
+      src.connect(f).connect(rainGain).connect(AC.destination); src.start();
+    }
+    if (rainGain) rainGain.gain.linearRampToValueAtTime(on && S.sound ? 0.055 : 0, AC.currentTime + 1.2);
+  } catch (e) {}
+}
 
 // ---- procedural texture atlas --------------------------------------------
 const TILE = 32, ATLAS_COLS = 8;
@@ -479,6 +673,30 @@ function makeAtlas() {
   tile(19, '#3a3a3a', ['#2c2c2c', '#4a4a4a', '#222']);
   tile(20, '#f4f8fb', ['#e6eef5', '#ffffff', '#dbe7f0']);
   tile(21, '#7e57c2', ['#9575cd', '#b39ddb', '#d1c4e9', '#5e35b1']);
+  tile(22, '#f48fb1', ['#f8bbd0', '#ec7ba4', '#fce4ec', '#f06292']);
+  tile(23, '#ef6c00', ['#f57c00', '#e65100', '#ffb74d', '#d84315']);
+  tile(24, '#58a83c', ['#4c9634', '#66bb46'], (x, y) => {
+    const cols = ['#ff5252', '#ffd740', '#e040fb', '#ffffff', '#ff9800'];
+    [[5, 6], [15, 12], [24, 5], [9, 21], [21, 23], [27, 15]].forEach((p, i) => {
+      g.fillStyle = cols[i % cols.length];
+      g.fillRect(x + p[0], y + p[1], 5, 5); g.fillStyle = '#fff59d';
+      g.fillRect(x + p[0] + 2, y + p[1] + 2, 2, 2);
+    });
+  });
+  tile(25, '#8d5a1e', ['#7a4c16', '#a06a26'], (x, y) => {
+    g.fillStyle = '#5d3a0e'; g.fillRect(x, y + 9, TILE, 4);
+    g.fillStyle = '#ffd740'; g.fillRect(x + 12, y + 8, 8, 10);
+    g.fillStyle = '#b8860b'; g.fillRect(x + 14, y + 12, 4, 4);
+    g.strokeStyle = '#ffd740'; g.lineWidth = 2; g.strokeRect(x + 1, y + 1, 30, 30);
+  });
+  tile(26, '#2e7d32', ['#256b2a', '#388e3c'], (x, y) => {
+    g.fillStyle = 'rgba(255,255,255,.35)';
+    [[7, 5], [18, 11], [11, 20], [24, 25], [5, 27]].forEach(p => g.fillRect(x + p[0], y + p[1], 2, 3));
+    g.fillStyle = '#ff80ab'; g.fillRect(x + 13, y + 1, 6, 5);
+  });
+  tile(27, '#d9c08a', ['#cbb276', '#e6cf9c'], (x, y) => {
+    g.fillStyle = 'rgba(0,0,0,.16)'; g.fillRect(x, y + 10, TILE, 2); g.fillRect(x, y + 21, TILE, 2);
+  });
   const tex = new THREE.CanvasTexture(c);
   tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -592,7 +810,11 @@ function loadWorld(kind) {
   player.pos.set(world.spawn.x, world.spawn.y, world.spawn.z);
   player.vel.set(0, 0, 0);
   spawnMobs();
+  if (king) { scene.remove(king.g); king = null; }
+  if (fallStar) { scene.remove(fallStar.g); fallStar = null; }
+  caveHintShown = false;
   save();
+  setTimeout(respawnChests, 600);
 }
 
 // ---- player ---------------------------------------------------------------
@@ -602,7 +824,7 @@ const player = {
 };
 function solidAt(x, y, z) {
   const id = getB(Math.floor(x), Math.floor(y), Math.floor(z));
-  return id && id !== 17;
+  return id && id !== 17 && !(L.BLOCKS[id] && L.BLOCKS[id].passable);
 }
 function collides(p) {
   const r = 0.32, h = 1.8;
@@ -743,7 +965,8 @@ function burst(x, y, z, color, n, spread) {
 }
 const BLOCK_COLOR = { 1: 0x58a83c, 2: 0x7a5230, 3: 0x7d7d7d, 4: 0xe3d59b, 5: 0x6b4a2a,
   6: 0x3d7a2a, 7: 0xb08a4e, 8: 0xcfeef5, 9: 0x9a4a3a, 10: 0x424242, 11: 0xd8b28a,
-  12: 0xffd93b, 13: 0x5ff2e0, 14: 0xffe082, 15: 0xe040fb, 16: 0xe64a19, 19: 0xffffff, 20: 0x9575cd };
+  12: 0xffd93b, 13: 0x5ff2e0, 14: 0xffe082, 15: 0xe040fb, 16: 0xe64a19, 19: 0xffffff, 20: 0x9575cd,
+  21: 0xf48fb1, 22: 0xef6c00, 23: 0xff5252, 24: 0xffd740, 25: 0x2e7d32, 26: 0xd9c08a };
 
 // ---- HUD / hotbar -----------------------------------------------------------
 const HOTBAR = [2, 3, 7, 5, 8, 9, 14, 16];
@@ -771,6 +994,10 @@ function refreshHUD() {
   $('shop-coins').textContent = '🪙 ' + S.coins;
   $('toolpill').textContent = toolDef().icon + ' ' + toolDef().name.replace(' Pickaxe', '');
   $('btn-sound').textContent = S.sound ? '🔊' : '🔇';
+  const nq = L.nextQuest(S);
+  $('goal').textContent = nq
+    ? '🎯 ' + nq.quest.icon + ' ' + nq.quest.name + ' (' + nq.cur + '/' + nq.quest.goal + ') · +' + nq.quest.reward + ' 🪙'
+    : '🎯 All quests done — free build! 🏰';
 }
 let toastTimer = null;
 function toast(msg, ms) {
@@ -837,6 +1064,21 @@ function addInv(id, n, silent) {
 }
 function breakBlock(hit) {
   const def = L.BLOCKS[hit.id];
+  if (hit.id === 24) { // treasure chest
+    setB(hit.x, hit.y, hit.z, 0);
+    const loot = L.rollChest(Math.random);
+    S.coins += loot.coins;
+    for (const id in loot.blocks) addInv(+id, loot.blocks[id], true);
+    S.stats.chests++; S.stats.mined++;
+    burst(hit.x + 0.5, hit.y + 0.8, hit.z + 0.5, 0xffd740, 42, 4.5);
+    burst(hit.x + 0.5, hit.y + 0.8, hit.z + 0.5, 0xe040fb, 24, 3.5);
+    sfx.chest();
+    banner('🎁 ' + loot.label + ' +' + loot.coins + ' 🪙');
+    toast('Found: ' + Object.keys(loot.blocks).map(id => L.BLOCKS[id].name + ' ×' + loot.blocks[id]).join(' · '), 3600);
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+    refreshAll(); save(); checkQuests();
+    return;
+  }
   if (hit.id === 16) { setB(hit.x, hit.y, hit.z, 0); explode(hit.x, hit.y, hit.z); return; }
   setB(hit.x, hit.y, hit.z, 0);
   burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_COLOR[hit.id] || 0x999999, 16, 3.4);
@@ -921,6 +1163,39 @@ function toggleFly() {
 $('btn-fly').addEventListener('pointerdown', e => { e.preventDefault(); toggleFly(); });
 function toggleCam() { thirdPerson = !thirdPerson; hero.visible = thirdPerson; }
 $('title').addEventListener('pointerdown', toggleCam);
+
+// ---- tutorial ------------------------------------------------------------------
+let tutStep = -1;
+function tutRing(targetId) {
+  const ring = $('tut-ring'), el = $(targetId);
+  if (!el) { ring.style.display = 'none'; return; }
+  const r = el.getBoundingClientRect(), pad = 7;
+  ring.style.display = 'block';
+  ring.style.left = (r.left - pad) + 'px'; ring.style.top = (r.top - pad) + 'px';
+  ring.style.width = (r.width + pad * 2) + 'px'; ring.style.height = (r.height + pad * 2) + 'px';
+}
+function showTutorial(step) {
+  tutStep = step;
+  const t = L.TUTORIAL[step];
+  if (!t) { endTutorial(); return; }
+  $('tutorial').classList.add('open');
+  $('tut-icon').textContent = t.icon;
+  $('tut-title').textContent = t.title;
+  $('tut-text').textContent = t.text;
+  $('tut-dots').textContent = L.TUTORIAL.map((_, i) => i === step ? '●' : '○').join('');
+  $('tut-next').textContent = step === L.TUTORIAL.length - 1 ? '▶ Play!' : 'Next ▶';
+  requestAnimationFrame(() => tutRing(t.target));
+}
+function endTutorial() {
+  tutStep = -1;
+  $('tutorial').classList.remove('open');
+  $('tut-ring').style.display = 'none';
+  if (!S.tutorialDone) { S.tutorialDone = true; save(); }
+}
+$('tut-next').addEventListener('pointerdown', e => { e.preventDefault(); sfx.pop(); showTutorial(tutStep + 1); });
+$('tut-skip').addEventListener('pointerdown', e => { e.preventDefault(); endTutorial(); toast('❓ Tap ? anytime to replay the guide'); });
+$('btn-help').addEventListener('pointerdown', e => { e.preventDefault(); showTutorial(0); });
+addEventListener('resize', () => { if (tutStep >= 0) tutRing(L.TUTORIAL[tutStep].target); });
 
 // ---- sheets: shop / quests / craft -------------------------------------------
 function openSheet(id) { document.querySelectorAll('.sheet').forEach(s => s.classList.remove('open')); $(id).classList.add('open'); }
@@ -1059,6 +1334,285 @@ function updateSky(dt) {
   else tmpC.copy(skyNight).lerp(skyDusk, Math.max(0, (sunH + 0.35)) / 0.27 * 0.5);
   scene.background.copy(tmpC); scene.fog.color.copy(tmpC);
   return sunH;
+}
+
+
+// ---- sky extras, weather, ambient life, events ---------------------------------
+const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(4.5, 24),
+  new THREE.MeshBasicMaterial({ color: 0xffec8b, fog: false, transparent: true, opacity: 0.95 }));
+scene.add(sunDisc);
+const moonDisc = new THREE.Mesh(new THREE.CircleGeometry(3, 24),
+  new THREE.MeshBasicMaterial({ color: 0xe8ecff, fog: false, transparent: true, opacity: 0.95 }));
+scene.add(moonDisc);
+const starGeo = new THREE.BufferGeometry();
+{
+  const pts = [], srng = L.mulberry32(4242);
+  for (let i = 0; i < 420; i++) {
+    const a = srng() * Math.PI * 2, e = Math.asin(srng() * 0.95);
+    pts.push(Math.cos(a) * Math.cos(e) * 150, Math.sin(e) * 150 + 4, Math.sin(a) * Math.cos(e) * 150);
+  }
+  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+}
+const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.15, sizeAttenuation: false, fog: false, transparent: true, opacity: 0 });
+const starField = new THREE.Points(starGeo, starMat);
+scene.add(starField);
+// rainbow arc (shown after rain)
+const rainbow = new THREE.Group();
+[0xff5252, 0xff9800, 0xffd740, 0x69f0ae, 0x40c4ff, 0xb388ff].forEach((c, i) => {
+  const arc = new THREE.Mesh(new THREE.TorusGeometry(46 - i * 1.5, 0.72, 6, 42, Math.PI),
+    new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, fog: false }));
+  rainbow.add(arc);
+});
+rainbow.visible = false; scene.add(rainbow);
+let rainbowT = 0;
+// rain particles around the camera
+const RAIN_N = 650, rainPos = new Float32Array(RAIN_N * 3);
+for (let i = 0; i < RAIN_N; i++) {
+  rainPos[i * 3] = (Math.random() - 0.5) * 42;
+  rainPos[i * 3 + 1] = Math.random() * 26;
+  rainPos[i * 3 + 2] = (Math.random() - 0.5) * 42;
+}
+const rainGeo = new THREE.BufferGeometry();
+rainGeo.setAttribute('position', new THREE.Float32BufferAttribute(rainPos, 3));
+const rainPts = new THREE.Points(rainGeo, new THREE.PointsMaterial({
+  color: 0x9fd4ff, size: 0.14, transparent: true, opacity: 0.75 }));
+rainPts.visible = false; scene.add(rainPts);
+let weather = 'clear', weatherT = 75 + Math.random() * 60;
+function setWeather(w) {
+  weather = w;
+  rainPts.visible = w === 'rain';
+  setRainSound(w === 'rain');
+  if (w === 'rain') toast('🌧️ Rain! Cozy mining weather…');
+  if (w === 'clear' && rainbowT <= 0 && lastWeatherWasRain) {
+    rainbowT = 34; rainbow.visible = true;
+    banner('🌈 Rainbow!');
+  }
+  lastWeatherWasRain = w === 'rain';
+}
+let lastWeatherWasRain = false;
+// butterflies by day, fireflies by night
+const ambient = [];
+{
+  const cols = [0xff80ab, 0x40c4ff, 0xffd740, 0xb388ff, 0xff9800];
+  for (let i = 0; i < 16; i++) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.22),
+      new THREE.MeshBasicMaterial({ color: cols[i % cols.length] }));
+    scene.add(m);
+    ambient.push({ m, a: Math.random() * 6.28, r: 3 + Math.random() * 9,
+                   h: 1 + Math.random() * 2.2, sp: 0.35 + Math.random() * 0.5, ph: Math.random() * 6.28 });
+  }
+}
+const caveLight = new THREE.PointLight(0xb39ddb, 0, 13);
+scene.add(caveLight);
+// King Slime event
+let king = null, kingCooldown = 20;
+function spawnKing() {
+  const g = new THREE.Group();
+  const body = box(2.1, 1.6, 2.1, 0x00c853, 0, 0.85, 0);
+  body.material.transparent = true; body.material.opacity = 0.9;
+  g.add(body);
+  g.add(box(0.24, 0.32, 0.04, 0x1b5e20, -0.42, 1.05, 1.06));
+  g.add(box(0.24, 0.32, 0.04, 0x1b5e20, 0.42, 1.05, 1.06));
+  g.add(box(0.9, 0.28, 0.9, 0xffd740, 0, 1.82, 0));           // crown base
+  [[-0.32, -0.32], [0.32, -0.32], [-0.32, 0.32], [0.32, 0.32], [0, 0]].forEach(p =>
+    g.add(box(0.2, 0.42, 0.2, 0xffd740, p[0], 2.12, p[1])));
+  const a = Math.random() * Math.PI * 2;
+  const x = Math.max(4, Math.min(L.W - 4, player.pos.x + Math.sin(a) * 15));
+  const z = Math.max(4, Math.min(L.D - 4, player.pos.z + Math.cos(a) * 15));
+  g.position.set(x, surfaceY(x, z), z);
+  scene.add(g);
+  king = { g, hp: 12, maxHp: 12, t: 0, hop: 0, dir: 0, hitCd: 0 };
+  banner('👑 KING SLIME appeared!');
+  toast('Hold ⛏️ MINE while aiming at him to bonk him — big reward!', 4200);
+  sfx.kingDown();
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('warning');
+}
+function despawnKing(reward) {
+  if (!king) return;
+  burst(king.g.position.x, king.g.position.y + 1, king.g.position.z, 0x69f0ae, 60, 6);
+  burst(king.g.position.x, king.g.position.y + 1.4, king.g.position.z, 0xffd740, 36, 4.5);
+  scene.remove(king.g); king = null; kingCooldown = 150;
+  if (reward) {
+    S.coins += 300; S.stats.kings++;
+    addInv(20, 6, true); addInv(14, 8, true);
+    banner('👑 King Slime defeated! +300 🪙');
+    sfx.kingDown(); refreshAll(); save(); checkQuests();
+  }
+}
+// falling star event
+let fallStar = null, starCooldown = 35;
+function spawnStar() {
+  const g = new THREE.Group();
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.42),
+    new THREE.MeshBasicMaterial({ color: 0xfff59d }));
+  g.add(core);
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.3, 15, 8),
+    new THREE.MeshBasicMaterial({ color: 0xffe082, transparent: true, opacity: 0.4 }));
+  beam.position.y = 7.5; g.add(beam);
+  const a = Math.random() * Math.PI * 2, d = 7 + Math.random() * 10;
+  const tx = Math.max(3, Math.min(L.W - 3, player.pos.x + Math.sin(a) * d));
+  const tz = Math.max(3, Math.min(L.D - 3, player.pos.z + Math.cos(a) * d));
+  g.position.set(tx - 14, surfaceY(tx, tz) + 17, tz);
+  scene.add(g);
+  fallStar = { g, core, tx, tz, ty: surfaceY(tx, tz) + 0.7, landed: false, life: 45 };
+  banner('🌠 A falling star!');
+  toast('Run to the glowing star to collect it!', 3600);
+  sfx.star();
+}
+let caveHintShown = false;
+function respawnChests() {
+  const today = new Date().toISOString().slice(0, 10);
+  if (S.chestDay === today || !world.chests || !world.chests.length) return;
+  S.chestDay = today;
+  let restored = 0;
+  for (const c of world.chests) {
+    if (getB(c.x, c.y, c.z) !== 24) { setB(c.x, c.y, c.z, 24); restored++; }
+  }
+  if (restored) toast('🎁 Treasure chests have respawned somewhere in the world…', 4200);
+  save();
+}
+function updateEvents(dt, sunH, now) {
+  // sun / moon / stars follow the player
+  const ang = dayT * Math.PI * 2;
+  sunDisc.position.set(player.pos.x + Math.cos(ang) * 130, Math.sin(ang) * 130 + 6, player.pos.z - 55);
+  sunDisc.lookAt(camera.position);
+  sunDisc.material.opacity = sunH > -0.12 ? 0.95 : 0;
+  moonDisc.position.set(player.pos.x - Math.cos(ang) * 130, -Math.sin(ang) * 130 + 6, player.pos.z - 55);
+  moonDisc.lookAt(camera.position);
+  moonDisc.material.opacity = sunH < 0.12 ? 0.95 : 0;
+  starField.position.set(player.pos.x, 0, player.pos.z);
+  starMat.opacity = Math.max(0, Math.min(1, -sunH * 2.4));
+  // weather cycle
+  weatherT -= dt;
+  if (weatherT <= 0) {
+    if (weather === 'clear') { setWeather('rain'); weatherT = 24 + Math.random() * 14; }
+    else { setWeather('clear'); weatherT = 95 + Math.random() * 80; }
+  }
+  if (weather === 'rain') {
+    rainPts.position.set(player.pos.x, player.pos.y + 4, player.pos.z);
+    const p = rainGeo.attributes.position.array;
+    for (let i = 0; i < RAIN_N; i++) {
+      p[i * 3 + 1] -= dt * 19;
+      if (p[i * 3 + 1] < -6) p[i * 3 + 1] = 20;
+    }
+    rainGeo.attributes.position.needsUpdate = true;
+    if (Math.random() < dt * 2.2)
+      burst(player.pos.x + (Math.random() - 0.5) * 16, player.pos.y + 2.5,
+            player.pos.z + (Math.random() - 0.5) * 16, 0x9fd4ff, 4, 1.2);
+  }
+  if (rainbowT > 0) {
+    rainbowT -= dt;
+    const fade = Math.min(1, rainbowT / 6, (34 - rainbowT) / 3 + 0.2);
+    rainbow.children.forEach(arc => arc.material.opacity = 0.5 * Math.max(0, fade));
+    rainbow.position.set(player.pos.x, player.pos.y - 17, player.pos.z - 50);
+    if (rainbowT <= 0) rainbow.visible = false;
+  }
+  // butterflies / fireflies
+  const night = sunH < -0.05;
+  for (const b of ambient) {
+    b.a += dt * b.sp;
+    const x = player.pos.x + Math.cos(b.a) * b.r;
+    const z = player.pos.z + Math.sin(b.a) * b.r;
+    b.m.position.set(x, surfaceY(x, z) + b.h + Math.sin(now * 0.004 + b.ph) * 0.45, z);
+    b.m.rotation.y = -b.a;
+    b.m.rotation.z = Math.sin(now * 0.03 + b.ph) * (night ? 0.15 : 0.75);
+    b.m.material.color.setHex(night ? 0xfff59d : [0xff80ab, 0x40c4ff, 0xffd740, 0xb388ff, 0xff9800][ambient.indexOf(b) % 5]);
+    const sc = night ? 0.55 + Math.sin(now * 0.006 + b.ph) * 0.3 : 1;
+    b.m.scale.set(sc, sc, sc);
+  }
+  // cave glow light + discovery
+  if (world.cave) {
+    const c = world.cave.chamber;
+    const dCave = Math.hypot(player.pos.x - c.x, player.pos.y - c.y, player.pos.z - c.z);
+    caveLight.intensity = dCave < 16 ? 26 : 0;
+    if (dCave < 16) caveLight.position.set(c.x, c.y + 2.4, c.z);
+    const dDoor = Math.hypot(player.pos.x - world.cave.x, player.pos.z - world.cave.z);
+    if (!caveHintShown && dDoor < 13) {
+      caveHintShown = true;
+      toast('✨ Something glows in that hillside… a Crystal Cave!', 4200);
+    }
+    if (!S.stats.cave && dCave < 5) {
+      S.stats.cave = 1; banner('🕳️ Crystal Cave discovered!');
+      sfx.rare(); save(); checkQuests();
+    }
+  }
+  // king slime
+  kingCooldown -= dt;
+  if (!king && night && kingCooldown <= 0 && Math.random() < dt / 26) spawnKing();
+  if (king) {
+    if (!night) { despawnKing(false); toast('👑 The King Slime hops away at dawn…'); }
+    else {
+      const k = king, dx = player.pos.x - k.g.position.x, dz = player.pos.z - k.g.position.z;
+      const dist = Math.hypot(dx, dz);
+      k.t -= dt; k.hitCd -= dt;
+      if (k.t <= 0) { k.t = 0.95; k.hop = 1; k.dir = Math.atan2(dx, dz); }
+      if (k.hop > 0) {
+        k.hop -= dt * 2.1;
+        const jumpH = Math.sin(Math.max(0, k.hop) * Math.PI) * 1.5;
+        if (dist > 2.0) {
+          k.g.position.x += Math.sin(k.dir) * dt * 3.1;
+          k.g.position.z += Math.cos(k.dir) * dt * 3.1;
+        }
+        k.g.position.y = surfaceY(k.g.position.x, k.g.position.z) + jumpH;
+        k.g.rotation.y = k.dir;
+        const squash = 1 + Math.sin(Math.max(0, k.hop) * Math.PI) * 0.12;
+        k.g.scale.set(squash, 2 - squash, squash);
+        if (dist < 1.9 && jumpH < 0.3 && k.hitCd <= 0) {
+          player.vel.y = 9.5; k.hitCd = 1.2; sfx.pop();
+          toast('👑 King Slime BOUNCE! Bonk him with ⛏️ MINE!');
+          if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('heavy');
+        }
+      }
+      // bonk: hold MINE while roughly aiming at the king, in range
+      if ((breakHeld || keys.KeyX) && dist < 5.2 && k.hitCd <= 0) {
+        const d = lookDir();
+        const toKing = Math.atan2(dx, dz);
+        let diff = Math.abs(((Math.atan2(-d.x, -d.z) - toKing) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+        if (diff < 0.75) {
+          k.hp--; k.hitCd = 0.42;
+          sfx.kingHit();
+          burst(k.g.position.x, k.g.position.y + 1.6, k.g.position.z, 0x69f0ae, 16, 3.6);
+          k.g.position.x -= Math.sin(k.dir) * 0.7;
+          k.g.position.z -= Math.cos(k.dir) * 0.7;
+          toast('👑 King Slime HP ' + k.hp + ' / ' + k.maxHp, 900);
+          if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+          if (k.hp <= 0) despawnKing(true);
+        }
+      }
+    }
+  }
+  // falling star
+  starCooldown -= dt;
+  if (!fallStar && night && starCooldown <= 0 && Math.random() < dt / 30) spawnStar();
+  if (fallStar) {
+    const f = fallStar;
+    if (!night) { scene.remove(f.g); fallStar = null; starCooldown = 60; }
+    else if (!f.landed) {
+      f.g.position.x += (f.tx - f.g.position.x) * Math.min(1, dt * 1.7);
+      f.g.position.y += (f.ty - f.g.position.y) * Math.min(1, dt * 1.7);
+      f.g.position.z += (f.tz - f.g.position.z) * Math.min(1, dt * 1.7);
+      burst(f.g.position.x, f.g.position.y, f.g.position.z, 0xfff59d, 2, 0.8);
+      if (Math.abs(f.g.position.y - f.ty) < 0.25) { f.landed = true; sfx.star(); }
+    } else {
+      f.life -= dt;
+      f.core.rotation.y += dt * 3;
+      f.core.position.y = Math.sin(now * 0.005) * 0.22;
+      if (Math.random() < dt * 7)
+        burst(f.g.position.x, f.g.position.y + 0.4, f.g.position.z, 0xffe082, 3, 1.4);
+      const d = Math.hypot(player.pos.x - f.g.position.x, player.pos.z - f.g.position.z);
+      if (d < 1.7 && Math.abs(player.pos.y - f.g.position.y) < 3) {
+        S.coins += 100; S.stats.stars++;
+        addInv(20, 4, true); addInv(15, 4, true);
+        banner('🌠 Falling star caught! +100 🪙');
+        burst(f.g.position.x, f.g.position.y + 0.6, f.g.position.z, 0xfff59d, 44, 4.5);
+        sfx.rare(); refreshAll(); save(); checkQuests();
+        scene.remove(f.g); fallStar = null; starCooldown = 110;
+      } else if (f.life <= 0) {
+        toast('🌠 The star faded away…');
+        scene.remove(f.g); fallStar = null; starCooldown = 80;
+      }
+    }
+  }
 }
 
 // ---- main loop -------------------------------------------------------------------
@@ -1208,20 +1762,26 @@ function step(now) {
     p.m.rotation.x += dt * 6; p.m.rotation.y += dt * 5;
     const s = Math.max(0.2, p.life / 0.7); p.m.scale.set(s, s, s);
   }
+  updateEvents(dt, sunH, now);
   renderer.render(scene, camera);
 }
 
 // ---- boot ---------------------------------------------------------------------
 loadWorld(S.worldKind === 'sky' && S.unlockedSky ? 'sky' : 'meadow');
 refreshAll();
-player.yaw = 2.4; player.pitch = -0.12;
+player.pitch = -0.08;
+if (world.cave) {
+  const dx = world.cave.x - player.pos.x, dz = world.cave.z - player.pos.z;
+  player.yaw = Math.atan2(-dx, -dz);
+} else player.yaw = 2.4;
 $('hint').textContent = inTelegram ? '' : 'DEMO in browser — full game inside Telegram';
 $('playbtn').addEventListener('click', () => {
   unlockAudio(); sfx.buy();
   $('loading').style.display = 'none';
   if (!hintShown) {
     hintShown = true;
-    toast('⛏️ Hold MINE to dig · drag to look · 🛒 shop for skins & tools', 4200);
+    if (!S.tutorialDone) showTutorial(0);
+    else toast('⛏️ Hold MINE to dig · drag to look · 🛒 shop for skins & tools', 4200);
   }
   const today = new Date().toISOString().slice(0, 10);
   if (S.lastDaily !== today) setTimeout(() => toast('🎁 Daily chest waiting in 🏆 Quests!'), 4600);
@@ -1231,6 +1791,37 @@ if (new URLSearchParams(location.search).get('autoplay') || shotMode) $('loading
 if (shotMode === 'shop') { renderShop(); openSheet('sheet-shop'); }
 if (shotMode === 'quests') { renderQuests(); openSheet('sheet-quests'); }
 if (shotMode === 'night') { dayT = 0.78; }
+if (shotMode === 'tutorial') { showTutorial(1); }
+if (shotMode === 'color') { // flowers + rainbow + butterflies, golden hour
+  dayT = 0.44; rainbowT = 30; rainbow.visible = true;
+  // stand in a flower patch looking across the meadow
+  outer2: for (let z = 8; z < L.D - 8; z++) for (let x = 8; x < L.W - 8; x++) {
+    let flowers = 0;
+    for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++)
+      for (let y = 4; y < L.H; y++) if (getB(x + dx, y, z + dz) === 23) flowers++;
+    if (flowers >= 7) {
+      player.pos.set(x + 0.5, surfaceY(x, z + 6) + 0.6, z + 6.5);
+      player.yaw = 0; player.pitch = -0.14; break outer2;
+    }
+  }
+}
+if (shotMode === 'cave' && world.cave) {
+  player.pos.set(world.cave.chamber.x, world.cave.chamber.y + 0.2, world.cave.chamber.z + 4.6);
+  player.yaw = 0; player.pitch = -0.04; dayT = 0.78;
+}
+if (shotMode === 'king') {
+  dayT = 0.78;
+  player.pos.set(28.5, 13.2, 33.5); player.yaw = 0; player.pitch = -0.06;
+  spawnKing();
+  if (king) {
+    king.g.position.set(player.pos.x - Math.sin(player.yaw) * 5, 0, player.pos.z - Math.cos(player.yaw) * 5);
+    king.g.position.y = surfaceY(king.g.position.x, king.g.position.z);
+    king.dir = Math.atan2(player.pos.x - king.g.position.x, player.pos.z - king.g.position.z);
+    king.g.rotation.y = king.dir;
+    king.t = 9999; king.hop = 0; // freeze for the screenshot
+    player.pitch = -0.16;
+  }
+}
 if (shotMode === 'sky') { S.unlockedSky = true; loadWorld('sky'); player.yaw = 0.8; player.pitch = -0.35; }
 if (shotMode === 'mining') {
   // face a stone/ore wall: teleport in front of a cliff, look at it
@@ -1247,7 +1838,8 @@ requestAnimationFrame(step);
 // test hooks
 window.__bc = { player, get S() { return S; }, targetBlock, breakBlock, placeBlock,
   setDay: t => { dayT = t; }, loadWorld, grantItem, buyItem, renderShop,
-  get world() { return world; }, getB, setB };
+  get world() { return world; }, getB, setB, showTutorial, spawnKing, spawnStar,
+  setWeather, get king() { return king; } };
 })();
 
 </script>
