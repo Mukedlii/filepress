@@ -32,6 +32,19 @@ if #loc==3 and op~='host' and op~='join' then r.positions[tostring(slot)]={loc[1
 local visible={}
 for k,v in pairs(r.positions) do if now-v[4]<26 then visible[k]=v end end
 local err=''
+local sid=tostring(slot)
+r.profiles=r.profiles or {}
+local profile=cjson.decode(ARGV[8] or '{}')
+if profile.name then r.profiles[sid]=profile end
+if r.hitWeek~=week then r.hits={};r.hitWeek=week end
+local messages={}
+for _,m in ipairs(r.chat or {}) do if now-m.at<86400 then table.insert(messages,m) end end
+if op=='chat' then
+ for _,m in ipairs(messages) do if m.slot==slot and now-m.at<4 then return 'Wait four seconds' end end
+ table.insert(messages,{slot=slot,name=profile.name,text=ARGV[9],at=now})
+ if #messages>12 then table.remove(messages,1) end
+end
+r.chat=messages
 local changes=cjson.decode(ARGV[5])
 for _,v in ipairs(changes) do
  local x,y,z,id=v[1],v[2],v[3],v[4]
@@ -46,14 +59,15 @@ if op=='vote' then
  if n and n~=slot and r.members[n] then r.votes[u]=n else err='Choose another occupied plot' end
 end
 if op=='strike' and now-(r.strikes[u] or 0)>=5 then
+ r.hits[sid]=(r.hits[sid] or 0)+math.min(4,r.hp)
  r.hp=math.max(0,r.hp-4);r.strikes[u]=now
 end
 local scores={0,0,0,0}
 for _,n in pairs(r.votes) do scores[n]=scores[n]+1 end
 local data=cjson.encode(r)
-if string.len(data)>45000 then return 'Realm full. Remove blocks first' end
+if string.len(cjson.encode(r.blocks))>44000 and #changes>0 and (not raw or string.len(cjson.encode(r.blocks))>string.len(cjson.encode(cjson.decode(raw).blocks))) then return 'Realm full. Remove blocks first' end
 redis.call('SET',key,data,'EX',2592000)
-return cjson.encode({positions=visible,slot=slot,code=code,blocks=r.blocks,hp=r.hp,scores=scores,size=#r.members,notice=err,week=week})
+return cjson.encode({chat=messages,hits=r.hits,profiles=r.profiles,positions=visible,slot=slot,code=code,blocks=r.blocks,hp=r.hp,scores=scores,size=#r.members,notice=err,week=week})
 `;
 function valid(v){
  if(!Array.isArray(v)||v.length!==4||!v.every(Number.isSafeInteger))return false;
@@ -67,7 +81,7 @@ module.exports=async(req,res)=>{
  const b=req.body||{},user=verifyTelegram(b.initData,e.BLOCKCRAFT_BOT_TOKEN);
  if(!user)return send(401,'Reopen inside Telegram');
  const {action,changes=[]}=b;
- if(!['host','join','sync','strike','vote'].includes(action)||!Array.isArray(changes)||changes.length>32||!changes.every(valid))return send(400,'Invalid request');
+ if(!['host','join','sync','strike','vote','chat'].includes(action)||!Array.isArray(changes)||changes.length>32||!changes.every(valid))return send(400,'Invalid request');
  const code=action==='host'?crypto.randomBytes(10).toString('hex'):String(b.code||'');
  if(!/^[a-f0-9]{20}$/.test(code))return send(400,'Enter a 20-character invite');
  try{
@@ -78,7 +92,10 @@ module.exports=async(req,res)=>{
    const gifts=await require('../server/gm-store.cjs').createStore(run).list(user);
    if(!gifts.some(r=>r.sku==='second_realm'))return send(403,'Second realm entitlement required');
  }
- const result=await run(['EVAL',script,'2','bc:rl:'+user,(extra?'bc:host2:':'bc:host:')+user,user,action,code,String(Math.floor(Date.now()/1000)),JSON.stringify(changes),String(Number(b.vote)||0),JSON.stringify(pos)]);
+ const profile={name:require('../logic.js').cleanName(b.name)||'Builder',level:Math.max(1,Math.min(999,Math.trunc(Number(b.level)||1))),vip:b.vip===true};
+ const message=typeof b.message==='string'?b.message.replace(/[\p{Cc}\p{Cf}]/gu,' ').trim():'';
+ if(action==='chat'&&(!message||message.length>100))return send(400,'Use 1–100 characters');
+ const result=await run(['EVAL',script,'2','bc:rl:'+user,(extra?'bc:host2:':'bc:host:')+user,user,action,code,String(Math.floor(Date.now()/1000)),JSON.stringify(changes),String(Number(b.vote)||0),JSON.stringify(pos),JSON.stringify(profile),message]);
  if(!result.startsWith('{'))return send(409,result);
  return res.status(200).json(JSON.parse(result));
  }catch{return send(503,'Realm temporarily unavailable')}

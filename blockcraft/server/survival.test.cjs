@@ -8,7 +8,7 @@ test('crafting catalog and new fixed goods',()=>{
   assert.ok(L.doCraft(s,recipe));
   for(const [id,n] of Object.entries(recipe.gives)){assert.ok(L.BLOCKS[id]||L.ITEMS[id]);assert.equal(s.inv[id],n)}
  }
- for(const sku of ['second_realm','cinder_pass','aurora_pick','skin_comet','glacier_set']){
+ for(const sku of ['sky_wings','dusk_cape','vip_aura','pet_regal','skin_solstice','second_realm','cinder_pass','aurora_pick','skin_comet','glacier_set']){
  const s=L.defaultState(),r={sku,id:'a'.repeat(32)};
  assert.ok(L.applyEventReceipt(s,r));assert.equal(L.applyEventReceipt(s,r),false);
  }
@@ -18,4 +18,10 @@ test('realm rejects unsigned access and out-of-bounds blocks',async()=>{
  assert.ok(api.valid([32,12,38,78]));
  const res={setHeader(){},status(n){this.n=n;return this},json(){}};
  await api({method:'POST',body:{action:'host'}},res);assert.equal(res.n,401);
+});
+
+test('team messages require authenticated Telegram data', async()=>{
+ const res={setHeader(){},status(n){this.n=n;return this},json(){}};
+ await api({method:'POST',body:{action:'chat',message:'test',code:'a'.repeat(20)}},res);
+ assert.equal(res.n,401);
 });
