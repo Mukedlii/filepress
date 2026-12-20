@@ -78,3 +78,7 @@
 .shop-tab{min-height:44px;background:transparent;color:#d6e8d8;border:0;border-radius:9px;font-weight:800;font-size:13px;cursor:pointer}
 .shop-tab.active{background:#d3fb9c;color:#173b25}
 .market-link{margin-top:12px}
+
+#playbtn:disabled{opacity:.55;cursor:wait;box-shadow:none}
+#boot-status:empty{display:none}
+#boot-status:not(:empty){color:#ffe8b6;max-width:390px}

@@ -236,7 +236,8 @@ canvas{display:block;touch-action:none}
   <div class="cube"><svg class="ic"><use href="#i-cube"/></svg></div>
   <h1>BlockCraft</h1><p class="edition">FRONTIER</p>
   <div class="sub">Mine rare ores. Build your base. Complete daily expeditions.</div>
-  <button id="playbtn">ENTER WORLD</button>
+  <button id="playbtn" disabled>PREPARING WORLD…</button>
+  <p class="sub" id="boot-status" role="status" aria-live="polite"></p>
   <div class="sub" style="font-size:12px">Joystick to walk · drag to look · hold ⛏️ to mine</div>
 </div>
 <script src="./logic.js"></script>

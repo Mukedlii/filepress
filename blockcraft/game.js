@@ -301,7 +301,17 @@ function makeAtlas() {
 }
 
 // ---- three setup ----------------------------------------------------------
-const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+} catch (error) {
+  console.error('BlockCraft renderer unavailable:', error);
+  const play = $('playbtn');
+  $('boot-status').textContent = '3D rendering (WebGL) is unavailable on this device or browser. Try opening the Mini App on a WebGL-capable phone or browser.';
+  play.textContent = 'RETRY'; play.disabled = false;
+  play.onclick = () => location.reload();
+  return;
+}
 const mobile = matchMedia('(pointer:coarse)').matches || innerWidth < 700;
 const maxPixelRatio = Math.min(window.devicePixelRatio || 1, mobile ? 1.25 : 1.75);
 const minPixelRatio = Math.min(maxPixelRatio, 0.8);
@@ -2976,6 +2986,7 @@ if (world.cave) {
   player.yaw = Math.atan2(-dx, -dz);
 } else player.yaw = 2.4;
 $('hint').textContent = inTelegram ? '' : 'DEMO in browser — full game inside Telegram';
+$('playbtn').disabled = false; $('playbtn').textContent = 'ENTER WORLD';
 $('playbtn').addEventListener('click', () => {
   startedPlaying = true; L.ensureExpeditions(S); refreshAll();
   unlockAudio(); sfx.buy();
