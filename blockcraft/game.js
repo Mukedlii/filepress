@@ -1789,6 +1789,7 @@ async function checkOrder(orderId) {
   return false;
 }
 async function buyItem(item, btn) {
+  if(gmReady&&!(S.owned[item.id]&&!item.grant.blocks&&!item.grant.coins)){await claimGM(item.id);return;}
   if (S.owned[item.id] && !item.grant.blocks && !item.grant.coins) {
     if (item.grant.skin || item.grant.tool || item.grant.pet) {
       grantItem(item); sfx.buy(); toast(item.name + ' equipped'); renderShop();
@@ -1838,14 +1839,15 @@ function renderShop() {
   travel.onclick = () => { loadWorld(S.worldKind === 'sky' ? 'meadow' : 'sky'); closeSheets(); banner(S.worldKind === 'sky' ? '🏝️ Sky Island' : '🌳 Meadow'); };
   worldCard.appendChild(travel); body.appendChild(worldCard);
   const tabs = document.createElement('div'); tabs.className = 'shop-tabs';
-  for (const [id, name] of [['stars','⭐ Star upgrades'],['coins','🪙 Supply market'],['outfits','🧥 Outfits']]) {
+  for (const [id, name] of [['stars','⭐ Star upgrades'],['coins','🪙 Supply market'],['outfits','🧥 Outfits'],['events','🎁 Events']]) {
     const tab = document.createElement('button'); tab.className = 'shop-tab' + (shopTab === id ? ' active' : '');
     tab.textContent = name; tab.setAttribute('aria-pressed',String(shopTab === id));
     tab.onclick = () => { shopTab = id; renderShop(); };
     tabs.appendChild(tab);
   }
   body.appendChild(tabs);
-  if (shopTab === 'outfits') { renderOutfitStore(body); }
+  if (shopTab === 'events') { renderEventStore(body); }
+  else if (shopTab === 'outfits') { renderOutfitStore(body); }
   else if (shopTab === 'coins') {
   const marketLabel = document.createElement('h3');
   marketLabel.className = 'section-label'; marketLabel.textContent = 'Supply market · earned coins';
@@ -1884,9 +1886,9 @@ function renderShop() {
     const equipable = owned && (item.grant.skin || item.grant.pet || item.grant.tool);
     const equipped = equipable && ((item.grant.skin && S.skin === item.grant.skin) ||
       (item.grant.pet && S.pet === item.grant.pet) || (item.grant.tool && S.tool === item.grant.tool));
-    btn.disabled = checkoutPending || (owned && (!equipable || equipped)) || (!owned && (inTelegram ? (!paymentReady || !!pendingOrderId) : !new URLSearchParams(location.search).has('debug')));
+    btn.disabled = checkoutPending || (owned && (!equipable || equipped)) || (!owned && !gmReady && (inTelegram ? (!paymentReady || !!pendingOrderId) : !new URLSearchParams(location.search).has('debug')));
     btn.innerHTML = owned ? (equipable ? (equipped ? 'Equipped' : 'Equip') : '✅ Owned') : `⭐ ${item.stars}` + (!inTelegram ? '<small>Telegram only</small>' : '');
-    if ((checkoutPending||pendingOrderId) && !owned) btn.textContent = 'Pending…';
+    if(gmReady&&!owned){btn.textContent='👑 FREE';btn.disabled=eventBusy;}else if ((checkoutPending||pendingOrderId) && !owned) btn.textContent = 'Pending…';
     btn.onclick = () => buyItem(item, btn);
     card.appendChild(btn); body.appendChild(card);
   }
@@ -2041,7 +2043,7 @@ function renderCraft() {
     card.appendChild(btn); body.appendChild(card);
   }
 }
-pressBtn('btn-shop', () => { renderShop(); openSheet('sheet-shop'); if(inTelegram)restorePurchases(); });
+pressBtn('btn-shop', () => { renderShop(); openSheet('sheet-shop'); if(inTelegram){restorePurchases();syncEvents();} });
 pressBtn('btn-quests', () => { renderQuests(); openSheet('sheet-quests'); });
 pressBtn('goal', () => { renderQuests(); openSheet('sheet-quests'); });
 pressBtn('btn-craft', () => { renderCraft(); openSheet('sheet-craft'); });
@@ -2781,24 +2783,118 @@ function renderProfile() {
     const b=document.createElement('button');b.className='buy';b.textContent=S.skin===o.id?'Equipped':owned?'Equip':'Locked';b.disabled=!owned||S.skin===o.id;b.onclick=()=>equipWardrobe(o.id);card.appendChild(b);grid.appendChild(card);
   }body.appendChild(grid);
   const store=document.createElement('button');store.className='profile-action secondary';store.textContent='Shop · guaranteed outfit chests';store.onclick=()=>{shopTab='outfits';renderShop();openSheet('sheet-shop');if(inTelegram)restorePurchases();};body.appendChild(store);
+  const events=document.createElement('button');events.className='profile-action secondary';events.textContent='🎁 Event gifts'+(gmReady?' · GM':'');events.onclick=()=>{shopTab='events';renderShop();openSheet('sheet-shop');syncEvents();};body.appendChild(events);
 }
 function renderOutfitStore(body) {
   const title=document.createElement('h3');title.className='section-label';title.textContent='Guaranteed outfit chests';body.appendChild(title);
   const desc=document.createElement('p');desc.className='wardrobe-note';desc.textContent='Choose a guaranteed outfit or the optional Lucky chest. All outfits can also be found in free chests.';body.appendChild(desc);
   const lucky=document.createElement('section');lucky.className='wardrobe-chest';
   lucky.innerHTML=`<div class="chest-top">${itemArt('coin_chest','🎁')}<div><h3>Lucky outfit chest</h3><p>One random outfit · 20 Stars</p></div></div><div class="rarity-odds">${L.RARITIES.map(r=>`<span style="--rarity:${r.color}"><b>${r.name}</b>${r.chance}%</span>`).join('')}</div><p>Duplicate: 50 game coins. No cash value or trading. One approved purchase per 7 days. Available only for eligible verified adults where permitted.</p>`;
-  const luckyBuy=document.createElement('button');luckyBuy.className='profile-action';luckyBuy.disabled=!luckyReady||!paymentReady||checkoutPending||!!pendingOrderId;luckyBuy.textContent=luckyBuy.disabled?'Lucky chest unavailable':'Buy 20 ⭐ · random outfit';
-  luckyBuy.onclick=()=>buyItem(L.LUCKY_OFFER,luckyBuy);lucky.appendChild(luckyBuy);body.appendChild(lucky);
+  const luckyBuy=document.createElement('button');luckyBuy.className='profile-action';luckyBuy.disabled=gmReady?eventBusy:!luckyReady||!paymentReady||checkoutPending||!!pendingOrderId;luckyBuy.textContent=gmReady?'👑 Open GM Lucky chest · FREE':luckyBuy.disabled?'Stars checkout unavailable':'Buy 20 ⭐ · random outfit';
+  luckyBuy.onclick=()=>gmReady?claimGM('event_lucky'):buyItem(L.LUCKY_OFFER,luckyBuy);lucky.appendChild(luckyBuy);renderFreeShopChest(lucky);body.appendChild(lucky);
   for(const item of L.WARDROBE_OFFERS){
     const o=L.outfitById(item.grant.skin),tier=L.RARITIES.find(r=>r.id===o.rarity),owned=L.ownsOutfit(S,o.id);
     const card=document.createElement('div');card.className='outfit-store-card';card.style.setProperty('--rarity',tier.color);
     card.innerHTML=`${outfitPreview(o)}<div class="tx"><span class="rarity-tag">${tier.name}</span><b>${o.name}</b><small>${tier.description}</small><small>Guaranteed · one outfit</small></div>`;
     const b=document.createElement('button');b.className='buy';b.textContent=owned?(S.skin===o.id?'Equipped':'Equip'):'⭐ '+item.stars;
-    b.disabled=owned?S.skin===o.id:!inTelegram||!paymentReady||checkoutPending||!!pendingOrderId;
+    b.disabled=owned?S.skin===o.id:gmReady?eventBusy:!inTelegram||!paymentReady||checkoutPending||!!pendingOrderId;
+    if(gmReady&&!owned)b.textContent='👑 FREE';
     if(!owned&&b.disabled)b.title='Secure Telegram Stars checkout not yet active';
     b.onclick=()=>{if(owned){S.skin=o.id;refreshAvatar();persistWardrobe();renderShop();}else{buyItem(item,b);}};card.appendChild(b);body.appendChild(card);
   }
   const note=document.createElement('p');note.className='wardrobe-note';note.textContent='Fixed outfit purchases require secure checkout. Free chests are always available.';body.appendChild(note);
+}
+
+// ---- Server-authenticated GM and gift events ------------------------------
+let eventReady=false, gmReady=false, eventBusy=false, eventSyncPromise=null, lastGift=null;
+let giftPrefill='';
+try {
+  const start=tg?.initDataUnsafe?.start_param||new URLSearchParams(location.search).get('tgWebAppStartParam')||'';
+  if(/^gift_[A-Z0-9]{12}$/i.test(start))giftPrefill=start.slice(5).toUpperCase();
+}catch(e){}
+async function eventRequest(action,extra={}) {
+  if(!inTelegram)throw Error('Open BlockCraft in Telegram');
+  const response=await fetch('./api/events',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
+    body:JSON.stringify({action,initData:tg.initData,...extra}),signal:AbortSignal.timeout(10000)});
+  let result;try{result=await response.json();}catch(e){throw Error('Event service unavailable');}
+  if(!response.ok)throw Error(result.error||'Event service unavailable');
+  return result;
+}
+function applyEventReceipts(receipts) {
+  let n=0,skin=S.skin,tool=S.tool;
+  for(const r of Array.isArray(receipts)?receipts:[])if(L.applyEventReceipt(S,r))n++;
+  if(n){if(skin!==S.skin)refreshAvatar();if(tool!==S.tool)heldKey='';refreshAll();saveNow();}
+  return n;
+}
+function redrawEventUI(){
+  if($('sheet-shop').classList.contains('open'))renderShop();
+  if($('sheet-profile').classList.contains('open'))renderProfile();
+}
+async function syncEvents(show=false){
+  if(!inTelegram)return;
+  if(eventSyncPromise)return eventSyncPromise;
+  eventSyncPromise=(async()=>{
+    try{const data=await eventRequest('sync');eventReady=true;gmReady=data.gm===true;const n=applyEventReceipts(data.receipts);if(show)toast(n?'Gifts restored':'Gift history synced');}
+    catch(e){eventReady=false;gmReady=false;if(show)toast(e.message);}
+    finally{eventSyncPromise=null;redrawEventUI();}
+  })();
+  return eventSyncPromise;
+}
+function requestId(){
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+}
+async function claimGM(sku){
+  if(!gmReady||eventBusy)return;eventBusy=true;redrawEventUI();
+  try{const data=await eventRequest('self',{sku,requestId:requestId()});applyEventReceipts([data.receipt]);const reward=L.outfitById(data.receipt.reward);sfx.chest();banner(reward?'GM gift · '+reward.name:'GM item added');}
+  catch(e){toast(e.message);await syncEvents();}
+  finally{eventBusy=false;redrawEventUI();}
+}
+function giftUrl(code){return 'https://t.me/BlockCraftGame_bot?startapp=gift_'+code;}
+function showGiftResult(container){
+  if(!lastGift)return;
+  const panel=document.createElement('div');panel.className='gift-result';
+  const label=document.createElement('b');label.textContent='Gift code: '+lastGift.code;panel.appendChild(label);
+  const info=document.createElement('p');info.textContent=lastGift.limit+' claim(s) · expires '+new Date(lastGift.expiresAt).toLocaleDateString();panel.appendChild(info);
+  const input=document.createElement('input');input.readOnly=true;input.value=giftUrl(lastGift.code);input.setAttribute('aria-label','Gift link');panel.appendChild(input);
+  const share=document.createElement('button');share.className='profile-action';share.textContent='Share free gift on Telegram';
+  share.onclick=()=>{try{tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(giftUrl(lastGift.code))+'&text='+encodeURIComponent('Free BlockCraft event gift! Open the game and claim your reward.'));}catch(e){toast('Copy the gift link above');}};
+  panel.appendChild(share);container.appendChild(panel);
+}
+function renderEventStore(body){
+  const card=document.createElement('section');card.className='profile-card gift-card';card.innerHTML='<h3>Event gifts</h3><p>Claim a free gift from a BlockCraft event. No Stars required.</p>';
+  const input=document.createElement('input');input.placeholder='12-character gift code';input.maxLength=12;input.autocomplete='off';input.value=giftPrefill;input.setAttribute('aria-label','Gift code');card.appendChild(input);
+  const claim=document.createElement('button');claim.className='profile-action';claim.textContent=eventReady?'Redeem free gift':'Gift service not connected';claim.disabled=!eventReady||eventBusy;
+  claim.onclick=async()=>{if(eventBusy)return;giftPrefill=input.value.trim().toUpperCase();eventBusy=true;claim.disabled=true;
+    try{const data=await eventRequest('claim',{code:giftPrefill});const n=applyEventReceipts([data.receipt]);const reward=L.outfitById(data.receipt.reward);sfx.chest();banner(n?(reward?'Gift unlocked: '+reward.name:'Gift unlocked!'):'Gift already collected');giftPrefill='';}
+    catch(e){toast(e.message);}
+    finally{eventBusy=false;redrawEventUI();}
+  };card.appendChild(claim);
+  const refresh=document.createElement('button');refresh.className='profile-action secondary';refresh.textContent='Restore gifts / check access';refresh.disabled=eventBusy;refresh.onclick=()=>syncEvents(true);card.appendChild(refresh);
+  body.appendChild(card);
+  if(!gmReady)return;
+  const gm=document.createElement('section');gm.className='profile-card gm-card';gm.innerHTML='<h3>👑 Game Master</h3><p>All grants are free. The server verifies your GM account and records every grant.</p>';
+  const sku=document.createElement('select');sku.setAttribute('aria-label','Event reward');
+  for(const item of L.EVENT_ITEMS){const o=document.createElement('option');o.value=item.id;o.textContent=item.name;sku.appendChild(o);}
+  gm.appendChild(sku);
+  const self=document.createElement('button');self.className='profile-action';self.textContent='Grant to me · FREE';self.disabled=eventBusy;self.onclick=()=>claimGM(sku.value);gm.appendChild(self);
+  const label=document.createElement('label');label.textContent='Maximum players (1–1000)';gm.appendChild(label);
+  const limit=document.createElement('input');limit.type='number';limit.min=1;limit.max=1000;limit.value=20;gm.appendChild(limit);
+  const durLabel=document.createElement('label');durLabel.textContent='Valid for (days, 1–30)';gm.appendChild(durLabel);
+  const days=document.createElement('input');days.type='number';days.min=1;days.max=30;days.value=7;gm.appendChild(days);
+  const targetLabel=document.createElement('label');targetLabel.textContent='Optional recipient Telegram ID (single gift)';gm.appendChild(targetLabel);
+  const target=document.createElement('input');target.type='text';target.inputMode='numeric';target.placeholder='Leave blank for a public event';gm.appendChild(target);
+  const create=document.createElement('button');create.className='profile-action';create.textContent='Create free event gift';create.disabled=eventBusy;
+  create.onclick=async()=>{if(eventBusy)return;eventBusy=true;create.disabled=true;
+    try{lastGift=await eventRequest('create',{sku:sku.value,limit:target.value.trim()?1:Number(limit.value),days:Number(days.value),recipient:target.value.trim()});toast('Gift code created');}
+    catch(e){toast(e.message);}finally{eventBusy=false;redrawEventUI();}
+  };gm.appendChild(create);showGiftResult(gm);body.appendChild(gm);
+}
+function renderFreeShopChest(lucky){
+  const progress=L.chestProgress(S),b=document.createElement('button');b.className='profile-action secondary';
+  b.disabled=!wardrobeReady||progress<L.FREE_CHEST_GOAL;
+  b.textContent=!wardrobeReady?'Loading wardrobe…':b.disabled?'Free chest · '+progress+' / '+L.FREE_CHEST_GOAL+' blocks':'Open free Lucky chest';
+  b.onclick=()=>{if(!wardrobeReady)return;const r=L.rollOutfit(S);if(!r)return;if(!r.duplicate){S.skin=r.outfit.id;refreshAvatar();}persistWardrobe();refreshAll();sfx.chest();banner(r.rarity.name+' · '+r.outfit.name+(r.duplicate?' · +50 coins':''));renderShop();};
+  lucky.appendChild(b);
 }
 
 // ---- main loop -------------------------------------------------------------------
@@ -3307,7 +3403,8 @@ if (shotMode === 'mining') {
   }
 }
 referralInit();
-mpConnect(); mpPill(); initWardrobeCloud();
+mpConnect(); mpPill(); initWardrobeCloud(); syncEvents();
+if(giftPrefill){shopTab='events';renderShop();openSheet('sheet-shop');}
 requestAnimationFrame(step);
 
 // test hooks

@@ -109,3 +109,9 @@ Tap the multiplayer HUD or Inventory → Profile & wardrobe to choose a public n
 
 ### Optional discounted Lucky chest (disabled)
 20 Stars for one random non-transferable outfit, disclosed 62/30/7/1 odds. Server uses cryptographic randomness after authenticated successful payment, persists the exact reward in the receipt, and enforces a seven-day approval cap atomically. Duplicate: 50 game coins; no real-world value or trading. Free chests remain available. **Do not set BLOCKCRAFT_PAID_RANDOM_ENABLED=1 until legal/consumer and age-compliance review is complete for the intended markets.** The server also requires a private BLOCKCRAFT_VERIFIED_ADULT_IDS list populated only through legitimate independent adult verification; Telegram initData is not proof of age. Without these, it is impossible to create or approve a paid random invoice. No real random payment was tested.
+
+## Free GM and event rewards
+
+The Events shop tab exposes redeemable free gifts and, only for a server-authenticated GM, self-grants and event code creation. Configure Production BLOCKCRAFT_BOT_TOKEN, BLOCKCRAFT_REDIS_URL, BLOCKCRAFT_REDIS_TOKEN, and BLOCKCRAFT_GM_IDS (comma-separated verified Telegram numeric IDs). The events API is independent of payment enablement, so free gifts work even when Stars payments remain disabled. No unsigned Telegram ID or local flag gives GM access.
+
+The GM picks a fixed catalog reward or a server-drawn Lucky Outfit Gift, claim limit 1–1000, and expiry 1–30 days. An optional exact Telegram recipient ID restricts a one-person gift. A random shareable code is redeemable once per account, with an atomic campaign limit. Receipt history restores gifts without reissuing the same reward. Free event Lucky gifts use the same disclosed rarity distribution and are not purchases; no cash-out. Local gameplay inventory remains client-editable; this is not a trusted transferable economy.
