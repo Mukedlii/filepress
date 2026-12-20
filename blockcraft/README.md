@@ -41,6 +41,6 @@ Tap the multiplayer HUD or Inventory → Profile & wardrobe to choose a public n
 
 - Welcome chest: one free outfit, then another free discovery chest after every 100 mined blocks. The roll probability is Common 62%, Rare 30%, Epic 7%, Legendary 1%; if the selected tier is fully owned, the duplicate gives 50 non-purchasable-choice game coins. Free-chest access cannot be bought.
 - Eight original voxel outfits, two in each rarity. Equipped Epic gives +10% mining speed; Legendary gives +15% mining speed and +10% ground movement. Only one equipped bonus applies.
-- Fixed-content Stars outfit chests show exactly which outfit is supplied before purchase. The production frontend keeps these offers inactive until the verified Stars backend is enabled; no paid random roll, cash-out or item transfer.
+- Fixed-content Stars outfit chests show exactly which outfit is supplied before purchase. The production frontend keeps these offers inactive until the verified Stars backend is enabled; no cash-out or item transfer. The 20 Stars Lucky chest is displayed as unavailable; optional paid random purchases are separately gated in the secure payment branch pending age and market review.
 - Profile and free chest history are saved locally and best-effort in a separate Telegram CloudStorage key. This is not a tamper-proof shared identity, presence, or account-level loot ledger; full server authority requires the payment/data integration.
 - The odds are displayed before the free opening. No paid odds or artificial urgency.
