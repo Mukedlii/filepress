@@ -34,3 +34,65 @@ Official payment docs: https://core.telegram.org/bots/payments-stars and https:/
 ## Source layout
 
 `index.html` markup and existing base styles; `turbo.css` visual overrides; `logic.js` testable procedural world/economy; `game.js` UI, rendering and game integration; `vendor/` unchanged original bundled Three.js and MQTT scripts. This split avoids editing a 1.2 MB monolithic HTML file.
+
+## Secure Stars checkout (payment upgrade branch)
+
+The new payment implementation intentionally has **no fallback to client-only
+invoice delivery**. Do not merge this payment upgrade into production until
+the environment and bot webhook have been prepared and verified; it will
+display “Stars checkout is not yet available” and keep earned-coin purchases
+and previous local entitlements working while unconfigured.
+
+### Deployment checklist
+
+The Vercel project root is `blockcraft/`; the Node HTTP function is
+`api/payments.js`. Configure the following **server-only** environment
+variables in the BlockCraft project, production only (not Crypto Miner or FilePress):
+
+- `BLOCKCRAFT_BOT_TOKEN`: token for @BlockCraftGame_bot from BotFather (never commit to git or share publicly).
+- `BLOCKCRAFT_REDIS_URL` and `BLOCKCRAFT_REDIS_TOKEN`: dedicated durable Upstash Redis HTTPS endpoint and write token. Confirm plan/billing limits; do not enable eviction for the payment ledger.
+- `BLOCKCRAFT_WEBHOOK_SECRET`: a strong random secret consisting of Telegram-supported characters (A-Z, a-z, 0-9, underscore or hyphen); generate with `openssl rand -hex 32`.
+- `BLOCKCRAFT_SUPPORT_CHAT_ID`: authorized operator's private Telegram chat ID, where the bot can deliver payment support.
+- `BLOCKCRAFT_MINI_APP_URL`: verified production Mini App URL.
+- `BLOCKCRAFT_PAYMENTS_ENABLED`: initially `0`; only change to `1` after webhook setup is verified and the new UI is deployed.
+
+`GET /api/payments` reports configuration/enablement without revealing any
+secrets. `POST /api/payments` accepts signed Telegram initData; invoice price
+comes exclusively from the server catalog. After validating the bot identity
+and checking it isn't running a different webhook or polling process, run
+`node server/setup-webhook.cjs` with the server-only local env injected for a dry
+run. Only the authorized operator should run `--activate --confirmed-no-other-handler`
+after confirming no other handler will be disrupted; it validates support chat
+and installs the webhook with the secret header and without dropping queued
+updates. This is a separate operator action, not a public endpoint.
+If an existing bot handler is present, integrate that handler instead of
+overwriting it.
+
+The payment service checks `getWebhookInfo` before creating an invoice. Payment
+is recorded only from a secret-authenticated Telegram `successful_payment`
+update. Lua atomically records unique charge IDs, user receipts, and permanent
+entitlements, preventing repeat fulfillment. Pre-checkout validates the
+server order, Telegram user, XTR currency and exact price and rejects cancelled
+orders. Duplicate paid orders are recorded separately and sent for manual
+refund/support review. Refunded-payment events update the receipt ledger.
+The server records each receipt durably; after login or invoice close, the app
+restores verified receipts for that authenticated account. When checkout is
+disabled, verified previous receipts are still restored.
+
+A saved local game still contains gameplay inventory and local legacy
+entitlements (including old purchases/crafting); receipt synchronization adds
+new benefits at most once per save. Local gameplay inventory remains editable
+and device-local worlds are independent. Consumed refunded materials/coins
+require manual support reconciliation. This is not a trusted multiplayer or
+cash-convertible economy. There is deliberately no automatically paid test
+transaction, no automatic refund, and no owner bypass for new live invoices.
+
+Run `node --test blockcraft/server/payment.test.cjs` from repository root
+for signed-data, catalog, HTTP, replay, cancellation, refund, and support
+tests with a simulated Bot API and ledger. Also run `node blockcraft/logic.test.cjs`.
+Before live launch, verify the actual Redis Lua transactions, webhook, and
+a Telegram test-environment payment. A real paid purchase needs a separate
+authorized user transaction; do not charge a customer to test the integration.
+
+Official references: https://core.telegram.org/bots/payments-stars and
+https://core.telegram.org/bots/webapps
