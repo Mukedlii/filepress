@@ -44,3 +44,11 @@ Tap the multiplayer HUD or Inventory → Profile & wardrobe to choose a public n
 - Fixed-content Stars outfit chests show exactly which outfit is supplied before purchase. The production frontend keeps these offers inactive until the verified Stars backend is enabled; no cash-out or item transfer. The 20 Stars Lucky chest is displayed as unavailable; optional paid random purchases are separately gated in the secure payment branch pending age and market review.
 - Profile and free chest history are saved locally and best-effort in a separate Telegram CloudStorage key. This is not a tamper-proof shared identity, presence, or account-level loot ledger; full server authority requires the payment/data integration.
 - The odds are displayed before the free opening. No paid odds or artificial urgency.
+
+## Free GM and event rewards
+
+The Events shop tab exposes redeemable free gifts and, only for a server-authenticated GM, self-grants and event code creation. Configure Production BLOCKCRAFT_BOT_TOKEN, BLOCKCRAFT_REDIS_URL, BLOCKCRAFT_REDIS_TOKEN, and BLOCKCRAFT_GM_IDS (comma-separated verified Telegram numeric IDs). The events API is independent of payment enablement, so free gifts work even when Stars payments remain disabled. No unsigned Telegram ID or local flag gives GM access.
+
+The GM picks a fixed catalog reward or a server-drawn Lucky Outfit Gift, claim limit 1–1000, and expiry 1–30 days. An optional exact Telegram recipient ID restricts a one-person gift. A random shareable code is redeemable once per account, with an atomic campaign limit. Receipt history restores gifts without reissuing the same reward. Free event Lucky gifts use the same disclosed rarity distribution and are not purchases; no cash-out. Local gameplay inventory remains client-editable; this is not a trusted transferable economy.
+
+Existing legacy shop owner testing remains local-only for compatibility until migration. It cannot grant other players, issue gift codes, unlock newly monetized outfits, or create verified receipts.

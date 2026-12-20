@@ -141,3 +141,11 @@
 .wardrobe-figure span{top:58px;left:20px;width:11px;height:19px;background:var(--pants);box-shadow:15px 0 var(--pants)}
 @keyframes wardrobe-in{from{transform:translateY(-8px);opacity:0}to{transform:none;opacity:1}}
 @media(prefers-reduced-motion:reduce){.wardrobe-reward{animation:none}}
+/* Gift-code and GM controls */
+.gift-card,.gm-card{margin-top:12px}
+.gm-card{border-color:#d6b668;background:radial-gradient(ellipse at top left,#5b4b28,#163b36 70%)}
+.gm-card select{box-sizing:border-box;width:100%;margin-top:10px;border:1px solid #718a72;border-radius:10px;padding:12px;background:#102928;color:#fff;font-size:16px}
+.gm-card input,.gift-card input{touch-action:manipulation;user-select:text}
+.gift-result{margin-top:12px;padding:12px;border:1px solid #94dba2;background:#16382d;border-radius:12px}
+.gift-result b{font-size:15px;word-break:break-all;color:#c9f6b6}
+.gift-result input{font-size:12px}
