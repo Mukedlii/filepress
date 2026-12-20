@@ -2729,7 +2729,10 @@ function renderProfile() {
 }
 function renderOutfitStore(body) {
   const title=document.createElement('h3');title.className='section-label';title.textContent='Guaranteed outfit chests';body.appendChild(title);
-  const desc=document.createElement('p');desc.className='wardrobe-note';desc.textContent='Choose the exact outfit before paying. No randomized Stars purchases. Every outfit can also be found in free chests.';body.appendChild(desc);
+  const desc=document.createElement('p');desc.className='wardrobe-note';desc.textContent='Choose a guaranteed outfit or the optional Lucky chest. All outfits can also be found in free chests.';body.appendChild(desc);
+  const lucky=document.createElement('section');lucky.className='wardrobe-chest';
+  lucky.innerHTML=`<div class="chest-top">${itemArt('coin_chest','🎁')}<div><h3>Lucky outfit chest</h3><p>One random outfit · 20 Stars</p></div></div><div class="rarity-odds">${L.RARITIES.map(r=>`<span style="--rarity:${r.color}"><b>${r.name}</b>${r.chance}%</span>`).join('')}</div><p>Duplicate: 50 game coins. No cash value or trading. One approved purchase per 7 days. Available only for eligible verified adults where permitted.</p>`;
+  const luckyBuy=document.createElement('button');luckyBuy.className='profile-action';luckyBuy.disabled=true;luckyBuy.textContent='Lucky chest · not available yet';lucky.appendChild(luckyBuy);body.appendChild(lucky);
   for(const item of L.WARDROBE_OFFERS){
     const o=L.outfitById(item.grant.skin),tier=L.RARITIES.find(r=>r.id===o.rarity),owned=L.ownsOutfit(S,o.id);
     const card=document.createElement('div');card.className='outfit-store-card';card.style.setProperty('--rarity',tier.color);
