@@ -3442,6 +3442,7 @@ function renderProfile() {
   profile.innerHTML=`<div class="profile-top">${outfitPreview(equipped)}<div><h3>Player profile</h3><p>${equipped.name||'Explorer'} · ${L.outfitBonus(S).description}</p></div></div><label for="profile-name">Public nickname</label>`;
   const name=document.createElement('input');name.id='profile-name';name.type='text';name.maxLength=24;name.value=S.playerName||'';name.placeholder='Explorer';name.autocomplete='off';profile.appendChild(name);
   const hint=document.createElement('p');hint.textContent='Visible to other players. Use a nickname, not your personal name.';profile.appendChild(hint);
+  if(playerTag){const tag=document.createElement('p');tag.textContent=menuText('Játékosjel','Player tag')+' · #'+playerTag.toUpperCase();profile.appendChild(tag)}
   const label=document.createElement('label');label.textContent='Skin tone';profile.appendChild(label);
   const tones=document.createElement('div');tones.className='profile-tones';
   for(const [id,color] of Object.entries(L.APPEARANCES)){
@@ -3449,7 +3450,7 @@ function renderProfile() {
     if(color)b.style.backgroundColor='#'+color.toString(16).padStart(6,'0');
     b.onclick=()=>{S.playerName=L.cleanName(name.value);S.appearance=id;refreshAvatar();persistWardrobe();renderProfile();};tones.appendChild(b);
   }profile.appendChild(tones);
-  const saveBtn=document.createElement('button');saveBtn.className='profile-action';saveBtn.textContent='Save profile';saveBtn.onclick=()=>{S.playerName=L.cleanName(name.value);refreshAvatar();persistWardrobe();toast('Profile saved');renderProfile();};profile.appendChild(saveBtn);
+  const saveBtn=document.createElement('button');saveBtn.className='profile-action';saveBtn.textContent='Save profile';saveBtn.onclick=()=>{S.playerName=L.cleanName(name.value);presenceDue=0;refreshAvatar();persistWardrobe();toast('Profile saved');renderProfile();};profile.appendChild(saveBtn);
   const online=document.createElement('button');online.className='profile-action secondary';online.textContent=S.mpOff?'Join multiplayer':'Leave multiplayer';
   online.disabled=S.worldKind!=='meadow';online.onclick=()=>{S.playerName=L.cleanName(name.value);toggleMultiplayer();persistWardrobe();closeSheets();};profile.appendChild(online);
   body.appendChild(profile);
@@ -3528,7 +3529,13 @@ async function syncEvents(show=false){
   if(!inTelegram)return;
   if(eventSyncPromise)return eventSyncPromise;
   eventSyncPromise=(async()=>{
-    try{const data=await eventRequest('sync');eventReady=true;gmReady=data.gm===true;const n=applyEventReceipts(data.receipts);if(show)toast(n?'Gifts restored':'Gift history synced');}
+    try{const data=await eventRequest('sync');eventReady=true;gmReady=data.gm===true;const gifts=data.receipts.filter(r=>r.direct&&!Object.hasOwn(S.eventReceipts||{},r.id));
+    const n=applyEventReceipts(data.receipts);
+    if(gifts.length){
+     const item=L.EVENT_ITEMS.find(i=>i.id===gifts[0].sku);
+     sfx.chest();banner('🎁 '+menuText('GM-ajándék','GM gift')+' · '+(item?.name||'Gift')+(gifts.length>1?' +'+(gifts.length-1):''));
+    }
+    if(show)toast(n?'Gifts restored':'Gift history synced');}
     catch(e){eventReady=false;gmReady=false;if(show)toast(e.message);}
     finally{eventSyncPromise=null;redrawEventUI();}
   })();
@@ -3554,7 +3561,93 @@ function showGiftResult(container){
   share.onclick=()=>{try{tg.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(giftUrl(lastGift.code))+'&text='+encodeURIComponent('Free BlockCraft event gift! Open the game and claim your reward.'));}catch(e){toast('Copy the gift link above');}};
   panel.appendChild(share);container.appendChild(panel);
 }
+let presenceDue=0,presenceBusy=false,playerTag='',liveSending=false;
+async function pulsePlayer(){
+ if(!inTelegram||!startedPlaying||document.hidden||presenceBusy||Date.now()<presenceDue)return;
+ presenceBusy=true;presenceDue=Date.now()+25000;
+ try{
+  const result=await eventRequest('pulse',{name:L.cleanName(S.playerName)||defaultMpName,level:levelNow()});
+  playerTag=result.tag;
+  if(result.latest&&!Object.hasOwn(S.eventReceipts||{},result.latest))await syncEvents();
+ }catch{presenceDue=Date.now()+30000}
+ finally{presenceBusy=false}
+}
+function directPanel(body){
+ const tr=menuText,card=document.createElement('section');
+ card.className='profile-card gm-card';body.appendChild(card);
+ function row(kind,text,parent=card){
+  const node=document.createElement(kind);node.textContent=text;parent.appendChild(node);return node;
+ }
+ function button(text,click,primary=false,parent=card){
+  const node=row('button',text,parent);node.className='profile-action'+(primary?'':' secondary');
+  node.onclick=click;return node;
+ }
+ const heading=row('h3',tr('👑 Online ajándékozás','👑 Gift online players'));
+ const panel=row('div','');
+ const reset=()=>{panel.innerHTML='';};
+ const describe=p=>p.name+' #'+p.handle.slice(0,6).toUpperCase()+' · Lv '+p.level;
+ function notice(text){const n=row('p',text,panel);n.setAttribute('role','status');return n}
+ let query='',offset=0;
+ async function list(){
+  reset();notice(tr('Játékosok keresése…','Finding players…'));
+  let data;
+  try{data=await eventRequest('online',{query,offset})}
+  catch(e){reset();notice(e.message);button(tr('Újra','Retry'),list,true,panel);return}
+  reset();
+  notice(tr('1. Válassz játékost','1. Select a player')+' · '+data.total);
+  const search=row('input','',panel);search.value=query;search.maxLength=16;
+  search.placeholder=tr('Becenév vagy rövid jel','Nickname or short tag');
+  const reload=()=>{query=search.value.trim().replace(/^#/,'');offset=0;list()};
+  search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();reload()}};
+  button(tr('🔎 Keresés / frissítés','🔎 Search / refresh'),reload,false,panel);
+  if(!data.players.length)notice(tr('Nincs más aktív játékos a listán. Csak az utóbbi 60 másodpercben bejelentkezett Telegram-játékosok látszanak.','No other players found. Only Telegram players active within 60 seconds appear.'));
+  for(const p of data.players){
+   const b=button('🟢 '+describe(p)+'  ›',()=>choose(p),false,panel);b.style.textAlign='left';
+  }
+  if(offset>0)button('← '+tr('Előző','Previous'),()=>{offset=Math.max(0,offset-40);list()},false,panel);
+  if(offset+40<data.total)button(tr('Tovább','Next')+' →',()=>{offset+=40;list()},false,panel);
+ }
+ function choose(p){
+  reset();notice('🟢 '+describe(p));
+  button(tr('← Másik játékos','← Change player'),list,false,panel);
+  notice(tr('2. Válassz ajándékot','2. Select a gift'));
+  const select=row('select','',panel);select.setAttribute('aria-label',tr('Ajándék','Gift'));
+  const first=row('option',tr('Válassz a listából…','Choose an item…'),select);first.value='';
+  const items=[...L.EVENT_ITEMS].sort((a,b)=>Number(b.id.startsWith('event_'))-Number(a.id.startsWith('event_')));
+  for(const item of items){
+   const label=item.id==='event_lucky'?tr('🎁 Lucky Box · véletlen ruha','🎁 Lucky Box · random outfit'):item.id==='event_starter'?tr('🎒 Ajándékcsomag','🎒 Explorer gift pack'):(item.icon||'🎁')+' '+item.name;
+   const o=row('option',label,select);o.value=item.id;
+  }
+  const summary=notice(''),status=notice('');
+  let pending=null;
+  const send=button(tr('Ajándék küldése · ingyen','Send gift · free'),async()=>{
+   if(!pending||liveSending||!gmReady||send.disabled)return;
+   liveSending=true;send.disabled=select.disabled=true;
+   const back=panel.querySelector('button');back.disabled=true;
+   status.textContent=tr('Küldés…','Sending…');
+   try{
+    await eventRequest('give',pending);
+    const item=items.find(i=>i.id===pending.sku);
+    reset();notice('✅ '+describe(p)+' · '+item.name);
+    notice(tr('Jóváírva. A játékos automatikusan megkapja.','Credited. The player receives it automatically.'));
+    button(tr('Új ajándék','Another gift'),list,true,panel);
+   }catch(e){
+    status.textContent=e.message;send.disabled=false;back.disabled=false;
+    send.textContent=tr('Ugyanaz újra','Retry same gift');
+   }finally{liveSending=false}
+  },true,panel);
+  send.disabled=true;
+  select.onchange=()=>{
+   const item=items.find(i=>i.id===select.value);
+   pending=item?{handle:p.handle,name:p.name,sku:item.id,requestId:requestId()}:null;
+   send.disabled=!item;
+   summary.textContent=item?item.name+' → '+describe(p):'';
+  };
+ }
+ button(tr('🟢 Online játékosok','🟢 Online players'),list,true,panel);
+}
 function renderEventStore(body){
+  if(gmReady)directPanel(body);
   const card=document.createElement('section');card.className='profile-card gift-card';card.innerHTML='<h3>Event gifts</h3><p>Claim a free gift from a BlockCraft event. No Stars required.</p>';
   const input=document.createElement('input');input.placeholder='12-character gift code';input.maxLength=12;input.autocomplete='off';input.value=giftPrefill;input.setAttribute('aria-label','Gift code');card.appendChild(input);
   const claim=document.createElement('button');claim.className='profile-action';claim.textContent=eventReady?'Redeem free gift':'Gift service not connected';claim.disabled=!eventReady||eventBusy;
@@ -3605,6 +3698,7 @@ let last = performance.now(), walkCycle = 0, hintShown = false;
 function step(now) {
   requestAnimationFrame(step);
   if(fishTimer&&!document.hidden)fishTimer();
+  if(inTelegram&&startedPlaying&&!document.hidden&&Date.now()>=presenceDue&&!presenceBusy)pulsePlayer();
   if(room&&!document.hidden&&!busyRoom&&Date.now()>nextSync&&$('sheet-craft').classList.contains('open')&&$('team-feed'))realm('sync');
   if (document.hidden || $('loading').style.display !== 'none' || document.querySelector('.sheet.open')) {
     last = now; perfFrames = 0; perfElapsed = 0;
@@ -4019,7 +4113,7 @@ if (world.cave) {
 $('hint').textContent = inTelegram ? '' : 'DEMO in browser — full game inside Telegram';
 $('playbtn').disabled = false; $('playbtn').textContent = 'ENTER WORLD';
 $('playbtn').addEventListener('click', () => {
-  startedPlaying = true; L.ensureExpeditions(S); refreshAll(); if(inTelegram){pendingOrderId=S.pendingPayment?.id||null;restorePurchases();}
+  startedPlaying = true; pulsePlayer(); L.ensureExpeditions(S); refreshAll(); if(inTelegram){pendingOrderId=S.pendingPayment?.id||null;restorePurchases();}
   unlockAudio(); sfx.buy();
   $('loading').style.display = 'none'; startMusic();
   if (worldMigrated) setTimeout(() =>
