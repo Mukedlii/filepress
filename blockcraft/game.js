@@ -2806,7 +2806,7 @@ function renderOutfitStore(body) {
 }
 
 // ---- Server-authenticated GM and gift events ------------------------------
-let eventReady=false, gmReady=false, eventBusy=false, eventSyncPromise=null, lastGift=null;
+let eventReady=false, gmReady=false, eventBusy=false, eventSyncPromise=null, lastGift=null, setupResult=null;
 let giftPrefill='';
 try {
   const start=tg?.initDataUnsafe?.start_param||new URLSearchParams(location.search).get('tgWebAppStartParam')||'';
@@ -2887,7 +2887,16 @@ function renderEventStore(body){
   create.onclick=async()=>{if(eventBusy)return;eventBusy=true;create.disabled=true;
     try{lastGift=await eventRequest('create',{sku:sku.value,limit:target.value.trim()?1:Number(limit.value),days:Number(days.value),recipient:target.value.trim()});toast('Gift code created');}
     catch(e){toast(e.message);}finally{eventBusy=false;redrawEventUI();}
-  };gm.appendChild(create);showGiftResult(gm);body.appendChild(gm);
+  };gm.appendChild(create);showGiftResult(gm);
+  if(!paymentReady){
+    const status=document.createElement('p');status.textContent=setupResult||'Verify the Telegram bot and secure Stars checkout before accepting purchases.';gm.appendChild(status);
+    const check=document.createElement('button');check.className='profile-action secondary';check.textContent='Check payment connection';check.disabled=eventBusy;
+    check.onclick=async()=>{eventBusy=true;redrawEventUI();try{const r=await paymentRequest('setup_status');setupResult=r.webhook==='connected'?'Bot verified · webhook connected':r.webhook==='other_handler'?'Bot verified · another webhook active — unchanged':'Bot verified · webhook not connected';}catch(e){setupResult=e.message;}finally{eventBusy=false;redrawEventUI();}};gm.appendChild(check);
+    const label=document.createElement('label'),confirm=document.createElement('input');confirm.type='checkbox';label.appendChild(confirm);label.appendChild(document.createTextNode(' I confirm no other bot program, polling process or webhook needs to be preserved.'));gm.appendChild(label);
+    const connect=document.createElement('button');connect.className='profile-action secondary';connect.textContent='Connect payment webhook';connect.disabled=true;confirm.onchange=()=>{connect.disabled=!confirm.checked||eventBusy;};
+    connect.onclick=async()=>{if(eventBusy||!confirm.checked)return;eventBusy=true;redrawEventUI();try{const r=await paymentRequest('setup_webhook',{confirmNoOtherHandler:true});setupResult=r.supportVerified?'Webhook connected · payment support confirmed. Stars are still disabled until launch.':'Webhook verification incomplete';}catch(e){setupResult=e.message;}finally{eventBusy=false;redrawEventUI();}};gm.appendChild(connect);
+  }
+  body.appendChild(gm);
 }
 function renderFreeShopChest(lucky){
   const progress=L.chestProgress(S),b=document.createElement('button');b.className='profile-action secondary';

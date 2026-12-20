@@ -12,7 +12,9 @@ function config() {
   // Never enable paid random goods without independent jurisdiction/age review.
   const randomEnabled=enabled&&ENV.BLOCKCRAFT_PAID_RANDOM_ENABLED==='1';
   const randomAdults=new Set((ENV.BLOCKCRAFT_VERIFIED_ADULT_IDS||'').split(',').map(x=>x.trim()).filter(x=>/^[1-9][0-9]{0,15}$/.test(x)));
-  return {token,secret,dbUrl,dbToken,support,miniAppUrl,configured,enabled,randomEnabled,randomAdults};
+  const setupEnabled=ENV.BLOCKCRAFT_WEBHOOK_SETUP_ENABLED==='1'&&!enabled;
+  const gmIds=new Set(String(ENV.BLOCKCRAFT_GM_IDS||'').split(',').map(x=>x.trim()).filter(x=>/^[1-9][0-9]{0,15}$/.test(x)));
+  return {token,secret,dbUrl,dbToken,support,miniAppUrl,configured,enabled,randomEnabled,randomAdults,setupEnabled,gmIds};
 }
 const json=(res,status,data)=>{res.status(status).setHeader('Cache-Control','no-store');return res.json(data)};
 async function telegram(token,method,payload) {
@@ -46,6 +48,28 @@ function makeHandler({getConfig=config,makeStore=c=>createStore(restCommand(c.db
       }
       const user=verifyInitData(body.initData,c.token,clock());
       if(!user)return json(res,401,{error:'Open BlockCraft again inside Telegram to refresh your session'});
+      if(body.action==='setup_status'||body.action==='setup_webhook'){
+        if(!c.setupEnabled||c.enabled||!c.gmIds?.has(user))return json(res,403,{error:'Payment setup is not available'});
+        if(!await store.rate(user))return json(res,429,{error:'Try again in a minute'});
+        const me=await bot('getMe',{});
+        if(me?.username?.toLowerCase()!=='blockcraftgame_bot')return json(res,409,{error:'Bot token does not match @BlockCraftGame_bot'});
+        const expected=new URL('/api/payments?webhook=1',c.miniAppUrl).href;
+        const current=await bot('getWebhookInfo',{});
+        if(typeof current?.url!=='string')return json(res,503,{error:'Could not check the current bot webhook'});
+        const status=current.url===expected?'connected':current.url?'other_handler':'not_connected';
+        if(body.action==='setup_status')return json(res,200,{botVerified:true,webhook:status});
+        if(status==='other_handler')return json(res,409,{error:'Another webhook is active. It was not changed.'});
+        if(body.confirmNoOtherHandler!==true)return json(res,400,{error:'Confirm no other polling process or handler is active'});
+        await bot('sendMessage',{chat_id:c.support,text:'BlockCraft payment support setup: support delivery check. No Stars charged.'});
+        // Read again before installing. Never drop queued updates or replace a different webhook.
+        const fresh=await bot('getWebhookInfo',{});
+        if(typeof fresh?.url!=='string'||(fresh.url&&fresh.url!==expected))return json(res,409,{error:'The bot handler changed. No webhook was replaced.'});
+        if(await bot('setWebhook',{url:expected,secret_token:c.secret,allowed_updates:['message','pre_checkout_query'],drop_pending_updates:false})!==true)
+          return json(res,503,{error:'Telegram did not accept the webhook'});
+        const verified=await bot('getWebhookInfo',{});
+        if(verified?.url!==expected)return json(res,503,{error:'Webhook verification failed'});
+        return json(res,200,{botVerified:true,webhook:'connected',supportVerified:true});
+      }
       if(body.action==='sync'){
         const receipts=await store.list(user);
         let pending=null;

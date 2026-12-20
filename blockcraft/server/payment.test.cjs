@@ -31,6 +31,7 @@ test('catalog binds prices on server; invalid products cannot create invoices',(
 });
 function mockService(opts={}){
  const orders=new Map(),paid=new Map(), calls=[],support=[],randomLimits=new Set();
+ let currentWebhook=opts.initialWebhook??(opts.badWebhook?'https://other.example':'https://blockcraft.example/api/payments?webhook=1');
  const conf={configured:true,enabled:true,token:TOKEN,secret:SECRET,miniAppUrl:'https://blockcraft.example',support:12345};
  const store={
   async rate(){return true},
@@ -52,7 +53,9 @@ function mockService(opts={}){
  };
  async function bot(token,method,payload){
   assert.equal(token,TOKEN);calls.push({method,payload});
-  if(method==='getWebhookInfo')return {url:opts.badWebhook?'https://other.example':'https://blockcraft.example/api/payments?webhook=1'};
+  if(method==='getMe')return {username:opts.botUsername||'BlockCraftGame_bot'};
+  if(method==='getWebhookInfo')return {url:currentWebhook};
+  if(method==='setWebhook'){currentWebhook=payload.url;return true;}
   if(method==='createInvoiceLink')return invoiceUrl;
   if(method==='sendMessage')support.push(payload);
   return true;
@@ -148,4 +151,28 @@ test('cryptographic paid draw tier boundaries agree with displayed odds',()=>{
  for(const [number,expected] of [[0,'common'],[6199,'common'],[6200,'rare'],[9199,'rare'],[9200,'epic'],[9899,'epic'],[9900,'legendary'],[9999,'legendary']]){
    const result=drawPaidOutfit(max=>max===10000?number:0);assert.equal(L.outfitById(result).rarity,expected);
  }
+});
+
+test('webhook setup is restricted to GM, opt-in and disabled checkout',async()=>{
+ const config={enabled:false,setupEnabled:true,gmIds:new Set([USER])};
+ const app=mockService({config,initialWebhook:''});
+ const request=(action,extra={})=>app.request({action,initData:init(),...extra});
+ assert.equal((await request('setup_status',{initData:init(54321)})).status,403);
+ assert.equal((await request('setup_status')).data.webhook,'not_connected');
+ assert.equal((await request('setup_webhook')).status,400);
+ assert.equal(app.calls.some(x=>x.method==='setWebhook'),false);
+ const result=await request('setup_webhook',{confirmNoOtherHandler:true});
+ assert.equal(result.status,200);assert.equal(result.data.supportVerified,true);
+ const installed=app.calls.find(x=>x.method==='setWebhook').payload;
+ assert.equal(installed.secret_token,SECRET);assert.equal(installed.drop_pending_updates,false);
+ assert.equal((await request('setup_status')).data.webhook,'connected');
+ assert.equal((await app.request({action:'invoice',sku:'diamond_tool',initData:init()})).status,503);
+ for(const other of [mockService({config,initialWebhook:'https://existing.example/hook'}),mockService({config,botUsername:'Wrong_bot'})]){
+  assert.equal((await other.request({action:'setup_webhook',initData:init(),confirmNoOtherHandler:true})).status,409);
+  assert.equal(other.calls.some(x=>x.method==='setWebhook'),false);
+ }
+ const disabled=mockService({config:{...config,setupEnabled:false}});
+ assert.equal((await disabled.request({action:'setup_status',initData:init()})).status,403);
+ const live=mockService({config:{...config,enabled:true}});
+ assert.equal((await live.request({action:'setup_webhook',initData:init(),confirmNoOtherHandler:true})).status,403);
 });
