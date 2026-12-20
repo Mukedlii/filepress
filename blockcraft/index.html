@@ -1882,7 +1882,16 @@ const BLOCK_COLOR = { 1: 0x58a83c, 2: 0x7a5230, 3: 0x7d7d7d, 4: 0xe3d59b, 5: 0x6
   28: 0xff9800, 29: 0x8a8a8a, 30: 0x8a5a33 };
 
 // ---- held item (first-person viewmodel) -------------------------------------
-let swingT = 0;
+/* swing-fix-v1: swingT is a 0..1 phase (1 = idle/done). Old code set
+   swingT=1 and decayed it, so amplitude sin(swingT*PI) started at 0 on the
+   hit frame and the whole chop lasted ~0.29s once per 0.42s hit cooldown —
+   against slimes the pickaxe looked static (Mark, 2026-12-20). Now every
+   hit restarts the phase (peak ~0.15s after the hit sound/flash) and holding
+   MINE loops the swing continuously, exactly like block mining. */
+let swingT = 1, swingAmt = 0;
+function triggerSwing(force) {
+  if (force || swingT >= 0.5) swingT = 0.12;
+}
 const heldGroup = new THREE.Group();
 scene.add(heldGroup);
 let heldMesh = null, heldKey = '';
@@ -1925,21 +1934,26 @@ function updateHeldItem(dt, now) {
     heroTool = S.tool; hero.visible = vis; scene.add(hero);
   }
   heldGroup.visible = !thirdPerson; heldGroup.scale.setScalar(0.6);
+  // swing-fix-v1: advance phase even in third person (hero arm uses swingAmt);
+  // holding MINE loops the chop against blocks, mobs or air alike
+  if (swingT < 1) swingT = Math.min(1, swingT + dt / 0.3);
+  else if (breakHeld || keys.KeyX) swingT = 0;
+  swingAmt = swingT < 1 ? Math.sin(swingT * Math.PI) : 0;
   if (!heldGroup.visible) return;
-  swingT = Math.max(0, swingT - dt * 3.4);
-  const swing = Math.sin(swingT * Math.PI);
+  const swing = swingAmt;
   const bobY = (moving => moving)(Math.hypot(joyVec.x, joyVec.y) > 0.15) && player.onGround
     ? Math.sin(walkCycle * 2) * 0.018 : 0;
   const fwd = lookDir();
   const right = new THREE.Vector3(-fwd.z, 0, fwd.x).normalize();
   const eye = eyePos();
   heldGroup.position.copy(eye)
-    .add(right.multiplyScalar(0.16))
-    .add(fwd.clone().multiplyScalar(0.72));
-  heldGroup.position.y += -0.27 + bobY - swing * 0.1;
+    .add(right.multiplyScalar(0.16 - swing * 0.05))
+    .add(fwd.clone().multiplyScalar(0.72 + swing * 0.12)); // thrust into the hit
+  heldGroup.position.y += -0.27 + bobY - swing * 0.04;
   heldGroup.rotation.set(0, 0, 0);
   heldGroup.rotateY(player.yaw);
-  heldGroup.rotateX(player.pitch * 0.85 - swing * 1.25);
+  // swing-fix-v1: was -1.25 rad, pickaxe left the frame mid-chop; -0.85 stays visible
+  heldGroup.rotateX(player.pitch * 0.85 - swing * 0.85);
   heldGroup.rotateZ(-swing * 0.35 + (moving => moving)(Math.hypot(joyVec.x, joyVec.y) > 0.15)
     ? Math.sin(walkCycle) * 0.03 : Math.sin(now * 0.0016) * 0.015);
   // enchantment sparkle on diamond tools
@@ -2002,7 +2016,7 @@ function eatFood() {
   S.inv[foodId]--;
   S.hunger = Math.min(20, S.hunger + L.ITEMS[foodId].food);
   S.hp = Math.min(20, S.hp + 2);
-  sfx.eat(); swingT = 1;
+  sfx.eat(); triggerSwing(true);
   toast(L.ITEMS[foodId].icon + ' Yum! Hunger ' + S.hunger + '/20');
   refreshHUD(); save();
 }
@@ -2124,7 +2138,7 @@ function breakBlock(hit) {
   if (hit.id === 16) { setB(hit.x, hit.y, hit.z, 0); explode(hit.x, hit.y, hit.z); return; }
   setB(hit.x, hit.y, hit.z, 0);
   burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_COLOR[hit.id] || 0x999999, 16, 3.4);
-  sfx.break(matOf(hit.id));
+  sfx.break(matOf(hit.id)); triggerSwing(true); // swing-fix-v1: final chop (flowers too)
   addInv(def.drop || hit.id, 1);
   if ((hit.id === 6 || hit.id === 21 || hit.id === 22) && Math.random() < 0.16) {
     addInv(102, 1, true); toast('🍎 Apple dropped! Tap EAT when hungry');
@@ -2162,7 +2176,7 @@ function placeBlock() {
   }
   S.inv[id]--; S.stats.placed++;
   setB(x, y, z, id);
-  sfx.place(matOf(id)); swingT = 1; renderHotbar(); save(); checkQuests();
+  sfx.place(matOf(id)); triggerSwing(true); renderHotbar(); save(); checkQuests();
 }
 
 // ---- input -------------------------------------------------------------------
@@ -2382,7 +2396,7 @@ pressBtn('btn-jump',
   () => { jumpBtnHeld = true; pressJump(); },
   () => { jumpBtnHeld = false; jumpHeld = false; });
 let placeHeld = false, placeTimer = 0;
-pressBtn('btn-break', () => breakHeld = true,
+pressBtn('btn-break', () => { breakHeld = true; triggerSwing(true); }, // swing-fix-v1: chop starts on press
   () => { breakHeld = false; breakProgress = 0; },
   (dx, dy) => rotateLook(dx, dy), 20000);   // slide to turn; 20 s hold for hard blocks/combat
 pressBtn('btn-place',
@@ -2919,7 +2933,7 @@ function updateEvents(dt, sunH, now) {
         let diff = Math.abs(((Math.atan2(-d.x, -d.z) - toKing) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
         if (diff < 0.75) {
           k.hp--; k.hitCd = 0.42;
-          sfx.kingHit();
+          sfx.kingHit(); triggerSwing(true); // swing-fix-v1: was missing entirely
           burst(k.g.position.x, k.g.position.y + 1.6, k.g.position.z, 0x69f0ae, 16, 3.6);
           k.g.position.x -= Math.sin(k.dir) * 0.7;
           k.g.position.z -= Math.cos(k.dir) * 0.7;
@@ -3437,7 +3451,7 @@ function step(now) {
     hero.rotation.y = player.yaw + Math.PI;
     const u = hero.userData, sw = moving ? Math.sin(walkCycle) * 0.65 : 0;
     u.legL.rotation.x = sw; u.legR.rotation.x = -sw;
-    u.armL.rotation.x = -sw; u.armR.rotation.x = breakHeld ? -2.2 + Math.sin(now * 0.03) * 0.7 : sw;
+    u.armL.rotation.x = -sw; u.armR.rotation.x = swingAmt > 0.02 ? -0.4 - swingAmt * 1.9 : sw; // swing-fix-v1
   } else {
     const bob = moving && player.onGround ? Math.sin(walkCycle * 2) * 0.045 : 0;
     step._landDip = Math.max(0, (step._landDip || 0) - dt * 0.55);
@@ -3489,7 +3503,7 @@ function step(now) {
     else {
       breakProgress += dt * toolDef().speed / def.hard;
       if (Math.random() < dt * 14) {
-        sfx.hit(matOf(hit.id)); swingT = 1;
+        sfx.hit(matOf(hit.id)); triggerSwing();
         burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_COLOR[hit.id] || 0x999999, 3, 1.6);
         if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
       }
@@ -3534,7 +3548,7 @@ function step(now) {
       // combat-fix-v1: MINE bonks small slimes like the King
       if ((breakHeld || keys.KeyX) && dist < 5.2 && m.hitCd <= 0 && aimedAt(m.g.position)) {
         m.hp--; m.hitCd = 0.42; m.flashT = 0.22;
-        sfx.kingHit(); swingT = 1;
+        sfx.kingHit(); triggerSwing(true); // swing-fix-v1: chop synced with hit
         burst(m.g.position.x, m.g.position.y + 0.5, m.g.position.z, 0x69f0ae, 14, 3.2);
         const kb = Math.max(0.4, dist);
         m.g.position.x -= (dx / kb) * 0.55; m.g.position.z -= (dz / kb) * 0.55;
@@ -3570,12 +3584,15 @@ function step(now) {
       }
     } else {
       // combat-fix-v1: friendly animals are protected, clearly
-      if ((breakHeld || keys.KeyX) && performance.now() > (step._friendlyToastAt || 0)) {
+      if (breakHeld || keys.KeyX) {
         const fdx = player.pos.x - m.g.position.x, fdz = player.pos.z - m.g.position.z;
         if (Math.hypot(fdx, fdz) < 4.6 && aimedAt(m.g.position)) {
+          triggerSwing(); // swing-fix-v1: pickaxe chops even though no damage
+          if (performance.now() > (step._friendlyToastAt || 0)) {
           step._friendlyToastAt = performance.now() + 2600;
-          toast((m.kind === 'pig' ? '🐷' : '🐑') + ' Friendly — you can\'t hurt it 💚', 1400);
-          burst(m.g.position.x, m.g.position.y + 1, m.g.position.z, 0xff80ab, 8, 1.6);
+            toast((m.kind === 'pig' ? '🐷' : '🐑') + ' Friendly — you can\'t hurt it 💚', 1400);
+            burst(m.g.position.x, m.g.position.y + 1, m.g.position.z, 0xff80ab, 8, 1.6);
+          }
         }
       }
       m.t -= dt;
@@ -3777,6 +3794,7 @@ window.__bc = { get mobs() { return mobs; }, inWater, headInWater, air: () => ai
   get world() { return world; }, getB, setB, showTutorial, spawnKing, spawnStar,
   setWeather, get king() { return king; }, mpPeers, mpPeerMesh, eatFood, addXp, damage, renderInventory, renderCraft, get mpConnected() { return mpConnected; },
   get breakHeld() { return breakHeld; }, get placeHeld() { return placeHeld; },
+  get swingT() { return swingT; }, get swingAmt() { return swingAmt; }, triggerSwing, heldGroup,
   get joyVec() { return joyVec; }, get lookCount() { return lookPointers.size; },
   get chunkCount() { return chunkMeshes.size; },
   get lastChunkRebuildMs() { return lastChunkRebuildMs; },
