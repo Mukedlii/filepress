@@ -88,6 +88,11 @@
       pause,
       setEnabled(value,ac){prefs.enabled=!!value;save();if(!prefs.enabled)pause();else{if(failed)source();resume(ac);}notify();},
       setVolume(value){prefs.volume=clamp(value);save();updateVolume();notify();},
+      combat(on,ac){
+        if(prefs.mode!=='mix'||!prefs.enabled)return;
+        const target=on?0:2;if(index===target)return;
+        pause();index=target;source();resume(ac);
+      },
       select(mode,ac){
         if(mode!=='mix'&&!TRACKS.some(t=>t.id===mode))return;
         if(mode===prefs.mode)return;

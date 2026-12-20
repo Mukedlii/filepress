@@ -191,7 +191,7 @@ canvas{display:block;touch-action:none}
   <button class="tbtn" id="btn-cam" title="Camera" aria-label="Camera"><svg class="ic"><use href="#i-cam"/></svg></button>
   <button class="tbtn" id="btn-inv" title="Inventory" aria-label="Inventory"><svg class="ic"><use href="#i-bag"/></svg></button>
   <button class="tbtn" id="btn-quests" title="Quests" aria-label="Quests"><svg class="ic"><use href="#i-trophy"/></svg></button>
-  <button class="tbtn" id="btn-craft" title="Crafting" aria-label="Crafting"><svg class="ic"><use href="#i-hammer"/></svg></button>
+  <button class="tbtn" id="btn-craft" title="Survival" aria-label="Survival"><svg class="ic"><use href="#i-hammer"/></svg></button>
   <button class="tbtn" id="btn-shop" title="Shop" aria-label="Shop"><svg class="ic"><use href="#i-cart"/></svg></button>
   <button class="tbtn" id="btn-help" title="Help" aria-label="Help"><svg class="ic"><use href="#i-help"/></svg></button>
   <button class="tbtn" id="btn-sound" title="Audio settings" aria-label="Audio settings"><svg class="ic"><use href="#i-sound"/></svg></button>
@@ -230,7 +230,7 @@ canvas{display:block;touch-action:none}
 <div class="sheet" id="sheet-profile"><header><button class="tbtn" data-close>← Back</button><h2>Profile &amp; wardrobe</h2></header><div class="body" id="profile-body"></div></div>
 <div class="sheet" id="sheet-shop"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-cart"/></svg> Shop</h2><div class="pill" id="shop-coins"><svg class="ic"><use href="#i-coin"/></svg><span>0</span></div></header><div class="body" id="shop-body"></div></div>
 <div class="sheet" id="sheet-quests"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-trophy"/></svg> Expeditions</h2></header><div class="body" id="quests-body"></div></div>
-<div class="sheet" id="sheet-craft"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-hammer"/></svg> Crafting</h2></header><div class="body" id="craft-body"></div></div>
+<div class="sheet" id="sheet-craft"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-hammer"/></svg> Survival</h2></header><div class="body" id="craft-body"></div></div>
 <div class="sheet" id="sheet-inv"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-bag"/></svg> Inventory</h2><div class="pill" id="inv-coins"><svg class="ic"><use href="#i-coin"/></svg><span>0</span></div></header><div class="body" id="inv-body"></div></div>
 
 <div class="sheet" id="sheet-audio"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-sound"/></svg> Audio</h2></header>
@@ -249,10 +249,10 @@ canvas{display:block;touch-action:none}
 <div id="loading">
   <div class="cube"><svg class="ic"><use href="#i-cube"/></svg></div>
   <h1>BlockCraft</h1><p class="edition">FRONTIER</p>
-  <div class="sub">Mine rare ores. Build your base. Complete daily expeditions.</div>
+  <div class="sub">Explore new lands. Forge gear. Build with friends.</div>
   <button id="playbtn" disabled>PREPARING WORLD…</button>
   <p class="sub" id="boot-status" role="status" aria-live="polite"></p>
-  <div class="sub" style="font-size:12px">Joystick to walk · drag to look · hold ⛏️ to mine</div>
+  <div class="sub" style="font-size:12px">Open the hammer for Survival, farming and private realms</div>
 </div>
 <audio id="soundtrack-player" preload="none" hidden></audio>
 <script src="./logic.js"></script>
