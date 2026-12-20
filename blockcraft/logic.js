@@ -217,6 +217,38 @@
       grant: { coins: 500 } },
   ];
 
+  // Free event grants have a separate ledger from paid purchases.
+  const EVENT_ITEMS=Object.freeze([
+    ...SHOP.filter(o=>!o.grant.randomOutfit&&!o.id.startsWith('outfit_')),
+    ...WARDROBE_OFFERS,
+    {id:'event_starter',name:'Explorer Gift Pack',icon:'🎁',grant:{coins:150,blocks:{7:32,9:16,14:8,102:5}}},
+    {id:'event_lucky',name:'Lucky Outfit Gift',icon:'🎁',grant:{randomOutfit:true}}
+  ]);
+  function applyEventReceipt(s,r) {
+    if(!r||!(/^[a-f0-9]{32}$/).test(r.id||''))return false;
+    const item=EVENT_ITEMS.find(o=>o.id===r.sku);if(!item)return false;
+    s.eventReceipts||={};s.eventOwned||={};s.owned||={};
+    if(Object.hasOwn(s.eventReceipts,r.id))return false;
+    const g=item.grant;
+    if(g.randomOutfit){
+      if(!outfitById(r.reward))return false;
+      const duplicate=ownsOutfit(s,r.reward);
+      s.eventOwned['outfit_'+r.reward]=true;s.owned['outfit_'+r.reward]=true;
+      if(duplicate)s.coins=(Number(s.coins)||0)+50;
+      s.skin=r.reward;
+    }else{
+      if(g.blocks)for(const [id,n] of Object.entries(g.blocks))s.inv[id]=(s.inv[id]||0)+n;
+      if(g.coins)s.coins=(Number(s.coins)||0)+g.coins;
+      if(g.tool)s.tool=g.tool;
+      if(g.skin)s.skin=g.skin;
+      if(g.pet)s.pet=g.pet;
+      if(g.world==='sky')s.unlockedSky=true;
+      if(!g.blocks&&!g.coins){s.owned[item.id]=true;s.eventOwned[item.id]=true;}
+    }
+    s.eventReceipts[r.id]={sku:r.sku,...(r.reward?{reward:r.reward}:{})};
+    return true;
+  }
+
   const QUESTS = [
     { id: 'mine50',   icon: '⛏️', name: 'Mine 50 blocks',        goal: 50,  stat: 'mined',  reward: 50 },
     { id: 'mine300',  icon: '⛏️', name: 'Mine 300 blocks',       goal: 300, stat: 'mined',  reward: 200 },
@@ -650,7 +682,7 @@
       inv: { 2: 32, 7: 16, 8: 8, 3: 16, 5: 4, 102: 3 },
       stats: { mined: 0, placed: 0, diamonds: 0, gold: 0, logs: 0, booms: 0, chests: 0, cave: 0, kings: 0, stars: 0 },
       tutorialDone: false, chestDay: '', hp: 20, hunger: 20, xp: 0,
-      expedition: null, dailyStreak: 0, questsDone: {}, lastDaily: '', owned: {}, sound: true,
+      expedition: null, dailyStreak: 0, questsDone: {}, lastDaily: '', owned: {}, eventReceipts:{}, eventOwned:{}, sound: true,
     };
   }
 
@@ -658,6 +690,6 @@
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
-           raycast, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
+           raycast, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
 
