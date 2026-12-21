@@ -438,11 +438,11 @@ function canine(g,legend){
 }
 function loadout(g){
  const c=camp(),u=g.userData;
- if(c.armor){
+ if(c.armor||c.shield){
   const metal=[0,0x8e94a5,0xd4e7ef,0x45d9ec][c.armor];
-  g.add(box(.59,.43,.35,metal,0,1.1,0));
+  if(c.armor)g.add(box(.59,.43,.35,metal,0,1.1,0));
   if(c.armor>=2)g.add(box(.56,.19,.56,metal,0,1.83,0));
-  if(c.armor>=3)u.armL.add(box(.12,.59,.48,metal,-.13,-.39,.12),box(.14,.33,.32,0x24315a,-.14,-.39,.12));
+  if(shieldReady())u.armL.add(box(.12,.59,.48,metal||0xae783e,-.13,-.39,.12),box(.14,.33,.32,0x24315a,-.14,-.39,.12));
  }
  if(c.back==='cape'&&S.owned.dusk_cape){const cape=box(.6,1,.04,0xa31f53,0,.9,-.25);cape.rotation.x=.15;g.add(cape)}
  if(c.back==='wings'&&S.owned.sky_wings)for(const s of [-1,1])for(let i=0;i<4;i++){
@@ -506,6 +506,20 @@ function winterSpot(x,z,tree=false){
  }
  return new THREE.Vector3(cx+.5,surfaceY(cx,cz),cz+.5);
 }
+// Merge opaque voxel parts into one instanced draw per group on mobile.
+function packWinter(group){
+ const parts=group.children.filter(o=>o.isMesh&&!o.isInstancedMesh&&!o.material.transparent&&o.geometry.type==='BoxGeometry'&&!o.material.emissive?.getHex());
+ if(parts.length<2)return;
+ const batch=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshLambertMaterial(),parts.length);
+ parts.forEach((part,i)=>{
+  const {width,height,depth}=part.geometry.parameters;
+  part.updateMatrix();
+  batch.setMatrixAt(i,part.matrix.clone().scale(new THREE.Vector3(width,height,depth)));
+  batch.setColorAt(i,part.material.color);
+  group.remove(part);part.geometry.dispose();part.material.dispose();
+ });
+ group.add(batch);
+}
 function holidayTree(){
  const g=new THREE.Group(),s=world.spawn;
  g.position.copy(winterSpot(s.x+6,s.z+5,true));
@@ -533,7 +547,7 @@ function holidayTree(){
   star.rotation.z=a;star.material.emissive.setHex(0xffb521);g.add(star);
   const cross=star.clone();cross.rotation.z=a+Math.PI/2;g.add(cross);
  }
- winterRoot.add(g);
+ packWinter(g);winterRoot.add(g);
 }
 function winterParcel(i,point){
  const g=new THREE.Group(),colour=[0xcc183f,0x066dbb,0x00875c,0x953ac3,0xe74828][i];
@@ -547,7 +561,7 @@ function winterParcel(i,point){
  g.add(box(.16,.81,1,0xffda62,0,.026,0),box(1,.81,.16,0xffda62,0,.026,0));
  const light=new THREE.Mesh(new THREE.BoxGeometry(.095,6,.095),new THREE.MeshBasicMaterial({color:0xffe491,transparent:true,opacity:.65,depthWrite:false}));
  light.position.y=3.62;g.add(light);
- winterRoot.add(g);winterBoxes.push({g,i,point});
+ packWinter(g);winterRoot.add(g);winterBoxes.push({g,i,point});
 }
 function rebuildWinter(){
  if(winterRoot){
@@ -829,8 +843,73 @@ function adventureUI({box,btn,el,note,title,trade,done}){
  btn(box,'⚙️ Settings',()=>survival('Settings'));
  btn(box,'🎣 Fishing & taming',()=>survival('Fishing'));
 }
-function settingsUI({box,btn,title,done}){
+// Response presets apply to both camera modes. Keep vertical aim unchanged.
+const motionProfiles={
+ classic:{turn:1,side:1,dead:.14},
+ quick:{turn:1.30,side:1.16,dead:.085},
+ swift:{turn:1.55,side:1.28,dead:.07}
+};
+function motionProfile(){
+ const key=camp().motion;
+ return Object.hasOwn(motionProfiles,key)?motionProfiles[key]:motionProfiles.quick;
+}
+function stickForce(mag,profile){
+ const v=Math.max(0,Math.min(1,(mag-profile.dead)/(1-profile.dead)));
+ return profile===motionProfiles.classic?v*v*(3-2*v):v*(1.24-.24*v);
+}
+let careful=false;
+function setCareful(active){
+ careful=!!active&&!player.fly;
+ const btn=$('btn-careful');
+ btn.setAttribute('aria-pressed',String(careful));
+ btn.textContent=careful?'✓ SNEAK':'SNEAK';
+ if(careful)sprinting=false;
+}
+function shieldReady(){return !!camp().shield||camp().armor>=3}
+function canGuard(attacker){
+ if(!attacker||!careful||player.fly||!shieldReady()||breakHeld||keys.KeyX)return false;
+ const dx=attacker.x-player.pos.x,dz=attacker.z-player.pos.z;
+ return -(dx*Math.sin(player.yaw)+dz*Math.cos(player.yaw))>=Math.hypot(dx,dz)*.34;
+}
+function safeStep(axis,delta){
+ const {x,y,z}=player.pos;
+ const nx=axis==='x'?x+delta:x,nz=axis==='z'?z+delta:z;
+ for(const a of [-.21,.21])for(const b of [-.21,.21])
+  if(solidAt(nx+a,y-.09,nz+b))return true;
+ return false;
+}
+function runesUI(c,title,note,btn,box,trade,done){
+ title('Rune bench');
+ note('Use crystals to learn a rune. Only one can be active at a time.');
+ c.runes??={};
+ for(const [id,label,needs] of [
+  ['pulse','Pulse · +25% pickaxe speed',{20:3,105:1}],
+  ['echo','Echo · every fourth ore drops double',{20:4,106:1}],
+  ['drift','Drift · half fall damage',{20:2,109:3}]
+ ]){
+  if(c.runes[id])btn(box,(c.rune===id?'✓ ':'')+label,()=>{c.rune=id;done()},c.rune===id);
+  else trade(label,needs,()=>{c.runes[id]=true;c.rune=id});
+ }
+ if(c.rune)btn(box,'Unequip rune',()=>{c.rune='';done()});
+}
+function mineBoost(){
+ return camp().rune==='pulse'&&S.tool!=='hand'&&!camp().weapon?1.25:1;
+}
+function oreYield(id){
  const c=camp();
+ if(c.rune!=='echo'||S.tool==='hand'||c.weapon||id<10||id>13)return 1;
+ c.echoCount=((c.echoCount||0)+1)%4;
+ return c.echoCount===0?2:1;
+}
+function settingsUI({box,btn,title,note,done}){
+ const c=camp();
+ title('Movement & turning');
+ note('Classic restores the original response. Quick and Swift speed up sideways movement and horizontal swipes.');
+ for(const [key,label] of [['classic','Classic'],['quick','Quick · default'],['swift','Swift']]){
+  const active=motionProfile()===motionProfiles[key];
+  btn(box,(active?'✓ ':'')+label,()=>{c.motion=key;done()},active);
+ }
+ note('SNEAK slows walking and stops you at edges. With a shield, face enemies to block while you are not attacking.');
  title('Appearance & controls');
  for(const [id,key,label] of [['sky_wings','wings','Sky wings'],['dusk_cape','cape','Dusk cape']])if(S.owned[id])btn(box,(c.back===key?'Remove ':'Wear ')+label,()=>{c.back=c.back===key?'':key;done()});
  if(S.owned.vip_aura)btn(box,'Gold name & aura · '+(c.vip?'on':'off'),()=>{c.vip=!c.vip;done()});
@@ -1008,7 +1087,7 @@ function survival(tab='Explore'){
  };
  if(room&&tab!=='Realms'){title('Creative realm');btn(box,'Manage realm or leave',()=>survival('Realms'));return;}
  if(tab==='Fishing')fishingPanel({box,btn,el,note,title,done});
- if(tab==='Settings')settingsUI({box,btn,title,done});
+ if(tab==='Settings')settingsUI({box,btn,title,note,done});
  if(tab==='Trail')adventureUI({box,btn,el,note,title,trade,done});
  if(tab==='Explore'){
   note('Trail shows your map and home. Change button sizes under Settings.');
@@ -1036,9 +1115,12 @@ function survival(tab='Explore'){
   }
   trade('Arrows ×12',{3:1,101:2},()=>addInv(108,12,true));
   if((c.armor||0)<3)trade('Upgrade armour',{105:2+(c.armor||0)*2},()=>c.armor=(c.armor||0)+1);
+  if(!shieldReady())trade('Forge shield · use SNEAK to guard',{7:5,105:2},()=>c.shield=true);
+  else note('Shield equipped · face an enemy in SNEAK to block frontal hits.');
   btn(box,'Use pickaxe',()=>{c.weapon='';done()});
   if(S.owned.aurora_pick)btn(box,'Aurora pickaxe finish · '+(c.finish?'on':'off'),()=>{c.finish=!c.finish;heldKey='';refreshAvatar();done()});
  }
+ if(tab==='Forge')runesUI(c,title,note,btn,box,trade,done);
  if(tab==='Farm'){
   title('Homestead · '+c.flock+' sheep');note('Wheat '+(S.inv[107]||0)+' · wool '+(S.inv[109]||0)+' · '+S.coins+' coins');
   const now=Date.now();
@@ -2065,9 +2147,11 @@ function addXp(n) {
   }
   refreshHUD();
 }
-function damage(n, why) {
+function damage(n, why, attacker) {
   if(room||n<=0)return; n=Math.ceil(n*(1-(camp().armor||0)*.16));
   if (n <= 0 || hurtCd > 0 || player.fly) return;
+  if(canGuard(attacker)){hurtCd=.65;sfx.pop();toast('🛡 Blocked',750);return}
+  if(why==='fall'&&camp().rune==='drift')n=Math.ceil(n/2);
   hurtCd = 0.7;
   S.hp = Math.max(0, (S.hp ?? 20) - n);
   sfx.hurt();
@@ -2183,7 +2267,7 @@ function lookDir() {
     Math.sin(player.pitch),
     -Math.cos(player.yaw) * Math.cos(player.pitch));
 }
-function eyePos() { return new THREE.Vector3(player.pos.x, player.pos.y + 1.62, player.pos.z); }
+function eyePos() { return new THREE.Vector3(player.pos.x, player.pos.y + (careful&&!player.fly?1.35:1.62), player.pos.z); }
 function aimedAt(pos) {   // combat-fix-v1: generous aim cone, like King bonk
   const d = lookDir();
   const to = Math.atan2(player.pos.x - pos.x, player.pos.z - pos.z);
@@ -2253,7 +2337,7 @@ function breakBlock(hit) {
   setB(hit.x, hit.y, hit.z, 0);
   burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_COLOR[hit.id] || 0x999999, 16, 3.4);
   sfx.break(matOf(hit.id)); triggerSwing(true); // swing-fix-v1: final chop (flowers too)
-  addInv(def.drop || hit.id, 1);
+  const drops=oreYield(hit.id);addInv(def.drop || hit.id,drops);
   if ((hit.id === 6 || hit.id === 21 || hit.id === 22) && Math.random() < 0.16) {
     addInv(102, 1, true); toast('🍎 Apple dropped! Tap EAT when hungry');
   }
@@ -2264,7 +2348,7 @@ function breakBlock(hit) {
   if (hit.id === 5) S.stats.logs++;
   if (def.coins) {
     S.coins += def.coins;
-    toast('+' + def.coins + ' 🪙 ' + def.name + '!');
+    toast((drops===2?'Echo ×2 · ':'')+'+' + def.coins + ' 🪙 ' + def.name + '!');
     if (hit.id === 13 || hit.id === 12) sfx.rare(); else sfx.coin();
   }
   refreshHUD(); save(); checkQuests(); referralCheck();
@@ -2297,7 +2381,7 @@ function placeBlock() {
 
 // ---- input -------------------------------------------------------------------
 const keys = {};
-addEventListener('keydown', e => { if(e.target?.matches?.('input,textarea,select,[contenteditable]')||document.querySelector('.sheet.open'))return; keys[e.code] = true; if (e.code === 'KeyF') toggleFly(); if (e.code === 'KeyV') toggleCam(); });
+addEventListener('keydown', e => { if(e.target?.matches?.('input,textarea,select,[contenteditable]')||document.querySelector('.sheet.open'))return; keys[e.code] = true; if(e.code==='KeyC'&&!e.repeat&&!player.fly)setCareful(!careful); if (e.code === 'KeyF') toggleFly(); if (e.code === 'KeyV') toggleCam(); });
 addEventListener('keyup', e => keys[e.code] = false);
 let joyVec = { x: 0, y: 0 }, joyId = null, sprinting = false, lastJoyTap = 0;
 const joy = $('joy'), knob = $('joyknob');
@@ -2310,9 +2394,8 @@ function joyMove(e) {
   knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
   let jx = dx / max, jy = dy / max;
   const mag = Math.hypot(jx, jy);
-  if (mag < 0.14) { jx = 0; jy = 0; }              // deadzone
-  else { const scaled = Math.min(1, (mag - 0.14) / 0.86); const curve = scaled * scaled * (3 - 2 * scaled);
-         jx = jx / mag * curve; jy = jy / mag * curve; }  // analog speed curve
+  const force=stickForce(mag,motionProfile());
+  if(!force){jx=0;jy=0}else{jx=jx/mag*force;jy=jy/mag*force}
   joyVec = { x: jx, y: jy };
   if (jy < -0.82 && sprintArmed) sprinting = true;
 }
@@ -2360,7 +2443,7 @@ const lookPointers = new Map();   // pointer key -> {x, y}
 let lastPointerLookAt = 0;
 function rotateLook(dx, dy) {
   if (yawT === null) { yawT = player.yaw; pitchT = player.pitch; }
-  yawT -= dx * 0.0046;
+  yawT -= dx * 0.0046 * motionProfile().turn;
   pitchT -= dy * 0.0046;
   pitchT = Math.max(-1.45, Math.min(1.45, pitchT));
 }
@@ -2523,7 +2606,7 @@ pressBtn('btn-place',
 pressBtn('btn-fly-up', () => flyUpHeld = true, () => flyUpHeld = false, null, 20000);
 pressBtn('btn-fly-down', () => flyDownHeld = true, () => flyDownHeld = false, null, 20000);
 function toggleFly() {
-  player.fly = !player.fly;
+  player.fly = !player.fly;setCareful(false);
   player.vel.y = player.fly ? 3.2 : 0;   // visible lift so FLY clearly does something
   $('btn-fly').classList.toggle('on', player.fly);
   $('fly-label').textContent = player.fly ? 'FLY ON' : 'FLY OFF';
@@ -2534,6 +2617,11 @@ function toggleFly() {
 }
 pressBtn('btn-fly', () => toggleFly());
 pressBtn('btn-eat', () => eatFood());
+pressBtn('btn-careful',()=>{
+ if(player.fly)return toast('Land before sneaking');
+ setCareful(!careful);
+ if(careful)toast(shieldReady()?'Edge protection · shield up':'Edge protection on',1000);
+});
 function toggleCam() {
   thirdPerson = !thirdPerson; hero.visible = thirdPerson;
   try { localStorage.setItem('blockcraft_camera', thirdPerson ? 'third' : 'first'); } catch {}
@@ -3133,7 +3221,7 @@ function updateEvents(dt, sunH, now) {
         const squash = 1 + Math.sin(Math.max(0, k.hop) * Math.PI) * 0.12;
         k.g.scale.set(squash, 2 - squash, squash);
         if (dist < (k.warden?2.45:1.9) && jumpH < 0.3 && k.hitCd <= 0) {
-          if(k.warden)damage(k.hp<16?6:4,'warden');player.vel.y = 9.5; k.hitCd = 1.2; sfx.pop();
+          if(k.warden)damage(k.hp<16?6:4,'warden',k.g.position);player.vel.y = 9.5; k.hitCd = 1.2; sfx.pop();
           toast('👑 King Slime BOUNCE! Bonk him with ⛏️ MINE!');
           if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('heavy');
         }
@@ -3859,15 +3947,18 @@ function step(now) {
   if (keys.KeyA || keys.ArrowLeft) mx -= 1;
   if (keys.KeyD || keys.ArrowRight) mx += 1;
   const movingPre = Math.hypot(mx, mz) > 0.12;
-  const sprint = (keys.ShiftLeft || sprinting) && mz < -0.3 ? 1.65 : 1;
-  const speed = (player.fly ? 11 : 5.4) * sprint * (player.fly ? 1 : L.outfitBonus(S).speed);
+  const sneaking=careful&&!player.fly;
+  const sprint = !sneaking&&(keys.ShiftLeft || sprinting) && mz < -0.3 ? 1.65 : 1;
+  mx*=sneaking?1:motionProfile().side;
+  const speed = (sneaking?2.1:player.fly ? 11 : 5.4) * sprint * (player.fly ? 1 : L.outfitBonus(S).speed);
   const targetFov = sprint > 1 && movingPre ? 79 : 72;
   if (Math.abs(camera.fov - targetFov) > 0.2) {
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 7);
     camera.updateProjectionMatrix();
   }
   if (yawT !== null) {  // smoothed look
-    player.yaw += (yawT - player.yaw) * Math.min(1, dt * 22);
+    const follow=motionProfile()===motionProfiles.classic?Math.min(1,dt*22):1-Math.exp(-62*dt);
+    player.yaw += (yawT - player.yaw) * follow;
     player.pitch += (pitchT - player.pitch) * Math.min(1, dt * 22);
   }
   const sin = Math.sin(player.yaw), cos = Math.cos(player.yaw);
@@ -3898,6 +3989,7 @@ function step(now) {
   player.onGround = false;
   const wasGround = step._ground;
   const tryMove = (axis, amt) => {
+    if(sneaking&&wasGround&&!swim&&player.vel.y<=0&&amt&&!safeStep(axis,amt))return;
     if (moveAxis(axis, amt)) return;
     // auto-step up 1 block (Minecraft-style) when walking into a ledge;
     // never while ascending, so it cannot cancel a jump (jump-fix-v3)
@@ -3995,8 +4087,9 @@ function step(now) {
     u.legL.rotation.x = sw; u.legR.rotation.x = -sw;
     const jump=!player.onGround&&!player.fly;
     if(jump){u.legL.rotation.x=.46;u.legR.rotation.x=-.38}
-    u.armL.rotation.x = jump?-.96:-sw;poseTool(u,sw,swingAmt);
-    hero.rotation.x=moving&&sprint>1?0.12:0;
+    u.armL.rotation.x = sneaking&&shieldReady()&&!breakHeld&&!keys.KeyX?-1.48:jump?-.96:-sw;poseTool(u,sw,swingAmt);
+    hero.rotation.x=sneaking?.2:moving&&sprint>1?.12:0;
+    hero.scale.y=sneaking?.87:1;
     hero.position.y+=moving&&!jump?Math.abs(sw)*.07:0;
     u.head.rotation.x=-player.pitch*.38;
   } else {
@@ -4049,7 +4142,7 @@ function step(now) {
     const def = L.BLOCKS[hit.id];
     if (def.hard === Infinity) { toast('🪨 ' + def.name + ' is unbreakable'); breakProgress = 0; }
     else {
-      breakProgress += dt * toolDef().speed * L.outfitBonus(S).mining / def.hard;
+      breakProgress += dt * mineBoost() * toolDef().speed * L.outfitBonus(S).mining / def.hard;
       if (Math.random() < dt * 14) {
         sfx.hit(matOf(hit.id)); triggerSwing();
         burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_COLOR[hit.id] || 0x999999, 3, 1.6);
@@ -4128,7 +4221,7 @@ function step(now) {
         m.g.position.y = surfaceY(m.g.position.x, m.g.position.z) + jumpH;
         m.g.rotation.y = m.dir;
         if (dist < 1.15 && jumpH < 0.25 && Math.abs(player.pos.y-m.g.position.y)<1.5) { // bounce the player, friendly
-          if(species!=='Slime'||m.g.userData.thorn){damage(species==='Zombie'?4:3,species);combatUntil=performance.now()+8000;}
+          if(species!=='Slime'||m.g.userData.thorn){damage(species==='Zombie'?4:3,species,m.g.position);combatUntil=performance.now()+8000;}
           if(species==='Slime'){player.vel.y=7;sfx.pop();toast('🟢 Slime bounce!')}
           m.g.position.x -= Math.sin(m.dir) * 2; m.g.position.z -= Math.cos(m.dir) * 2;
         }
