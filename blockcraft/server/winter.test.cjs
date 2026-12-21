@@ -1,0 +1,33 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const L=require('../logic.js');
+const first=Date.parse('2026-12-20T23:00:00Z'),day=86400000;
+test('Budapest midnight controls the winter hunt and rejects stale buttons',()=>{
+ const s=L.defaultState();
+ assert.equal(L.winterDay(first-1),0);
+ assert.equal(L.winterDay(first),1);
+ assert.equal(L.winterDay(first+14*day-1),14);
+ assert.equal(L.winterDay(first+14*day),0);
+ assert.equal(L.winterReward(s,1,5,first+day),null);
+ assert.equal(L.winterReward(s,14,0,first+14*day),null);
+ assert.equal(L.winterReward(s,1,6,first),null);
+});
+test('daily login, pickups, reload, permanent outfit and repeat rewards',()=>{
+ let s=L.defaultState();const apples=s.inv[102];
+ assert.ok(L.winterReward(s,1,5,first));
+ assert.equal(L.winterReward(s,1,5,first),null);
+ assert.equal(s.inv[102],apples+3);
+ for(const i of [4,1,0,3])assert.ok(L.winterReward(s,1,i,first));
+ s=JSON.parse(JSON.stringify(s));
+ assert.equal(L.winterReward(s,1,3,first),null);
+ assert.equal(L.winterProgress(s,first).count,4);
+ assert.equal(L.winterReward(s,1,2,first).unlock,true);
+ assert.equal(s.coins,250);
+ assert.equal(L.winterProgress(s,first+day).count,0);
+ for(let i=0;i<5;i++)assert.equal(L.winterReward(s,2,i,first+day).unlock,false);
+ assert.equal(s.coins,450);
+ assert.ok(L.ownsOutfit(s,'holly'));
+ assert.equal(L.winterProgress(s,first+14*day),null);
+ assert.ok(L.ownsOutfit(s,'holly'));
+});

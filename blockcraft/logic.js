@@ -705,7 +705,43 @@
     };
   }
 
-  return { mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
+  // Both boundaries are winter dates in Budapest (UTC+1).
+  const winterStart=Date.parse('2026-12-21T00:00:00+01:00');
+  const winterEnd=Date.parse('2027-01-04T00:00:00+01:00');
+  function winterDay(now=Date.now()){
+    return now>=winterStart&&now<winterEnd?1+Math.floor((now-winterStart)/86400000):0;
+  }
+  function winterProgress(s,now=Date.now()){
+    const day=winterDay(now);
+    if(!day)return null;
+    const event=s.winter26??={days:{},track:false};
+    const daily=event.days[day]??={mask:0,opened:false};
+    const count=[1,2,4,8,16].filter(bit=>daily.mask&bit).length;
+    return {day,count,daily,event};
+  }
+  function winterReward(s,day,slot,now=Date.now()){
+    const state=winterProgress(s,now);
+    if(!state||state.day!==day||!Number.isInteger(slot)||slot<0||slot>5)return null;
+    const d=state.daily;
+    if(slot===5){
+      if(d.opened)return null;
+      d.opened=true;
+      s.coins+=50;
+      s.inv[102]=(s.inv[102]||0)+3;
+      return {coins:50,apples:3};
+    }
+    const bit=1<<slot;
+    if(d.mask&bit)return null;
+    d.mask|=bit;
+    const complete=d.mask===31;
+    const unlock=complete&&!s.owned.skin_holly;
+    if(unlock)s.owned.skin_holly=true;
+    const coins=complete?120:20;
+    s.coins+=coins;
+    return {coins,unlock,complete,count:state.count+1};
+  }
+
+  return { winterDay, winterProgress, winterReward, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
