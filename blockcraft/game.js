@@ -476,7 +476,166 @@ function nearWater(){
 }
 const huMenus=/^hu/i.test(tg?.initDataUnsafe?.user?.language_code||globalThis.navigator?.language||'');
 const menuText=(hu,en)=>huMenus?hu:en;
+// Winter lights live outside the voxel data. Nothing is written to players' builds.
+let winterRoot=null,winterBoxes=[],winterDate=0,winterTick=0,treeLights=null;
+function winterSpot(x,z,tree=false){
+ const cx=Math.max(5,Math.min(L.W-6,Math.floor(x))),cz=Math.max(5,Math.min(L.D-6,Math.floor(z)));
+ for(let r=0;r<=10;r++)for(let dx=-r;dx<=r;dx++)for(let dz=-r;dz<=r;dz++){
+  if(Math.max(Math.abs(dx),Math.abs(dz))!==r)continue;
+  const i=cx+dx,k=cz+dz;
+  if(i<3||k<3||i>=L.W-3||k>=L.D-3)continue;
+  const y=surfaceY(i,k);
+  if(![1,2,3,4,19,26].includes(getB(i,y-1,k))||getB(i,y,k))continue;
+  if(tree&&[[-1,0],[1,0],[0,1],[0,-1]].some(([a,b])=>Math.abs(surfaceY(i+a,k+b)-y)>1))continue;
+  return new THREE.Vector3(i+.5,y,k+.5);
+ }
+ return new THREE.Vector3(cx+.5,surfaceY(cx,cz),cz+.5);
+}
+function holidayTree(){
+ const g=new THREE.Group(),s=world.spawn;
+ g.position.copy(winterSpot(s.x+6,s.z+5,true));
+ g.add(box(.66,2,.66,0x71412e,0,1,0));
+ for(let i=0;i<5;i++){
+  const w=4.4-i*.78,y=1.6+i*.91;
+  const leaf=box(w,1.05,w,i%2?0x147058:0x0b5345,0,y,0);
+  const frost=box(w+.04,.14,w+.04,0xe1f8ff,0,y+.54,0);
+  g.add(leaf,frost);
+ }
+ const bulbs=[];
+ for(let i=0;i<40;i++){
+  const tier=Math.floor(i/8),side=Math.floor(i%8/2),r=2.24-tier*.39;
+  const a=side*Math.PI/2,b=(i%2?1:-1)*r*.57;
+  bulbs.push([Math.cos(a)*r+Math.sin(a)*b,1.67+tier*.91+.16*(i%2),Math.sin(a)*r-Math.cos(a)*b]);
+ }
+ treeLights=new THREE.InstancedMesh(new THREE.BoxGeometry(.21,.21,.21),new THREE.MeshBasicMaterial(),bulbs.length);
+ bulbs.forEach(([x,y,z],i)=>{
+  treeLights.setMatrixAt(i,new THREE.Matrix4().makeTranslation(x,y,z));
+  treeLights.setColorAt(i,new THREE.Color([0xff335b,0xffcf43,0x48faff,0xff833c,0xffffff][i%5]));
+ });
+ g.add(treeLights);
+ for(const a of [0,Math.PI/4]){
+  const star=box(.23,1.24,.23,0xffd564,0,6.45,0);
+  star.rotation.z=a;star.material.emissive.setHex(0xffb521);g.add(star);
+  const cross=star.clone();cross.rotation.z=a+Math.PI/2;g.add(cross);
+ }
+ winterRoot.add(g);
+}
+function winterParcel(i,point){
+ const g=new THREE.Group(),colour=[0xcc183f,0x066dbb,0x00875c,0x953ac3,0xe74828][i];
+ g.position.copy(point);
+ const cube=box(.89,.73,.89,colour,0,0,0);cube.material.emissive.setHex(0x29121a);
+ g.add(cube,box(.97,.16,.97,colour,0,.32,0));
+ for(const sign of [-1,1]){
+  const bow=box(.32,.16,.17,0xffda62,sign*.15,.54,0);
+  bow.rotation.z=sign*.54;g.add(bow);
+ }
+ g.add(box(.16,.81,1,0xffda62,0,.026,0),box(1,.81,.16,0xffda62,0,.026,0));
+ const light=new THREE.Mesh(new THREE.BoxGeometry(.095,6,.095),new THREE.MeshBasicMaterial({color:0xffe491,transparent:true,opacity:.65,depthWrite:false}));
+ light.position.y=3.62;g.add(light);
+ winterRoot.add(g);winterBoxes.push({g,i,point});
+}
+function rebuildWinter(){
+ if(winterRoot){
+  scene.remove(winterRoot);
+  winterRoot.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();if(o.isInstancedMesh)o.dispose()}});
+ }
+ winterRoot=null;winterBoxes=[];treeLights=null;
+ const p=L.winterProgress(S);winterDate=p?.day||0;
+ $('btn-quests').classList.toggle('yuletide',!!p);
+ if(!p||S.worldKind!=='meadow'||room)return;
+ winterRoot=new THREE.Group();scene.add(winterRoot);holidayTree();
+ const rand=L.mulberry32(62000+p.day),start=rand()*Math.PI*2;
+ for(let i=0;i<5;i++){
+  if(p.daily.mask&(1<<i))continue;
+  const angle=start+2*Math.PI*i/5,r=12+i*4+rand()*2;
+  winterParcel(i,winterSpot(world.spawn.x+Math.sin(angle)*r,world.spawn.z+Math.cos(angle)*r));
+ }
+ if(weather==='clear'){setWeather('snow');weatherT=42}
+}
+function winterGuide(){
+ if(!winterBoxes.length||!S.winter26?.track||room)return false;
+ const p=player.pos;
+ let best=Infinity,dir=0;
+ for(const {point} of winterBoxes){
+  const x=point.x-p.x,z=point.z-p.z,d=Math.hypot(x,z);
+  if(d<best){best=d;dir=Math.atan2(x,-z)+player.yaw}
+ }
+ const arrow=['↑','↗','→','↘','↓','↙','←','↖'][((Math.round(dir*4/Math.PI)%8)+8)%8];
+ const label='🎁 '+(5-winterBoxes.length)+'/5   ·   '+arrow+' '+Math.ceil(best)+menuText(' blokk',' blocks')+'   ·   🎄';
+ if($('goal').textContent!==label)$('goal').textContent=label;
+ return true;
+}
+function updateWinter(now){
+ if(treeLights)treeLights.material.color.setScalar(.78+.22*Math.sin(now*.004));
+ for(const {g,point,i} of winterBoxes){g.rotation.y=now*.001+i;g.position.y=point.y+.89+.14*Math.sin(now*.003+i)}
+ if(now<winterTick)return;
+ winterTick=now+180;
+ if(winterDate!==L.winterDay()){
+  if(winterRoot&&weather==='snow')setWeather('clear');
+  rebuildWinter();refreshHUD();
+ }
+ if(!winterRoot)return;
+ for(const entry of winterBoxes){
+  const {point,g,i}=entry;
+  const dist=Math.hypot(player.pos.x-point.x,player.pos.z-point.z);
+  if(dist<8)point.y=surfaceY(point.x,point.z);
+  if(dist>1.85||Math.abs(player.pos.y-point.y)>2.35)continue;
+  const reward=L.winterReward(S,winterDate,i);
+  if(!reward)continue;
+  g.visible=false;winterBoxes.splice(winterBoxes.indexOf(entry),1);
+  saveNow();refreshHUD();sfx.chest();
+  burst(point.x,point.y+1,point.z,0xffd15a,28,4);
+  banner('🎁 '+reward.count+'/5 · +'+reward.coins+' 🪙');
+  if(reward.complete){
+   [659,988,880,1175,1319,1568].forEach((freq,j)=>setTimeout(()=>tone(freq,.32,'sine',.13),180+j*115));
+   burst(point.x,point.y+2,point.z,0x68ffdc,24,4);
+  }
+  if(reward.unlock)toast(menuText('🎄 Ünnepi futár feloldva! 🏆 → Felveszem','🎄 Holly Courier unlocked! 🏆 → Equip'),5500);
+  break;
+ }
+ winterGuide();
+}
+function winterCard(body){
+ const p=L.winterProgress(S);if(!p)return;
+ const tr=menuText,card=document.createElement('section');
+ card.className='profile-card winter-card';body.appendChild(card);
+ function row(kind,text){const e=document.createElement(kind);e.textContent=text;card.appendChild(e);return e}
+ function action(label,fn,disabled=false){
+  const b=row('button',label);b.className='profile-action';b.disabled=disabled;b.onclick=fn;
+ }
+ row('small',tr('DEC. 21. – JAN. 3.   •   ','DEC 21 – JAN 3   •   ')+p.day+'/14');
+ row('h3',tr('🎄 Az elveszett csomagok','🎄 Lost presents'));
+ row('p',tr('Keresd az arany fényoszlopokat a kezdőréten. Sétálj a csomagokhoz! Egyenként 20 érme jár, mind az ötért még 100.','Follow the golden beams in the meadow and walk up to the gifts. Earn 20 coins each and 100 extra for all five.'));
+ row('strong',Array.from({length:5},(_,i)=>p.daily.mask&(1<<i)?'✅':'🎁').join(' ')+'   '+p.count+'/5');
+ if(!p.daily.opened)action(tr('Napi ajándék · 50 🪙 + 3 🍎','Daily gift · 50 🪙 + 3 🍎'),()=>{
+  if(!L.winterReward(S,p.day,5))return renderQuests();
+  saveNow();refreshAll();sfx.chest();renderQuests();banner('+50 🪙  +3 🍎');
+ });
+ else row('p',tr('✓ A mai ajándék a tiéd.','✓ Daily gift collected.'));
+ if(p.count<5){
+  if(room)row('p',tr('Lépj ki a privát világból a vadászathoz.','Leave the private realm to hunt.'));
+  else action(S.worldKind!=='meadow'?tr('Utazás a kezdőrétre','Travel to meadow'):tr('Keresés a nyíllal','Track nearest present'),()=>{
+   if(L.winterDay()!==p.day)return renderQuests();
+   p.event.track=true;if(S.worldKind!=='meadow')loadWorld('meadow');
+   refreshHUD();save();closeSheets();
+  });
+  if((p.event.track||(!p.daily.opened&&!p.daily.dailyIgnored))&&winterRoot)action(tr('Nyíl helyett napi küldetések','Show expeditions instead'),()=>{p.event.track=false;p.daily.dailyIgnored=true;refreshHUD();save();closeSheets()});
+ }
+ const preview=row('div','');preview.className='winter-prize';
+ preview.innerHTML=outfitPreview(SKINS.holly);
+ const name=document.createElement('b');name.textContent=tr('Ünnepi futár','Holly Courier');preview.appendChild(name);
+ if(S.owned.skin_holly)action(S.skin==='holly'?tr('✓ Rajtad van','✓ Equipped'):tr('Felveszem','Equip'),()=>{
+  S.skin='holly';refreshAvatar();persistWardrobe();renderQuests();sfx.pop();
+ },S.skin==='holly');
+ else row('p',tr('Gyűjts össze 5 csomagot egy nap alatt. A ruha végleg a tiéd!','Collect all five in one day to keep this outfit permanently.'));
+ row('p',tr('Új csomagok budapesti éjfélkor.','New presents at midnight in Budapest.'));
+}
 function survivalTabs(body,tab){
+ if(L.winterDay()){
+  const b=document.createElement('button');b.className='profile-action winter-link';
+  b.textContent=menuText('🎄 Karácsonyi kincsvadászat  ›','🎄 Christmas treasure hunt  ›');
+  b.onclick=()=>{renderQuests();openSheet('sheet-quests')};body.appendChild(b);
+ }
  const nav=document.createElement('nav');nav.className='shop-tabs survival-tabs';
  nav.setAttribute('aria-label',menuText('Játékmenük','Survival menus'));
  const choices=room?[['Realms','🏰','Csapat']]:[
@@ -1060,7 +1219,7 @@ function loadWorld(kind) {
   rebuildMesh();
   player.pos.set(world.spawn.x, world.spawn.y, world.spawn.z);
   player.vel.set(0, 0, 0);
-  mpPill();spawnMobs();showBed();controls();
+  mpPill();spawnMobs();showBed();controls();rebuildWinter();refreshHUD();
   spawnNPCs();
   if (king) { scene.remove(king.g); king = null; }
   if (fallStar) { scene.remove(fallStar.g); fallStar = null; }
@@ -1123,6 +1282,7 @@ let airLeft = 20, airToastShown = false;   // friendly air: no drowning death
 
 // ---- character (third-person toggle / pet / mobs) -------------------------
 const SKINS = {
+  holly:{shirt:0xc41c3f,pants:0x183f38,skin:0xdfa678,hat:0xc41c3f,trim:0xffe6a3,rarity:'common',name:'Holly Courier'},
   solstice:{shirt:0x287a95,pants:0x182849,skin:0xbd8053,hat:0xffae33,trim:0xaffbff},
   comet:{shirt:0x193568,pants:0x13182f,skin:0xe9b38a,hat:0x24f7ff},
   default: { shirt: 0x2196f3, pants: 0x37474f, skin: 0xf2c79b, hat: null },
@@ -1201,6 +1361,12 @@ function makeCharacter(skinId, toolTier, appearance='default') {
   const eyeL = box(0.07, 0.09, 0.02, 0x212121, -0.11, 1.62, 0.24);
   const eyeR = box(0.07, 0.09, 0.02, 0x212121, 0.11, 1.62, 0.24);
   g.add(legL, legR, torso, armL, armR, head, eyeL, eyeR);
+  if(skinId==='holly'){
+   g.add(box(.56,.09,.56,0xfff8ea,0,1.81,0),box(.37,.15,.37,0xea254a,.04,1.98,0),
+    box(.16,.16,.16,0xffffff,.25,2.06,0),box(.59,.12,.37,0x0c785b,0,1.31,0),
+    box(.14,.37,.075,0x149a72,.14,1.13,-.19),box(.58,.095,.33,0x2d1f24,0,.91,0),
+    box(.13,.105,.04,0xffcb45,0,.91,.18));
+  }
   if (s.hat) g.add(box(0.52, 0.16, 0.52, s.hat, 0, 1.86, 0));
   if(s.trim) {
     g.add(box(0.53,0.07,0.33,s.trim,0,0.76,0));
@@ -1952,9 +2118,13 @@ function refreshHUD() {
   } else if (toolIcon) { toolIcon.classList.remove('tier-icon'); toolIcon.removeAttribute('style'); }
   $('btn-sound').innerHTML = '<svg class="ic"><use href="#i-' + ((S.sound||musicPlayer?.state().enabled) ? 'sound' : 'mute') + '"/></svg>';
   const expedition = L.ensureExpeditions(S);
+  if(winterGuide())return;
   const ready = L.EXPEDITIONS.filter(q => !expedition.claimed[q.id] && L.expeditionProgress(S,q) >= q.goal);
   const pending = L.EXPEDITIONS.find(q => !expedition.claimed[q.id]);
   if (ready.length) { $('goal').textContent = '🎁 ' + ready.length + ' expedition reward' + (ready.length > 1 ? 's' : '') + ' ready — claim'; return; }
+  if(winterRoot&&!S.winter26?.days[winterDate]?.dailyIgnored&&!S.winter26?.days[winterDate]?.opened){
+    $('goal').textContent=menuText('🎄 Koppints a napi ajándékért!','🎄 Tap for a daily gift!');return;
+  }
   if (pending) { $('goal').textContent = pending.icon + ' ' + pending.name + ' · ' + L.expeditionProgress(S,pending) + '/' + pending.goal + ' · +' + pending.reward + ' coins'; return; }
   const nq = L.nextQuest(S);
   $('goal').textContent = nq
@@ -2583,7 +2753,7 @@ function renderShop() {
   body.appendChild(note);
 }
 function renderQuests() {
-  const body = $('quests-body'); body.innerHTML = '';
+  const body = $('quests-body'); body.innerHTML = '';body.scrollTop=0;winterCard(body);
   const e = L.ensureExpeditions(S);
   const claimed = L.EXPEDITIONS.filter(q => e.claimed[q.id]).length;
   const heroCard = document.createElement('div'); heroCard.className = 'expedition-hero';
@@ -2802,11 +2972,12 @@ const rainPts = new THREE.Points(rainGeo, new THREE.PointsMaterial({
 rainPts.visible = false; scene.add(rainPts);
 let weather = 'clear', weatherT = 75 + Math.random() * 60;
 function setWeather(w) {
+  if(w==='rain'&&winterRoot)w='snow';
   if(w==='rain'&&S.worldKind.startsWith('wild-')&&Number(S.worldKind.slice(5))%4===1)w='snow';
   weather = w;
   rainPts.material.color.setHex(w==='snow'?0xffffff:0x9fd4ff);
   rainPts.material.size=w==='snow'?.23:.14;
-  if(w==='snow')toast('Snow over Frostwood');
+  if(w==='snow'&&!winterRoot)toast('Snow over Frostwood');
   rainPts.visible = w === 'rain';
   setRainSound(w === 'rain');
   if (w === 'rain') toast('🌧️ Rain! Cozy mining weather…');
@@ -3470,7 +3641,11 @@ function renderProfile() {
   const h=document.createElement('h3');h.className='section-label';h.textContent='Your wardrobe';body.appendChild(h);
   const grid=document.createElement('div');grid.className='wardrobe-grid';
   const base={...SKINS.default,id:'default',name:'Explorer',rarity:'common'};
-  const legacy=['knight','ninja','royal'].filter(id=>L.ownsOutfit(S,id)).map(id=>({...SKINS[id],id,name:id[0].toUpperCase()+id.slice(1),rarity:'common'}));
+  const legacy=['knight','ninja','royal','holly'].filter(id=>L.ownsOutfit(S,id)).map(id=>({...SKINS[id],id,name:id[0].toUpperCase()+id.slice(1),rarity:'common'}));
+  if(S.owned.skin_holly){
+   const festive=legacy.find(o=>o.id==='holly');
+   if(festive)festive.name=menuText('Ünnepi futár','Holly Courier');
+  }
   for(const o of [base,...legacy,...L.OUTFITS]){
     const tier=L.RARITIES.find(r=>r.id===o.rarity),owned=L.ownsOutfit(S,o.id);
     const card=document.createElement('div');card.className='wardrobe-item';card.style.setProperty('--rarity',tier.color);
@@ -4098,7 +4273,7 @@ function step(now) {
   }
   mpTick(dt);
   updateNPCs(Math.min(0.12, physDt), now);   // NPCs keep real-time pace at low fps
-  updateHeldItem(dt, now);
+  updateWinter(now);updateHeldItem(dt, now);
   renderer.render(scene, camera);
 }
 
@@ -4111,6 +4286,11 @@ if (world.cave) {
   player.yaw = Math.atan2(-dx, -dz);
 } else player.yaw = 2.4;
 $('hint').textContent = inTelegram ? '' : 'DEMO in browser — full game inside Telegram';
+if(L.winterDay()){
+ $('winter-title').textContent=menuText('❄ KARÁCSONY ❄','❄ WINTER LIGHTS ❄');
+ $('winter-intro').textContent=menuText('🎁 Találd meg az öt csomagot a kezdőréten!','🎁 Find five lost presents in the meadow!');
+ $('winter-hint').textContent=menuText('🏆 Napi ajándék és ünnepi ruha','🏆 Daily gift and a holiday outfit');
+}
 $('playbtn').disabled = false; $('playbtn').textContent = 'ENTER WORLD';
 $('playbtn').addEventListener('click', () => {
   startedPlaying = true; pulsePlayer(); L.ensureExpeditions(S); refreshAll(); if(inTelegram){pendingOrderId=S.pendingPayment?.id||null;restorePurchases();}

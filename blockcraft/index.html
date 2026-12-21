@@ -156,6 +156,15 @@ canvas{display:block;touch-action:none}
 #airbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 196px);z-index:26;pointer-events:none;font-size:15px;letter-spacing:2px;text-shadow:0 1px 4px #000;display:none}
 </style>
 <link rel="stylesheet" href="./turbo.css?v=fishing2">
+<style>
+#btn-quests.yuletide{box-shadow:0 0 0 2px #ffd26b inset;background:#872741;color:#ffefb3}
+.sheet .winter-card{border:2px solid #edc372;background:radial-gradient(ellipse at 92% 0%,#8f2441,transparent 42%),linear-gradient(150deg,#134f48,#0a2731);padding:16px}
+.sheet .winter-card h3{margin:6px 0 10px;padding:0;border:0;color:#ffedc5;font-size:21px}
+.winter-card small{font-weight:900;color:#ffe4a3;letter-spacing:.08em}
+.winter-card strong{display:block;padding:10px 0;letter-spacing:1px;color:#ffe6a4}
+.winter-prize{display:flex;align-items:center;gap:16px;margin:12px 0;color:#ffe7a4}
+.sheet .winter-link{background:#832442;color:#fff4d5;border:1px solid #eac578;margin:0 0 10px}
+</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -248,15 +257,15 @@ canvas{display:block;touch-action:none}
 
 <div id="loading">
   <div class="cube"><svg class="ic"><use href="#i-cube"/></svg></div>
-  <h1>BlockCraft</h1><p class="edition">FRONTIER</p>
-  <div class="sub">Explore new lands. Forge gear. Build with friends.</div>
+  <h1>BlockCraft</h1><p class="edition" id="winter-title">FRONTIER</p>
+  <div class="sub" id="winter-intro">Explore new lands. Forge gear. Build with friends.</div>
   <button id="playbtn" disabled>PREPARING WORLD…</button>
   <p class="sub" id="boot-status" role="status" aria-live="polite"></p>
-  <div class="sub" style="font-size:12px">Hammer → Fishing · Craft a rod and catch fish by the shore</div>
+  <div class="sub" id="winter-hint" style="font-size:12px">Hammer → Fishing · Craft a rod and catch fish by the shore</div>
 </div>
 <audio id="soundtrack-player" preload="none" hidden></audio>
-<script src="./logic.js?v=adventure1"></script>
+<script src="./logic.js?v=holly26"></script>
 <script src="./music.js"></script>
-<script src="./game.js?v=livegifts1"></script>
+<script src="./game.js?v=holly26"></script>
 </body>
 </html>
