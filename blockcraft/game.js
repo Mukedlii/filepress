@@ -491,8 +491,6 @@ function nearWater(){
  if(getB(Math.floor(x)+i,Math.floor(y)+k,Math.floor(z)+j)===17)return true;
  return false;
 }
-const huMenus=/^hu/i.test(tg?.initDataUnsafe?.user?.language_code||globalThis.navigator?.language||'');
-const menuText=(hu,en)=>huMenus?hu:en;
 // Winter lights live outside the voxel data. Nothing is written to players' builds.
 let winterRoot=null,winterBoxes=[],winterDate=0,winterTick=0,treeLights=null;
 function winterSpot(x,z,tree=false){
@@ -578,7 +576,7 @@ function winterGuide(){
   if(d<best){best=d;dir=Math.atan2(x,-z)+player.yaw}
  }
  const arrow=['↑','↗','→','↘','↓','↙','←','↖'][((Math.round(dir*4/Math.PI)%8)+8)%8];
- const label='🎁 '+(5-winterBoxes.length)+'/5   ·   '+arrow+' '+Math.ceil(best)+menuText(' blokk',' blocks')+'   ·   🎄';
+ const label='🎁 '+(5-winterBoxes.length)+'/5   ·   '+arrow+' '+Math.ceil(best)+' blocks'+'   ·   🎄';
  if($('goal').textContent!==label)$('goal').textContent=label;
  return true;
 }
@@ -607,64 +605,64 @@ function updateWinter(now){
    [659,988,880,1175,1319,1568].forEach((freq,j)=>setTimeout(()=>tone(freq,.32,'sine',.13),180+j*115));
    burst(point.x,point.y+2,point.z,0x68ffdc,24,4);
   }
-  if(reward.unlock)toast(menuText('🎄 Ünnepi futár feloldva! 🏆 → Felveszem','🎄 Holly Courier unlocked! 🏆 → Equip'),5500);
+  if(reward.unlock)toast('🎄 Holly Courier unlocked! 🏆 → Equip',5500);
   break;
  }
  winterGuide();
 }
 function winterCard(body){
  const p=L.winterProgress(S);if(!p)return;
- const tr=menuText,card=document.createElement('section');
+ const card=document.createElement('section');
  card.className='profile-card winter-card';body.appendChild(card);
  function row(kind,text){const e=document.createElement(kind);e.textContent=text;card.appendChild(e);return e}
  function action(label,fn,disabled=false){
   const b=row('button',label);b.className='profile-action';b.disabled=disabled;b.onclick=fn;
  }
- row('small',tr('DEC. 21. – JAN. 3.   •   ','DEC 21 – JAN 3   •   ')+p.day+'/14');
- row('h3',tr('🎄 Az elveszett csomagok','🎄 Lost presents'));
- row('p',tr('Keresd az arany fényoszlopokat a kezdőréten. Sétálj a csomagokhoz! Egyenként 20 érme jár, mind az ötért még 100.','Follow the golden beams in the meadow and walk up to the gifts. Earn 20 coins each and 100 extra for all five.'));
+ row('small','DEC 21 – JAN 3   •   '+p.day+'/14');
+ row('h3','🎄 Lost presents');
+ row('p','Follow the golden beams in the meadow and walk up to the gifts. Earn 20 coins each and 100 extra for all five.');
  row('strong',Array.from({length:5},(_,i)=>p.daily.mask&(1<<i)?'✅':'🎁').join(' ')+'   '+p.count+'/5');
- if(!p.daily.opened)action(tr('Napi ajándék · 50 🪙 + 3 🍎','Daily gift · 50 🪙 + 3 🍎'),()=>{
+ if(!p.daily.opened)action('Daily gift · 50 🪙 + 3 🍎',()=>{
   if(!L.winterReward(S,p.day,5))return renderQuests();
   saveNow();refreshAll();sfx.chest();renderQuests();banner('+50 🪙  +3 🍎');
  });
- else row('p',tr('✓ A mai ajándék a tiéd.','✓ Daily gift collected.'));
+ else row('p','✓ Daily gift collected.');
  if(p.count<5){
-  if(room)row('p',tr('Lépj ki a privát világból a vadászathoz.','Leave the private realm to hunt.'));
-  else action(S.worldKind!=='meadow'?tr('Utazás a kezdőrétre','Travel to meadow'):tr('Keresés a nyíllal','Track nearest present'),()=>{
+  if(room)row('p','Leave the private realm to hunt.');
+  else action(S.worldKind!=='meadow'?'Travel to meadow':'Track nearest present',()=>{
    if(L.winterDay()!==p.day)return renderQuests();
    p.event.track=true;if(S.worldKind!=='meadow')loadWorld('meadow');
    refreshHUD();save();closeSheets();
   });
-  if((p.event.track||(!p.daily.opened&&!p.daily.dailyIgnored))&&winterRoot)action(tr('Nyíl helyett napi küldetések','Show expeditions instead'),()=>{p.event.track=false;p.daily.dailyIgnored=true;refreshHUD();save();closeSheets()});
+  if((p.event.track||(!p.daily.opened&&!p.daily.dailyIgnored))&&winterRoot)action('Show expeditions instead',()=>{p.event.track=false;p.daily.dailyIgnored=true;refreshHUD();save();closeSheets()});
  }
  const preview=row('div','');preview.className='winter-prize';
  preview.innerHTML=outfitPreview(SKINS.holly);
- const name=document.createElement('b');name.textContent=tr('Ünnepi futár','Holly Courier');preview.appendChild(name);
- if(S.owned.skin_holly)action(S.skin==='holly'?tr('✓ Rajtad van','✓ Equipped'):tr('Felveszem','Equip'),()=>{
+ const name=document.createElement('b');name.textContent='Holly Courier';preview.appendChild(name);
+ if(S.owned.skin_holly)action(S.skin==='holly'?'✓ Equipped':'Equip',()=>{
   S.skin='holly';refreshAvatar();persistWardrobe();renderQuests();sfx.pop();
  },S.skin==='holly');
- else row('p',tr('Gyűjts össze 5 csomagot egy nap alatt. A ruha végleg a tiéd!','Collect all five in one day to keep this outfit permanently.'));
- row('p',tr('Új csomagok budapesti éjfélkor.','New presents at midnight in Budapest.'));
+ else row('p','Collect all five in one day to keep this outfit permanently.');
+ row('p','New presents at midnight in Budapest.');
 }
 function survivalTabs(body,tab){
  if(L.winterDay()){
   const b=document.createElement('button');b.className='profile-action winter-link';
-  b.textContent=menuText('🎄 Karácsonyi kincsvadászat  ›','🎄 Christmas treasure hunt  ›');
+  b.textContent='🎄 Christmas treasure hunt  ›';
   b.onclick=()=>{renderQuests();openSheet('sheet-quests')};body.appendChild(b);
  }
  const nav=document.createElement('nav');nav.className='shop-tabs survival-tabs';
- nav.setAttribute('aria-label',menuText('Játékmenük','Survival menus'));
- const choices=room?[['Realms','🏰','Csapat']]:[
-  ['Explore','🧭','Felfedezés'],['Trail','🗺️','Térkép'],['Fishing','🎣','Horgászat'],
-  ['Craft','🧰','Barkács'],['Forge','⚒️','Kohó'],['Farm','🌾','Farm'],
-  ['Realms','🏰','Csapat'],['Season','🏆','Szezon'],['Settings','⚙️','Beállítás']];
- for(const [id,icon,label] of choices){
+ nav.setAttribute('aria-label','Survival menus');
+ const choices=room?[['Realms','🏰']]:[
+  ['Explore','🧭'],['Trail','🗺️'],['Fishing','🎣'],
+  ['Craft','🧰'],['Forge','⚒️'],['Farm','🌾'],
+  ['Realms','🏰'],['Season','🏆'],['Settings','⚙️']];
+ for(const [id,icon] of choices){
   const button=document.createElement('button'),symbol=document.createElement('span');
   symbol.textContent=icon;symbol.setAttribute('aria-hidden','true');
   button.className='shop-tab'+(id===tab?' active':'');
   button.setAttribute('aria-pressed',String(id===tab));button.dataset.page=id;
-  button.textContent=menuText(label,id);button.appendChild(symbol);
+  button.textContent=id;button.appendChild(symbol);
   button.onclick=()=>id==='Craft'?renderCraft():survival(id);
   nav.appendChild(button);
  }
@@ -681,43 +679,43 @@ function waterHint(){
    break;
   }
  }
- if(!spot)return menuText('Itt nincs felszíni víz. Próbáld a kezdőréten.','No surface water here. Try the home meadow.');
- return menuText('Legközelebbi víz','Nearest water')+' · X '+spot[0]+' / Z '+spot[1]+' · '+Math.ceil(Math.sqrt(best))+menuText(' blokk',' blocks')+
-  menuText(' távolságra. Helyed',' away. You')+' · X '+Math.floor(p.x)+' / Z '+Math.floor(p.z);
+ if(!spot)return 'No surface water here. Try the home meadow.';
+ return 'Nearest water'+' · X '+spot[0]+' / Z '+spot[1]+' · '+Math.ceil(Math.sqrt(best))+' blocks'+
+  ' away. You'+' · X '+Math.floor(p.x)+' / Z '+Math.floor(p.z);
 }
 let fishTimer=null;
 function fishingPanel({box,btn,el,note,title,done}){
- const c=camp(),tr=menuText;
- title(tr('🎣 Horgászat','🎣 Fishing'));
+ const c=camp();
+ title('🎣 Fishing');
  const panel=el(box,'div','','fish-panel');
- const caption=el(panel,'strong',tr('Halak','Fish')+' × '+(c.fish||0));
+ const caption=el(panel,'strong','Fish'+' × '+(c.fish||0));
  const tip=t=>el(panel,'p',t);
  if(!c.rod){
-  tip(tr('Először készíts horgászbotot.','Craft your fishing rod first.'));
+  tip('Craft your fishing rod first.');
   const counts=el(panel,'div','','fish-counts');
-  for(const [key,n,name] of [[101,3,tr('Bot','Sticks')],[6,2,tr('Levél','Leaves')]]){
+  for(const [key,n,name] of [[101,3,'Sticks'],[6,2,'Leaves']]){
    const have=S.inv[key]||0;
    el(counts,'b',name+' '+have+'/'+n,have>=n?'enough':'short');
   }
   const needs={101:3,6:2};
-  btn(panel,tr('Horgászbot készítése','Craft fishing rod'),()=>{
+  btn(panel,'Craft fishing rod',()=>{
    if(c.rod||!L.canCraft(S,{needs}))return;
    S.inv[101]-=3;S.inv[6]-=2;c.rod=true;done();
   },!L.canCraft(S,{needs})).className='profile-action fish-go';
   if((S.inv[101]||0)<3){
    const sticks=(S.inv[7]||0)>=2;
    const recipe=L.RECIPES.find(r=>r.id===(sticks?'sticks':'planks'));
-   tip(tr('1 farönk → 4 deszka. 2 deszka → 4 bot.','1 log → 4 planks. 2 planks → 4 sticks.'));
-   btn(panel,sticks?tr('4 bot készítése','Make 4 sticks'):tr('4 deszka készítése','Make 4 planks'),()=>{
+   tip('1 log → 4 planks. 2 planks → 4 sticks.');
+   btn(panel,sticks?'Make 4 sticks':'Make 4 planks',()=>{
     if(L.doCraft(S,recipe))done();
    },!L.canCraft(S,recipe));
   }
-  if((S.inv[6]||0)<2)tip(tr('A fakoronából gyűjts levelet a MINE gombbal.','Use MINE on tree leaves to collect them.'));
+  if((S.inv[6]||0)<2)tip('Use MINE on tree leaves to collect them.');
  }else if(!nearWater()){
   castUntil=0;
-  tip(tr('A botod kész. Állj a vízpartra, majd nyisd meg újra ezt a fület.','Rod ready. Stand at the water’s edge, then reopen this tab.'));
+  tip('Rod ready. Stand at the water’s edge, then reopen this tab.');
   tip(waterHint());
-  btn(panel,tr('Vissza a játékhoz','Back to game'),closeSheets);
+  btn(panel,'Back to game',closeSheets);
  }else{
   const status=el(panel,'b','','fish-status');status.setAttribute('role','status');
   const meter=el(panel,'div','','fish-meter'),bar=el(meter,'i','');
@@ -728,7 +726,7 @@ function fishingPanel({box,btn,el,note,title,done}){
    const left=castUntil-now;
    if(left<=0||left>7000){paint();return}
    castUntil=0;c.fish=(c.fish||0)+1;done();
-   toast(tr('🐟 Fogtál egy halat!','🐟 Fish caught!'));
+   toast('🐟 Fish caught!');
   });
   action.className='profile-action fish-go';
   let previous='',next=0;
@@ -740,11 +738,11 @@ function fishingPanel({box,btn,el,note,title,done}){
     sfx.coin();try{tg?.HapticFeedback?.impactOccurred('medium')}catch{}
    }
    if(previous!==phase){
-    status.textContent=phase==='wait'?tr('Az úszó a vízen…','Float in the water…'):phase==='bite'?tr('Kapás! Húzd ki!','Bite! Reel in!'):phase==='miss'?tr('Elúszott! Próbáld újra.','It got away! Try again.'):tr('Jó helyen állsz.','Ready by the water.');
+    status.textContent=phase==='wait'?'Float in the water…':phase==='bite'?'Bite! Reel in!':phase==='miss'?'It got away! Try again.':'Ready by the water.';
     previous=phase;
    }
    action.disabled=phase==='wait';panel.dataset.phase=phase;
-   action.textContent=phase==='wait'?tr('Várj még ','Wait ')+Math.ceil((left-7000)/1000)+' s':phase==='bite'?tr('Kihúzás · ','Reel in · ')+Math.ceil(left/1000)+' s':tr('Bedobás','Cast');
+   action.textContent=phase==='wait'?'Wait '+Math.ceil((left-7000)/1000)+' s':phase==='bite'?'Reel in · '+Math.ceil(left/1000)+' s':'Cast';
    bar.style.width=(phase==='wait'?(10000-left)/30:phase==='bite'?left/70:0)+'%';
   }
   paint();
@@ -753,16 +751,16 @@ function fishingPanel({box,btn,el,note,title,done}){
    if(castUntil&&Date.now()>=next){paint();next=Date.now()+80}
   };
  }
- note(tr('Bedobás után várj 3 másodpercet. Kapáskor 7 másodperced van kihúzni a halat.','After casting, wait 3 seconds. When the fish bites, reel in within 7 seconds.'));
- title(tr('🐺 Farkas és élelem','🐺 Wolf & food'));
- note(tr('Két hallal megszelídíthetsz egy közeli farkast.','Feed a nearby wolf two fish to tame it.'));
- if(c.wolf)btn(box,tr('Farkas hívása','Call wolf'),()=>{S.pet='wolf';done()});
- else btn(box,tr('Farkas szelídítése · 2 hal','Tame wolf · 2 fish'),()=>{
+ note('After casting, wait 3 seconds. When the fish bites, reel in within 7 seconds.');
+ title('🐺 Wolf & food');
+ note('Feed a nearby wolf two fish to tame it.');
+ if(c.wolf)btn(box,'Call wolf',()=>{S.pet='wolf';done()});
+ else btn(box,'Tame wolf · 2 fish',()=>{
   const wolf=mobs.find(m=>m.kind==='wolf'&&m.g.position.distanceTo(player.pos)<5);
-  if(!wolf)return toast(tr('Menj közelebb egy szürke farkashoz.','Get closer to a grey wolf.'));
+  if(!wolf)return toast('Get closer to a grey wolf.');
   c.fish-=2;c.wolf=true;S.pet='wolf';scene.remove(wolf.g);mobs.splice(mobs.indexOf(wolf),1);done();
  },!(c.fish>=2));
- btn(box,tr('Hal elfogyasztása · +4 jóllakottság','Eat fish · +4 hunger'),()=>{c.fish--;S.hunger=Math.min(20,S.hunger+4);done()},!c.fish||S.hunger>=20);
+ btn(box,'Eat fish · +4 hunger',()=>{c.fish--;S.hunger=Math.min(20,S.hunger+4);done()},!c.fish||S.hunger>=20);
 }
 
 function cabinPlan(){
@@ -828,8 +826,8 @@ function adventureUI({box,btn,el,note,title,trade,done}){
   });
   btn(box,'Sleep until sunrise',()=>{dayT=.08;closeSheets()},!bedSpot()||player.pos.distanceTo(bedSpot())>3);
  }
- btn(box,menuText('⚙️ Beállítás','⚙️ Settings'),()=>survival('Settings'));
- btn(box,menuText('🎣 Horgászat és farkas','🎣 Fishing & taming'),()=>survival('Fishing'));
+ btn(box,'⚙️ Settings',()=>survival('Settings'));
+ btn(box,'🎣 Fishing & taming',()=>survival('Fishing'));
 }
 function settingsUI({box,btn,title,done}){
  const c=camp();
@@ -1013,7 +1011,7 @@ function survival(tab='Explore'){
  if(tab==='Settings')settingsUI({box,btn,title,done});
  if(tab==='Trail')adventureUI({box,btn,el,note,title,trade,done});
  if(tab==='Explore'){
-  note(menuText('A térképen megtalálod az otthonodat. A gombok méretét a Beállítás fülön változtathatod.','Trail shows your map and home. Change button sizes under Settings.'));
+  note('Trail shows your map and home. Change button sizes under Settings.');
   const n=Number(S.worldKind.split('-')[1])||0;
   title(n?regions[(n-1)%4]+' · '+n:S.worldKind==='sky'?'Sky Island':'Home meadow');
   note('Position '+Math.floor(player.pos.x)+' / '+Math.floor(player.pos.y)+' / '+Math.floor(player.pos.z)+' · X / Y / Z');
@@ -2140,7 +2138,7 @@ function refreshHUD() {
   const pending = L.EXPEDITIONS.find(q => !expedition.claimed[q.id]);
   if (ready.length) { $('goal').textContent = '🎁 ' + ready.length + ' expedition reward' + (ready.length > 1 ? 's' : '') + ' ready — claim'; return; }
   if(winterRoot&&!S.winter26?.days[winterDate]?.dailyIgnored&&!S.winter26?.days[winterDate]?.opened){
-    $('goal').textContent=menuText('🎄 Koppints a napi ajándékért!','🎄 Tap for a daily gift!');return;
+    $('goal').textContent='🎄 Tap for a daily gift!';return;
   }
   if (pending) { $('goal').textContent = pending.icon + ' ' + pending.name + ' · ' + L.expeditionProgress(S,pending) + '/' + pending.goal + ' · +' + pending.reward + ' coins'; return; }
   const nq = L.nextQuest(S);
@@ -3562,7 +3560,7 @@ function renderProfile() {
   profile.innerHTML=`<div class="profile-top">${outfitPreview(equipped)}<div><h3>Player profile</h3><p>${equipped.name||'Explorer'} · ${L.outfitBonus(S).description}</p></div></div><label for="profile-name">Public nickname</label>`;
   const name=document.createElement('input');name.id='profile-name';name.type='text';name.maxLength=24;name.value=S.playerName||'';name.placeholder='Explorer';name.autocomplete='off';profile.appendChild(name);
   const hint=document.createElement('p');hint.textContent='Visible to other players. Use a nickname, not your personal name.';profile.appendChild(hint);
-  if(playerTag){const tag=document.createElement('p');tag.textContent=menuText('Játékosjel','Player tag')+' · #'+playerTag.toUpperCase();profile.appendChild(tag)}
+  if(playerTag){const tag=document.createElement('p');tag.textContent='Player tag'+' · #'+playerTag.toUpperCase();profile.appendChild(tag)}
   const label=document.createElement('label');label.textContent='Skin tone';profile.appendChild(label);
   const tones=document.createElement('div');tones.className='profile-tones';
   for(const [id,color] of Object.entries(L.APPEARANCES)){
@@ -3593,7 +3591,7 @@ function renderProfile() {
   const legacy=['knight','ninja','royal','holly'].filter(id=>L.ownsOutfit(S,id)).map(id=>({...SKINS[id],id,name:id[0].toUpperCase()+id.slice(1),rarity:'common'}));
   if(S.owned.skin_holly){
    const festive=legacy.find(o=>o.id==='holly');
-   if(festive)festive.name=menuText('Ünnepi futár','Holly Courier');
+   if(festive)festive.name='Holly Courier';
   }
   for(const o of [base,...legacy,...L.OUTFITS]){
     const tier=L.RARITIES.find(r=>r.id===o.rarity),owned=L.ownsOutfit(S,o.id);
@@ -3656,7 +3654,7 @@ async function syncEvents(show=false){
     const n=applyEventReceipts(data.receipts);
     if(gifts.length){
      const item=L.EVENT_ITEMS.find(i=>i.id===gifts[0].sku);
-     sfx.chest();banner('🎁 '+menuText('GM-ajándék','GM gift')+' · '+(item?.name||'Gift')+(gifts.length>1?' +'+(gifts.length-1):''));
+     sfx.chest();banner('🎁 '+'GM gift'+' · '+(item?.name||'Gift')+(gifts.length>1?' +'+(gifts.length-1):''));
     }
     if(show)toast(n?'Gifts restored':'Gift history synced');}
     catch(e){eventReady=false;gmReady=false;if(show)toast(e.message);}
@@ -3696,7 +3694,7 @@ async function pulsePlayer(){
  finally{presenceBusy=false}
 }
 function directPanel(body){
- const tr=menuText,card=document.createElement('section');
+ const card=document.createElement('section');
  card.className='profile-card gm-card';body.appendChild(card);
  function row(kind,text,parent=card){
   const node=document.createElement(kind);node.textContent=text;parent.appendChild(node);return node;
@@ -3705,58 +3703,58 @@ function directPanel(body){
   const node=row('button',text,parent);node.className='profile-action'+(primary?'':' secondary');
   node.onclick=click;return node;
  }
- const heading=row('h3',tr('👑 Online ajándékozás','👑 Gift online players'));
+ const heading=row('h3','👑 Gift online players');
  const panel=row('div','');
  const reset=()=>{panel.innerHTML='';};
  const describe=p=>p.name+' #'+p.handle.slice(0,6).toUpperCase()+' · Lv '+p.level;
  function notice(text){const n=row('p',text,panel);n.setAttribute('role','status');return n}
  let query='',offset=0;
  async function list(){
-  reset();notice(tr('Játékosok keresése…','Finding players…'));
+  reset();notice('Finding players…');
   let data;
   try{data=await eventRequest('online',{query,offset})}
-  catch(e){reset();notice(e.message);button(tr('Újra','Retry'),list,true,panel);return}
+  catch(e){reset();notice(e.message);button('Retry',list,true,panel);return}
   reset();
-  notice(tr('1. Válassz játékost','1. Select a player')+' · '+data.total);
+  notice('1. Select a player'+' · '+data.total);
   const search=row('input','',panel);search.value=query;search.maxLength=16;
-  search.placeholder=tr('Becenév vagy rövid jel','Nickname or short tag');
+  search.placeholder='Nickname or short tag';
   const reload=()=>{query=search.value.trim().replace(/^#/,'');offset=0;list()};
   search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();reload()}};
-  button(tr('🔎 Keresés / frissítés','🔎 Search / refresh'),reload,false,panel);
-  if(!data.players.length)notice(tr('Nincs más aktív játékos a listán. Csak az utóbbi 60 másodpercben bejelentkezett Telegram-játékosok látszanak.','No other players found. Only Telegram players active within 60 seconds appear.'));
+  button('🔎 Search / refresh',reload,false,panel);
+  if(!data.players.length)notice('No other players found. Only Telegram players active within 60 seconds appear.');
   for(const p of data.players){
    const b=button('🟢 '+describe(p)+'  ›',()=>choose(p),false,panel);b.style.textAlign='left';
   }
-  if(offset>0)button('← '+tr('Előző','Previous'),()=>{offset=Math.max(0,offset-40);list()},false,panel);
-  if(offset+40<data.total)button(tr('Tovább','Next')+' →',()=>{offset+=40;list()},false,panel);
+  if(offset>0)button('← '+'Previous',()=>{offset=Math.max(0,offset-40);list()},false,panel);
+  if(offset+40<data.total)button('Next'+' →',()=>{offset+=40;list()},false,panel);
  }
  function choose(p){
   reset();notice('🟢 '+describe(p));
-  button(tr('← Másik játékos','← Change player'),list,false,panel);
-  notice(tr('2. Válassz ajándékot','2. Select a gift'));
-  const select=row('select','',panel);select.setAttribute('aria-label',tr('Ajándék','Gift'));
-  const first=row('option',tr('Válassz a listából…','Choose an item…'),select);first.value='';
+  button('← Change player',list,false,panel);
+  notice('2. Select a gift');
+  const select=row('select','',panel);select.setAttribute('aria-label','Gift');
+  const first=row('option','Choose an item…',select);first.value='';
   const items=[...L.EVENT_ITEMS].sort((a,b)=>Number(b.id.startsWith('event_'))-Number(a.id.startsWith('event_')));
   for(const item of items){
-   const label=item.id==='event_lucky'?tr('🎁 Lucky Box · véletlen ruha','🎁 Lucky Box · random outfit'):item.id==='event_starter'?tr('🎒 Ajándékcsomag','🎒 Explorer gift pack'):(item.icon||'🎁')+' '+item.name;
+   const label=item.id==='event_lucky'?'🎁 Lucky Box · random outfit':item.id==='event_starter'?'🎒 Explorer gift pack':(item.icon||'🎁')+' '+item.name;
    const o=row('option',label,select);o.value=item.id;
   }
   const summary=notice(''),status=notice('');
   let pending=null;
-  const send=button(tr('Ajándék küldése · ingyen','Send gift · free'),async()=>{
+  const send=button('Send gift · free',async()=>{
    if(!pending||liveSending||!gmReady||send.disabled)return;
    liveSending=true;send.disabled=select.disabled=true;
    const back=panel.querySelector('button');back.disabled=true;
-   status.textContent=tr('Küldés…','Sending…');
+   status.textContent='Sending…';
    try{
     await eventRequest('give',pending);
     const item=items.find(i=>i.id===pending.sku);
     reset();notice('✅ '+describe(p)+' · '+item.name);
-    notice(tr('Jóváírva. A játékos automatikusan megkapja.','Credited. The player receives it automatically.'));
-    button(tr('Új ajándék','Another gift'),list,true,panel);
+    notice('Credited. The player receives it automatically.');
+    button('Another gift',list,true,panel);
    }catch(e){
     status.textContent=e.message;send.disabled=false;back.disabled=false;
-    send.textContent=tr('Ugyanaz újra','Retry same gift');
+    send.textContent='Retry same gift';
    }finally{liveSending=false}
   },true,panel);
   send.disabled=true;
@@ -3767,7 +3765,7 @@ function directPanel(body){
    summary.textContent=item?item.name+' → '+describe(p):'';
   };
  }
- button(tr('🟢 Online játékosok','🟢 Online players'),list,true,panel);
+ button('🟢 Online players',list,true,panel);
 }
 function renderEventStore(body){
   if(gmReady)directPanel(body);
@@ -4226,9 +4224,9 @@ if (world.cave) {
 } else player.yaw = 2.4;
 $('hint').textContent = inTelegram ? '' : 'DEMO in browser — full game inside Telegram';
 if(L.winterDay()){
- $('winter-title').textContent=menuText('❄ KARÁCSONY ❄','❄ WINTER LIGHTS ❄');
- $('winter-intro').textContent=menuText('🎁 Találd meg az öt csomagot a kezdőréten!','🎁 Find five lost presents in the meadow!');
- $('winter-hint').textContent=menuText('🏆 Napi ajándék és ünnepi ruha','🏆 Daily gift and a holiday outfit');
+ $('winter-title').textContent='❄ WINTER LIGHTS ❄';
+ $('winter-intro').textContent='🎁 Find five lost presents in the meadow!';
+ $('winter-hint').textContent='🏆 Daily gift and a holiday outfit';
 }
 $('playbtn').disabled = false; $('playbtn').textContent = 'ENTER WORLD';
 $('playbtn').addEventListener('click', () => {
