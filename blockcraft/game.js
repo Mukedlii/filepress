@@ -13,24 +13,7 @@ document.addEventListener('touchmove', e => {
   if (!e.target.closest || !e.target.closest('.sheet .body')) e.preventDefault();
 }, { passive: false });
 
-// ---- config: invoice links drop in here after BotFather launch ----------
-const CONFIG = {
-  invoiceLinks: {
-    "builder_pack": "https://t.me/$DRFsy0XhOVHwBwAA-FmCCqh3x08",
-    "glow_pack": "https://t.me/$5whT6UXhOVHxBwAAfuKj1VaaJTY",
-    "boom_pack": "https://t.me/$qMCUxEXhOVHyBwAAdb2IP2vm7lY",
-    "diamond_tool": "https://t.me/$JRZ2iEXhOVHzBwAA0PibtQgQSaI",
-    "skin_knight": "https://t.me/$9zapv0XhOVH0BwAAC2vRaGfVBZ0",
-    "skin_ninja": "https://t.me/$Xaj-HkXhOVH1BwAAQqT8zSIp1Ac",
-    "skin_royal": "https://t.me/$nCn4FkXhOVH2BwAAu8DtJmQkReE",
-    "pet_fox": "https://t.me/$zT9el0XhOVH3BwAAidltdNuhA2Q",
-    "sky_island": "https://t.me/$wFmSe0XhOVH4BwAAcO3CiHcun8c",
-    "coin_chest": "https://t.me/$X1eqr0XhOVH5BwAAHszkQj5RjYk"
-  },
-};
-// Preserve existing legacy local-only owner test access; never use it for server GM or new outfits.
-const legacyOwner = tg?.initDataUnsafe?.user?.id===5080373675;
-
+// Checkout uses verified Telegram initData + server-issued invoices.
 // ---- state ---------------------------------------------------------------
 let S = L.defaultState();
 let wardrobeReady=!(inTelegram&&tg.CloudStorage), cloudWardrobe=null;
@@ -2600,41 +2583,100 @@ function grantItem(item) {
   S.owned[item.id] = true;
   refreshAll(); saveNow();
 }
-let checkoutPending = false, shopTab = "stars";
-function buyItem(item, btn) {
-  if(gmReady&&!(S.owned[item.id]&&!item.grant.blocks&&!item.grant.coins)){claimGM(item.id);return;}
+let checkoutPending = false, shopTab = "stars", paymentReady = false, luckyReady = false, paymentChecking = false, pendingOrderId = S.pendingPayment?.id || null, paymentRefresh=null, pendingState=null;
+function markPending(id) {pendingOrderId=id;pendingState=id?'pending':null;S.pendingPayment=id?{id}:null;saveNow();}
+async function paymentRequest(action, extra={}) {
+  const r=await fetch('./api/payments',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
+    body:JSON.stringify({action, initData:tg.initData,...extra}),signal:AbortSignal.timeout(10000)});
+  let data;
+  try {data=await r.json();} catch {throw Error('Payment service unavailable');}
+  if(!r.ok) throw Error(data.error||'Payment service unavailable');
+  return data;
+}
+function reconcileReceipts(receipts) {
+  if(!Array.isArray(receipts))return 0;
+  let changed=0, oldSkin=S.skin, oldTool=S.tool, oldWorld=S.worldKind;
+  for(const receipt of receipts) if(L.applyReceipt(S,receipt)) changed++;
+  if(changed) {
+    if(oldSkin!==S.skin) { scene.remove(hero); hero=heroModel(); heroTool=S.tool; hero.visible=thirdPerson;scene.add(hero); }
+    if(oldTool!==S.tool)heldKey='';
+    if(oldWorld!==S.worldKind) loadWorld(S.worldKind);
+    refreshAll(); saveNow();
+  }
+  return changed;
+}
+async function restorePurchases(showMessage=false) {
+  if(!inTelegram)return [];
+  if(paymentRefresh)return paymentRefresh;
+  paymentChecking=true;
+  paymentRefresh=(async()=>{
+    try {
+      const data=await paymentRequest('sync',{orderId:pendingOrderId});
+      paymentReady=data.enabled===true; luckyReady=data.randomEnabled===true;
+      const change=reconcileReceipts(data.receipts);
+      if(pendingOrderId&&data.pending) {
+        pendingState=data.pending.state;
+        if(['paid','refunded','cancelled','expired'].includes(pendingState)) markPending(null);
+      }
+      if(showMessage)toast(change?'Purchases restored':'Purchase history checked');
+      return data.receipts||[];
+    } catch(e) {
+      paymentReady=false;luckyReady=false;
+      if(showMessage)toast(e.message||'Unable to check purchases');
+      return [];
+    } finally {paymentChecking=false;paymentRefresh=null;if($('sheet-shop').classList.contains('open'))renderShop();}
+  })();
+  return paymentRefresh;
+}
+function delay(ms){return new Promise(resolve=>setTimeout(resolve,ms))}
+async function checkOrder(orderId) {
+  // A "paid" UI callback is only a hint; wait for the bot's verified receipt.
+  for(const ms of [500,1200,2400,4800,8000]) {
+    await delay(ms);
+    const receipts=await restorePurchases();
+    const found=receipts.find(r=>r.orderId===orderId&&r.status==='paid');
+    if(found) {markPending(null);sfx.buy();const reward=L.outfitById(found.reward);banner(reward?'Outfit unlocked: '+reward.name:'Purchase confirmed!');return true;}
+  }
+  toast('Payment confirmation pending — use Restore purchases; do not pay twice',5500);
+  return false;
+}
+async function buyItem(item, btn) {
+  if(gmReady&&!(S.owned[item.id]&&!item.grant.blocks&&!item.grant.coins)){await claimGM(item.id);return;}
   if (S.owned[item.id] && !item.grant.blocks && !item.grant.coins) {
     if (item.grant.skin || item.grant.tool || item.grant.pet) {
       grantItem(item); sfx.buy(); toast(item.name + ' equipped'); renderShop();
     } else toast('Already yours');
     return;
   }
-  if(['second_realm','aurora_pick','skin_comet','glacier_set','cinder_pass'].includes(item.id)&&inTelegram){toast('Available through GM events until Stars launch');return;}
-  const link = CONFIG.invoiceLinks[item.id];
-  if (legacyOwner || !inTelegram) {
-    grantItem(item); sfx.buy();
-    banner(item.icon + ' ' + item.name + ' added!');
-    if (!inTelegram) toast('DEMO mode — free outside Telegram');
-    renderShop();
-    return;
+  if(item.id===L.LUCKY_OFFER.id&&(!inTelegram||!luckyReady)){toast('Lucky chest unavailable; open a free chest instead');return;}
+  if(!inTelegram) {
+    // Keep browser demo usable but never grant paid inventory without an explicit demo flag.
+    if(!new URLSearchParams(location.search).has('debug')) {toast('Open BlockCraft in Telegram to buy this item');return;}
+    grantItem(item);sfx.buy();toast('TEST DEMO — no real payment');renderShop();return;
   }
-  if (!link) { toast('⭐ Stars purchases open with the bot launch — coming soon!'); return; }
-  if (checkoutPending) { toast('Finish the open invoice first'); return; }
-  checkoutPending = true; renderShop();
-  let handled = false;
+  if(checkoutPending||pendingOrderId){toast('Check your pending purchase before opening another invoice');return;}
+  if(!paymentReady){toast('Stars checkout is being configured. Restore purchases to check again.');return;}
+  checkoutPending=true;renderShop();
   try {
-    tg.openInvoice(link, status => {
-      if (handled) return; handled = true; checkoutPending = false;
-      if (status === 'paid') { grantItem(item); sfx.buy(); banner(item.icon + ' ' + item.name + ' added!'); }
-      else if (status === 'cancelled') toast('Payment cancelled');
-      else if (status === 'pending') toast('Payment pending — check Telegram payment history before retrying', 5000);
-      else toast('Payment not completed');
-      renderShop();
-    });
-  } catch (err) { checkoutPending = false; renderShop(); toast('Unable to open invoice. Please try again later.'); }
-  // Existing client-side delivery is retained for compatibility; an authoritative
-  // Telegram successful_payment webhook and durable purchase ledger are needed
-  // before scaling paid products. No new paid SKU is introduced here.
+    const order=await paymentRequest('invoice',{sku:item.id});
+    if(!/^bc1_[0-9a-f]{32}$/.test(order.orderId)||order.stars!==item.stars||
+       typeof order.invoice!=='string'||!order.invoice.startsWith('https://t.me/'))throw Error('Invalid invoice response');
+    markPending(order.orderId);
+    let handled=false;
+    try {
+      tg.openInvoice(order.invoice,async status=>{
+        if(handled)return;handled=true;
+        if(status==='paid'||status==='pending') {toast('Verifying payment…');await checkOrder(order.orderId);}
+        else {
+          // A cancellation callback cannot undo an approved order; server decides.
+          try {await paymentRequest('cancel',{orderId:order.orderId});markPending(null);}
+          catch {await restorePurchases();}
+          toast(status==='cancelled'?'Payment cancelled':'Payment not completed');
+        }
+        checkoutPending=false;renderShop();
+      });
+    } catch(e){try{await paymentRequest('cancel',{orderId:order.orderId});markPending(null);}catch{}throw e;}
+  } catch(e) {checkoutPending=false;renderShop();toast(e.message||'Checkout unavailable');}
 }
 function renderShop() {
   refreshHUD();
@@ -2674,7 +2716,20 @@ function renderShop() {
   const label = document.createElement('h3'); label.className = 'section-label';
   label.textContent = 'Permanent upgrades & extras · Telegram Stars';
   body.appendChild(label);
-  const ordered = [...L.SHOP].sort((a,b) => Number(b.id === 'pet_fox') - Number(a.id === 'pet_fox'));
+  if(inTelegram) {
+    const status=document.createElement('div');status.className='payment-status';
+    const msg=document.createElement('div');msg.textContent=paymentChecking?'Checking purchase history…':paymentReady?'Secure Stars checkout':'Stars checkout is not yet available';
+    const restore=document.createElement('button');restore.className='buy';restore.textContent='Restore purchases';
+    restore.disabled=paymentChecking||checkoutPending;
+    restore.onclick=async()=>{const r=await restorePurchases(true);if(pendingOrderId&&r.some(x=>x.orderId===pendingOrderId&&x.status==='paid'))markPending(null);else if(pendingOrderId)toast('Still awaiting confirmation. Check Telegram payment history or /paysupport.');renderShop();};
+    status.appendChild(msg);status.appendChild(restore);body.appendChild(status);
+    if(pendingOrderId&&!checkoutPending&&pendingState==='pending') {
+      const cancel=document.createElement('button');cancel.className='buy';cancel.textContent='Cancel unopened invoice';
+      cancel.onclick=async()=>{try{await paymentRequest('cancel',{orderId:pendingOrderId});markPending(null);toast('Invoice cancelled');}catch(e){toast(e.message);}renderShop();};
+      body.appendChild(cancel);
+    }
+  }
+  const ordered = L.SHOP.filter(x=>!x.id.startsWith('outfit_')).sort((a,b) => Number(b.id === 'pet_fox') - Number(a.id === 'pet_fox'));
   for (const item of ordered) {
     const card = document.createElement('div'); card.className = "card item-card premium-item";
     const owned = S.owned[item.id] && !item.grant.blocks && !item.grant.coins;
@@ -2683,13 +2738,9 @@ function renderShop() {
     const equipable = owned && (item.grant.skin || item.grant.pet || item.grant.tool);
     const equipped = equipable && ((item.grant.skin && S.skin === item.grant.skin) ||
       (item.grant.pet && S.pet === item.grant.pet) || (item.grant.tool && S.tool === item.grant.tool));
-    btn.disabled = checkoutPending || (owned && (!equipable || equipped));
-    btn.innerHTML = owned ? (equipable ? (equipped ? 'Equipped' : 'Equip') : '✅ Owned') : `⭐ ${item.stars}` + (gmReady ? '<small>👑 FREE</small>' : (legacyOwner ? '<small>Local owner test</small>' : (!inTelegram ? '<small>DEMO free</small>' : '')));
-    if(gmReady&&!owned){btn.textContent='👑 FREE';btn.disabled=eventBusy;}else if (checkoutPending && !owned) btn.textContent = 'Invoice open…';
-    if (inTelegram && !gmReady && !owned && !CONFIG.invoiceLinks[item.id]) {
-      btn.textContent = ['aurora_pick','dusk_cape'].includes(item.id) ? 'Season 1' : 'Event only';
-      btn.disabled = true;
-    }
+    btn.disabled = checkoutPending || (owned && (!equipable || equipped)) || (!owned && !gmReady && (inTelegram ? (!paymentReady || !!pendingOrderId) : !new URLSearchParams(location.search).has('debug')));
+    btn.innerHTML = owned ? (equipable ? (equipped ? 'Equipped' : 'Equip') : '✅ Owned') : `⭐ ${item.stars}` + (!inTelegram ? '<small>Telegram only</small>' : '');
+    if(gmReady&&!owned){btn.textContent='👑 FREE';btn.disabled=eventBusy;}else if ((checkoutPending||pendingOrderId) && !owned) btn.textContent = 'Pending…';
     btn.onclick = () => buyItem(item, btn);
     card.appendChild(btn); body.appendChild(card);
   }
@@ -2841,14 +2892,14 @@ function renderCraft() {
     btn.disabled = S.tool === t.id || !can;
     btn.onclick = () => {
       for (const id in t.craft) S.inv[id] -= t.craft[id];
-      S.tool = t.id; heldKey = ''; sfx.buy(); addXp(10);
+      S.tool = t.id; (S.craftedTools ||= {})[t.id] = true; heldKey = ''; sfx.buy(); addXp(10);
       banner(t.icon + ' ' + t.name + '!');
       refreshAll(); save(); renderCraft();
     };
     card.appendChild(btn); body.appendChild(card);
   }
 }
-pressBtn('btn-shop', () => { renderShop(); openSheet('sheet-shop'); syncEvents(); });
+pressBtn('btn-shop', () => { renderShop(); openSheet('sheet-shop'); if(inTelegram){restorePurchases();syncEvents();} });
 pressBtn('btn-quests', () => { renderQuests(); openSheet('sheet-quests'); });
 pressBtn('goal', () => { renderQuests(); openSheet('sheet-quests'); });
 pressBtn('btn-craft', () => { survival(room?'Realms':'Explore'); openSheet('sheet-craft'); });
@@ -3599,7 +3650,7 @@ function renderProfile() {
     card.innerHTML=`<span class="rarity-tag">${tier.name}</span>${outfitPreview(o)}<b>${o.name}</b><small>${tier.description}</small>`;
     const b=document.createElement('button');b.className='buy';b.textContent=S.skin===o.id?'Equipped':owned?'Equip':'Locked';b.disabled=!owned||S.skin===o.id;b.onclick=()=>equipWardrobe(o.id);card.appendChild(b);grid.appendChild(card);
   }body.appendChild(grid);
-  const store=document.createElement('button');store.className='profile-action secondary';store.textContent='Shop · guaranteed outfit chests';store.onclick=()=>{shopTab='outfits';renderShop();openSheet('sheet-shop');};body.appendChild(store);
+  const store=document.createElement('button');store.className='profile-action secondary';store.textContent='Shop · guaranteed outfit chests';store.onclick=()=>{shopTab='outfits';renderShop();openSheet('sheet-shop');if(inTelegram)restorePurchases();};body.appendChild(store);
   const events=document.createElement('button');events.className='profile-action secondary';events.textContent='🎁 Event gifts'+(gmReady?' · GM':'');events.onclick=()=>{shopTab='events';renderShop();openSheet('sheet-shop');syncEvents();};body.appendChild(events);
 }
 function renderOutfitStore(body) {
@@ -3607,22 +3658,23 @@ function renderOutfitStore(body) {
   const desc=document.createElement('p');desc.className='wardrobe-note';desc.textContent='Choose a guaranteed outfit or the optional Lucky chest. All outfits can also be found in free chests.';body.appendChild(desc);
   const lucky=document.createElement('section');lucky.className='wardrobe-chest';
   lucky.innerHTML=`<div class="chest-top">${itemArt('coin_chest','🎁')}<div><h3>Lucky outfit chest</h3><p>One random outfit · 20 Stars</p></div></div><div class="rarity-odds">${L.RARITIES.map(r=>`<span style="--rarity:${r.color}"><b>${r.name}</b>${r.chance}%</span>`).join('')}</div><p>Duplicate: 50 game coins. No cash value or trading. One approved purchase per 7 days. Available only for eligible verified adults where permitted.</p>`;
-  const luckyBuy=document.createElement('button');luckyBuy.className='profile-action';luckyBuy.disabled=!gmReady||eventBusy;luckyBuy.textContent=gmReady?'👑 Open GM Lucky chest · FREE':'Stars checkout unavailable';luckyBuy.onclick=()=>claimGM('event_lucky');lucky.appendChild(luckyBuy);renderFreeShopChest(lucky);body.appendChild(lucky);
+  const luckyBuy=document.createElement('button');luckyBuy.className='profile-action';luckyBuy.disabled=gmReady?eventBusy:!luckyReady||!paymentReady||checkoutPending||!!pendingOrderId;luckyBuy.textContent=gmReady?'👑 Open GM Lucky chest · FREE':luckyBuy.disabled?'Stars checkout unavailable':'Buy 20 ⭐ · random outfit';
+  luckyBuy.onclick=()=>gmReady?claimGM('event_lucky'):buyItem(L.LUCKY_OFFER,luckyBuy);lucky.appendChild(luckyBuy);renderFreeShopChest(lucky);body.appendChild(lucky);
   for(const item of L.WARDROBE_OFFERS){
     const o=L.outfitById(item.grant.skin),tier=L.RARITIES.find(r=>r.id===o.rarity),owned=L.ownsOutfit(S,o.id);
     const card=document.createElement('div');card.className='outfit-store-card';card.style.setProperty('--rarity',tier.color);
     card.innerHTML=`${outfitPreview(o)}<div class="tx"><span class="rarity-tag">${tier.name}</span><b>${o.name}</b><small>${tier.description}</small><small>Guaranteed · one outfit</small></div>`;
     const b=document.createElement('button');b.className='buy';b.textContent=owned?(S.skin===o.id?'Equipped':'Equip'):'⭐ '+item.stars;
-    b.disabled=owned?S.skin===o.id:!gmReady||eventBusy;
+    b.disabled=owned?S.skin===o.id:gmReady?eventBusy:!inTelegram||!paymentReady||checkoutPending||!!pendingOrderId;
     if(gmReady&&!owned)b.textContent='👑 FREE';
     if(!owned&&b.disabled)b.title='Secure Telegram Stars checkout not yet active';
-    b.onclick=()=>{if(owned){S.skin=o.id;refreshAvatar();persistWardrobe();renderShop();}else if(gmReady){claimGM(item.id);}else{toast('Secure Stars checkout coming soon');}};card.appendChild(b);body.appendChild(card);
+    b.onclick=()=>{if(owned){S.skin=o.id;refreshAvatar();persistWardrobe();renderShop();}else{buyItem(item,b);}};card.appendChild(b);body.appendChild(card);
   }
-  const note=document.createElement('p');note.className='wardrobe-note';note.textContent='Stars checkout is being prepared; free discovery chests are available now.';body.appendChild(note);
+  const note=document.createElement('p');note.className='wardrobe-note';note.textContent='Fixed outfit purchases require secure checkout. Free chests are always available.';body.appendChild(note);
 }
 
 // ---- Server-authenticated GM and gift events ------------------------------
-let eventReady=false, gmReady=false, eventBusy=false, eventSyncPromise=null, lastGift=null;
+let eventReady=false, gmReady=false, eventBusy=false, eventSyncPromise=null, lastGift=null, setupResult=null;
 let giftPrefill='';
 try {
   const start=tg?.initDataUnsafe?.start_param||new URLSearchParams(location.search).get('tgWebAppStartParam')||'';
@@ -3795,7 +3847,16 @@ function renderEventStore(body){
   create.onclick=async()=>{if(eventBusy)return;eventBusy=true;create.disabled=true;
     try{lastGift=await eventRequest('create',{sku:sku.value,limit:target.value.trim()?1:Number(limit.value),days:Number(days.value),recipient:target.value.trim()});toast('Gift code created');}
     catch(e){toast(e.message);}finally{eventBusy=false;redrawEventUI();}
-  };gm.appendChild(create);showGiftResult(gm);body.appendChild(gm);
+  };gm.appendChild(create);showGiftResult(gm);
+  if(!paymentReady){
+    const status=document.createElement('p');status.textContent=setupResult||'Verify the Telegram bot and secure Stars checkout before accepting purchases.';gm.appendChild(status);
+    const check=document.createElement('button');check.className='profile-action secondary';check.textContent='Check payment connection';check.disabled=eventBusy;
+    check.onclick=async()=>{eventBusy=true;redrawEventUI();try{const r=await paymentRequest('setup_status');setupResult=r.webhook==='connected'?'Bot verified · webhook connected':r.webhook==='other_handler'?'Bot verified · another webhook active — unchanged':'Bot verified · webhook not connected';}catch(e){setupResult=e.message;}finally{eventBusy=false;redrawEventUI();}};gm.appendChild(check);
+    const label=document.createElement('label'),confirm=document.createElement('input');confirm.type='checkbox';label.appendChild(confirm);label.appendChild(document.createTextNode(' I confirm no other bot program, polling process or webhook needs to be preserved.'));gm.appendChild(label);
+    const connect=document.createElement('button');connect.className='profile-action secondary';connect.textContent='Connect payment webhook';connect.disabled=true;confirm.onchange=()=>{connect.disabled=!confirm.checked||eventBusy;};
+    connect.onclick=async()=>{if(eventBusy||!confirm.checked)return;eventBusy=true;redrawEventUI();try{const r=await paymentRequest('setup_webhook',{confirmNoOtherHandler:true});setupResult=r.supportVerified?'Webhook connected · payment support confirmed. Stars are still disabled until launch.':'Webhook verification incomplete';}catch(e){setupResult=e.message;}finally{eventBusy=false;redrawEventUI();}};gm.appendChild(connect);
+  }
+  body.appendChild(gm);
 }
 function renderFreeShopChest(lucky){
   const progress=L.chestProgress(S),b=document.createElement('button');b.className='profile-action secondary';
@@ -4230,7 +4291,7 @@ if(L.winterDay()){
 }
 $('playbtn').disabled = false; $('playbtn').textContent = 'ENTER WORLD';
 $('playbtn').addEventListener('click', () => {
-  startedPlaying = true; pulsePlayer(); L.ensureExpeditions(S); refreshAll();
+  startedPlaying = true; pulsePlayer(); L.ensureExpeditions(S); refreshAll(); if(inTelegram){pendingOrderId=S.pendingPayment?.id||null;restorePurchases();}
   unlockAudio(); sfx.buy();
   $('loading').style.display = 'none'; startMusic();
   if (worldMigrated) setTimeout(() =>

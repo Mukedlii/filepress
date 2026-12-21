@@ -163,7 +163,7 @@
   function outfitById(id) { return OUTFITS.find(o=>o.id===id); }
   function ownsOutfit(s,id) {
     if(id==='default')return true;
-    if(outfitById(id)) return ensureWardrobe(s).freeOwned.includes(id) || s.owned?.['outfit_'+id]===true;
+    if(outfitById(id)) return ensureWardrobe(s).freeOwned.includes(id) || s.owned?.['outfit_'+id]===true || Object.values(s.paidReceipts||{}).some(r=>r.sku==='outfit_lucky_chest'&&r.status==='paid'&&r.reward===id);
     return s.skin===id || s.owned?.['skin_'+id]===true;
   }
   function outfitBonus(s) {
@@ -235,6 +235,10 @@
       desc: '500 coins for quests and crafting',
       grant: { coins: 500 } },
   ];
+
+  const LUCKY_OFFER={id:'outfit_lucky_chest',icon:'🎁',name:'Lucky Outfit Chest',stars:20,
+    desc:'One random non-transferable outfit: Common 62%, Rare 30%, Epic 7%, Legendary 1%. A duplicate adds 50 game coins. One approved purchase per 7 days; no cash value.',grant:{randomOutfit:true}};
+  SHOP.push(...WARDROBE_OFFERS,LUCKY_OFFER);
 
   // Free event grants have a separate ledger from paid purchases.
   const EVENT_ITEMS=Object.freeze([
@@ -693,6 +697,62 @@
     return true;
   }
 
+  // Only signed server responses from the same-origin payments endpoint may
+  // reach this function. The local game save is not an authoritative ledger.
+  function applyReceipt(s, r) {
+    if (!r || !/^bc1_[0-9a-f]{32}$/.test(r.orderId || '') || !['paid','refunded'].includes(r.status)) return false;
+    const item = SHOP.find(x => x.id === r.sku && x.stars === r.stars);
+    if (!item) return false;
+    s.paidReceipts ||= {};
+    s.legacyOwned ||= {};
+    s.craftedTools ||= {};
+    const previous = s.paidReceipts[r.orderId];
+    if(item.id===LUCKY_OFFER.id){
+      if(!outfitById(r.reward))return false;
+      if(r.status==='refunded'){
+        if(previous?.status==='refunded')return false;
+        s.paidReceipts[r.orderId]={sku:item.id,status:'refunded',reward:r.reward};
+        if(s.skin===r.reward&&!ownsOutfit(s,r.reward))s.skin='default';
+        return true;
+      }
+      if(previous)return false;
+      const duplicate=ownsOutfit(s,r.reward);
+      s.paidReceipts[r.orderId]={sku:item.id,status:'paid',reward:r.reward};
+      if(duplicate)s.coins=(Number(s.coins)||0)+50;
+      s.skin=r.reward;
+      return true;
+    }
+    const g = item.grant, permanent = !g.blocks && !g.coins;
+    if (r.status === 'refunded') {
+      if (previous?.status === 'refunded') return false;
+      s.paidReceipts[r.orderId] = { sku:item.id, status:'refunded' };
+      if (permanent && previous?.status === 'paid' && !s.legacyOwned[item.id] && !s.eventOwned?.[item.id] &&
+          !Object.values(s.paidReceipts).some(x => x.sku === item.id && x.status === 'paid')) {
+        delete s.owned[item.id];
+        if (g.skin && s.skin === g.skin && (!outfitById(g.skin)||!ownsOutfit(s,g.skin))) s.skin = 'default';
+        if (g.pet && s.pet === g.pet) s.pet = null;
+        if (g.tool && s.tool === g.tool && !s.craftedTools[g.tool]) s.tool = 'hand';
+        if (g.world === 'sky') { s.unlockedSky = false; if (s.worldKind === 'sky') s.worldKind = 'meadow'; }
+      }
+      // Consumables may already have been used; reconcile such refunds
+      // through payment support rather than subtracting unrelated earned items.
+      return true;
+    }
+    if (previous) return false; // no re-grant or resurrection after refund
+    const previouslyPaid = Object.values(s.paidReceipts).some(x => x.sku === item.id && x.status === 'paid');
+    if (permanent && !previouslyPaid && (s.owned[item.id] || (g.tool && s.tool === g.tool) ||
+        (g.world === 'sky' && s.unlockedSky))) s.legacyOwned[item.id] = true;
+    s.paidReceipts[r.orderId] = { sku:item.id, status:'paid' };
+    if (g.blocks) for (const [id,count] of Object.entries(g.blocks)) s.inv[id]=(s.inv[id]||0)+count;
+    if (g.coins) s.coins+=g.coins;
+    s.owned[item.id]=true;
+    if (g.tool) s.tool=g.tool;
+    if (g.skin) s.skin=g.skin;
+    if (g.pet) s.pet=g.pet;
+    if (g.world === 'sky') s.unlockedSky=true;
+    return true;
+  }
+
   function defaultState() {
     return {
       v: 1, worldVersion: WORLD_VERSION, coins: 0, tool: 'hand', skin: 'default', pet: null,
@@ -701,7 +761,7 @@
       inv: { 2: 32, 7: 16, 8: 8, 3: 16, 5: 4, 102: 3 },
       stats: { mined: 0, placed: 0, diamonds: 0, gold: 0, logs: 0, booms: 0, chests: 0, cave: 0, kings: 0, stars: 0 },
       tutorialDone: false, chestDay: '', hp: 20, hunger: 20, xp: 0,
-      expedition: null, dailyStreak: 0, questsDone: {}, lastDaily: '', owned: {}, eventReceipts:{}, eventOwned:{}, sound: true,
+      expedition: null, dailyStreak: 0, pendingPayment: null, paidReceipts: {}, legacyOwned: {}, craftedTools: {}, questsDone: {}, lastDaily: '', owned: {}, eventReceipts:{}, eventOwned:{}, sound: true,
     };
   }
 
@@ -745,6 +805,6 @@
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
-           raycast, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
+           raycast, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, LUCKY_OFFER, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket, applyReceipt };
 });
 
