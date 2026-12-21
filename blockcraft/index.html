@@ -165,6 +165,11 @@ canvas{display:block;touch-action:none}
 .winter-prize{display:flex;align-items:center;gap:16px;margin:12px 0;color:#ffe7a4}
 .sheet .winter-link{background:#832442;color:#fff4d5;border:1px solid #eac578;margin:0 0 10px}
 </style>
+<style>
+#btn-careful{position:fixed;left:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 234px);z-index:29;min-width:94px;min-height:44px;background:#10282de6;color:white;font:800 12px system-ui;letter-spacing:1px;border:1px solid #96c8c0;border-radius:16px;touch-action:none}
+#btn-careful[aria-pressed=true]{background:#d7ffa2;color:#123629}
+@media(max-height:540px){#btn-careful{bottom:calc(env(safe-area-inset-bottom,0px) + 180px)}}
+</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -219,6 +224,7 @@ canvas{display:block;touch-action:none}
   <div class="dots" id="tut-dots"></div>
   <div class="trow"><button id="tut-skip">Skip</button><button id="tut-next">Next ▶</button></div>
 </div>
+<button type="button" id="btn-careful" aria-pressed="false">SNEAK</button>
 <div id="joy"><div id="joyknob"></div></div>
 <div class="controls">
   <div class="flybtns" id="flybtns">
@@ -266,6 +272,6 @@ canvas{display:block;touch-action:none}
 <audio id="soundtrack-player" preload="none" hidden></audio>
 <script src="./logic.js?v=holly26"></script>
 <script src="./music.js"></script>
-<script src="./game.js?v=english26"></script>
+<script src="./game.js?v=motion1"></script>
 </body>
 </html>
