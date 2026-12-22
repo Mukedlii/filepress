@@ -336,4 +336,36 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
 }
 
 
+// grip-fix-v1: pickaxe in fist (third person) + viewmodel on-screen (FP)
+{
+  ok(L.GRIP_Y === -0.52, 'grip origin = fist centre in arm space');
+  // poseTool angles replicated from game.js; grip origin never moves
+  // relative to the fist, so grip-to-hand distance is 0 at every phase.
+  for (const walk of [-1, -0.5, 0, 0.5, 1]) for (const chop of [0, 0.25, 0.5, 0.75, 1]) {
+    const armX = -0.30 + walk * 0.23 * (1 - chop) - 0.95 * chop;
+    const d = L.toolHandleDir(armX, 0.68 - armX + 1.38 * chop, -0.39 + 0.36 * chop);
+    near(Math.hypot(d.x, d.y, d.z), 1, 1e-9, `handle dir unit walk=${walk} chop=${chop}`);
+  }
+  const rest = L.toolHandleDir(-0.30, 0.98, -0.39);
+  const ang = Math.acos(rest.y) * 180 / Math.PI;
+  ok(ang > 40 && ang < 50, `rest handle diagonal 40-50deg from vertical: ${ang.toFixed(1)}`);
+  ok(rest.x < 0.45 && rest.z > 0.4 && rest.y > 0.65,
+     `rest handle up-forward, not floating sideways: ${JSON.stringify(rest)}`);
+  const impact = L.toolHandleDir(-1.25, 0.68 + 1.25 + 1.38, -0.03);
+  ok(impact.z > 0.7 && impact.y < 0, `chop impact head down-forward: ${JSON.stringify(impact)}`);
+  // FP: hand (group origin) and pick head (offset -0.407/+0.361 in group
+  // space, from pick rotation -0.42/0.08/+0.82 scale 0.82) inside frustum
+  for (const aspect of [390 / 844, 430 / 932, 0.75, 4 / 3, 16 / 9]) {
+    const p = L.heldPlacement(aspect);
+    ok(Math.abs(p.x) < p.halfW && Math.abs(p.y) < p.halfH,
+       `hand on-screen aspect=${aspect.toFixed(2)} x=${p.x.toFixed(3)}/${p.halfW.toFixed(3)}`);
+    const hx = p.x - 0.407 * p.scale, hy = p.y + 0.361 * p.scale;
+    ok(Math.abs(hx) < p.halfW && Math.abs(hy) < p.halfH,
+       `pick head on-screen aspect=${aspect.toFixed(2)} head=(${hx.toFixed(3)},${hy.toFixed(3)})`);
+    ok(p.x > 0 && p.y < 0 && hx < p.x, `lower-right hand, head toward centre aspect=${aspect.toFixed(2)}`);
+  }
+  const portrait = L.heldPlacement(390 / 844);
+  ok(portrait.x < 0.15 && portrait.scale < 0.62, 'portrait placement pulled inside frustum');
+}
+
 console.log(`collision.test.cjs: ${n} assertions passed`);

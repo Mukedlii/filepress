@@ -851,6 +851,30 @@
     return Math.min(0.55, Math.max(0.09, 0.55 / Math.pow(m, 0.7)));
   }
 
+  /* grip-fix-v1 (Mark 2026-12-22): third-person pickaxe floated beside the
+     character and the first-person viewmodel was invisible on his iPhone.
+     Causes: handle pointed mostly sideways (+x 0.75) from a grip offset
+     from the fist, and the viewmodel sat at x=0.30 while a portrait
+     frustum (fov 58, dist 0.78, aspect ~0.46) is only 0.20 half-wide.
+     GRIP_Y is the fist centre in arm-pivot space; the grip group origin
+     sits exactly there, so handle and fist coincide at every phase.
+     heldPlacement keeps hand+head inside the frustum at any aspect. */
+  const GRIP_Y = -0.52;
+  function heldPlacement(aspect) {
+    const a = Math.min(2.4, Math.max(0.3, Number(aspect) || 0.46));
+    const dist = 0.78, halfH = Math.tan(29 * Math.PI / 180) * dist, halfW = halfH * a;
+    return { x: Math.min(0.30, halfW * 0.55), y: -halfH * 0.66, z: -dist,
+             scale: a < 0.7 ? 0.52 : 0.62, halfW, halfH };
+  }
+  // Handle direction in character space for poseTool angles (arm pitch,
+  // grip pitch/roll, THREE Euler XYZ = Rx*Ry*Rz, handle local +Y).
+  function toolHandleDir(armX, gripX, gripZ) {
+    const y1 = Math.cos(gripZ), x = -Math.sin(gripZ);
+    const y2 = y1 * Math.cos(gripX), z2 = y1 * Math.sin(gripX);
+    return { x, y: y2 * Math.cos(armX) - z2 * Math.sin(armX),
+             z: y2 * Math.sin(armX) + z2 * Math.cos(armX) };
+  }
+
   // Local progression: no cash value. UTC date keys prevent duplicate daily claims
   // within the same save; this is intentionally not an authoritative economy.
   const EXPEDITIONS = [
@@ -960,6 +984,6 @@
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
            raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,
            sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate,
-           swingPeriod, SWING_IMPACT, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
+           swingPeriod, SWING_IMPACT, GRIP_Y, heldPlacement, toolHandleDir, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
 

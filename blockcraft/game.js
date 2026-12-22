@@ -470,7 +470,7 @@ function loadout(g){
  }
  if(c.weapon){
   if(u.grip)u.armR.remove(u.grip);
-  u.grip=new THREE.Group();u.grip.position.set(.02,-.5,.05);u.armR.add(u.grip);
+  u.grip=new THREE.Group();u.grip.position.set(0,L.GRIP_Y,.02);u.armR.add(u.grip); // grip-fix-v1: fist centre
   const a=u.grip;
   if(c.weapon==='Longbow'){
    for(let i=-4;i<=4;i++)a.add(box(.06,.115,.08,0xc58245,0,i*.115,-.018*i*i));
@@ -1472,15 +1472,20 @@ function makeCharacter(skinId, toolTier, appearance='default') {
     }
     if(s.rarity==='legendary')for(const x of [-0.18,0,0.18])g.add(box(0.08,0.12,0.1,s.trim,x,1.86,0.18)); // top 1.92
   }
+  // grip-fix-v1: visible skin fists at both arm ends (arm spans local
+  // y -0.59..0.03, fist centre GRIP_Y=-0.52, extent x 0.30 = box r).
+  armL.add(box(0.12, 0.17, 0.19, s.skin, 0, L.GRIP_Y, 0.02));
+  armR.add(box(0.12, 0.17, 0.19, s.skin, 0, L.GRIP_Y, 0.02));
   let grip = null;
   if (toolTier && toolTier !== 'hand') {
     const pick = makePickaxe(toolTier);
     pick.scale.setScalar(0.88);
-    // Centre the wrapped handle in the palm and turn the blade away from the head.
+    // Grip origin = fist centre, wrapped-handle centre on the origin:
+    // the handle passes through the fist at every swing phase.
     grip = new THREE.Group();
-    grip.position.set(0.02, -0.51, 0.05);
+    grip.position.set(0, L.GRIP_Y, 0.02);
     pick.position.y = -0.15 * pick.scale.y;
-    pick.rotation.y = -0.25; // move-fix-v1: head plane readable from behind
+    pick.rotation.y = -0.25; // head plane readable from behind
     grip.add(pick);
     armR.add(grip);
   }
@@ -1493,10 +1498,11 @@ function poseTool(u, walk, chop) {
     u.armR.rotation.x = chop > 0.02 ? -0.4 - chop * 1.9 : walk;
     return;
   }
-  // move-fix-v1: handle rests at ~48deg diagonal (was near-horizontal,
-  // Mark's video), head up-forward-right; chop hinges it down-forward.
+  // grip-fix-v1: handle rests ~44deg from vertical, up-forward (dir
+  // 0.38/0.72/0.58; was 0.75 sideways = floating beside the body in
+  // Mark's screenshot); chop hinges it down-forward, impact dir z 0.88.
   u.armR.rotation.x = -0.30 + walk * 0.23 * (1 - chop) - 0.95 * chop;
-  u.grip.rotation.set(0.34 - u.armR.rotation.x + 1.38 * chop, 0, -0.84 + 0.36 * chop);
+  u.grip.rotation.set(0.68 - u.armR.rotation.x + 1.38 * chop, 0, -0.39 + 0.36 * chop);
 }
 let hero = heroModel();
 let heroTool = S.tool;
@@ -2088,8 +2094,11 @@ function buildHeld() {
   }else if (S.tool !== 'hand') {
     const pick = makePickaxe(S.tool);
     pick.scale.setScalar(0.82);
-    pick.position.set(0, -0.06, -0.12);
-    pick.rotation.set(-0.42, 0.08, -0.82);  // move-fix-v1: ~47deg diagonal grip
+    // grip-fix-v1: handle diagonal up-left from the fist (head toward
+    // screen centre, was up-right = off-screen in portrait); position
+    // puts the wrapped-handle centre exactly on the hand box centre.
+    pick.position.set(0.09, -0.10, -0.07);
+    pick.rotation.set(-0.42, 0.08, 0.82);  // ~47deg diagonal grip
     g.add(pick);
   } else if (selId) {
     const tileI = L.BLOCKS[selId].tile;
@@ -2111,16 +2120,18 @@ function updateHeldItem(dt, now) {
     hero = heroModel();
     heroTool = S.tool; hero.visible = vis; scene.add(hero);
   }
-  heldGroup.visible = !thirdPerson; heldGroup.scale.setScalar(0.62); // fp-clip-fix-v1
+  heldGroup.visible = !thirdPerson;
   // swing-sync-v1: phase advanced in advanceSwing() before hit logic
   if (!heldGroup.visible) return;
   const swing = swingAmt;
   const bobY = (moving => moving)(Math.hypot(joyVec.x, joyVec.y) > 0.15) && player.onGround
     ? Math.sin(walkCycle * 2) * 0.018 : 0;
-  // fp-clip-fix-v1: fixed viewmodel offset in camera space (lower right),
-  // swing chops down-forward; pitch only tilts it slightly. No world
-  // position, so walls can never swallow or slice it.
-  heldGroup.position.set(0.30 - swing * 0.06, -0.30 + bobY - swing * 0.05, -0.78 - swing * 0.10);
+  // grip-fix-v1: aspect-aware placement (was fixed x=0.30, outside the
+  // 0.20 half-width portrait frustum = invisible on iPhone). Separate
+  // depth-cleared pass preserved, so walls still cannot clip it.
+  const hp = L.heldPlacement(heldCamera.aspect);
+  heldGroup.scale.setScalar(hp.scale);
+  heldGroup.position.set(hp.x - swing * 0.06, hp.y + bobY - swing * 0.05, hp.z - swing * 0.10);
   heldGroup.rotation.set(0, 0, 0);
   heldGroup.rotateY(-0.12);
   heldGroup.rotateX(player.pitch * 0.18 - swing * 0.85);
