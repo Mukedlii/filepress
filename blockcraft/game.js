@@ -600,7 +600,7 @@ function rebuildWinter(){
   const angle=start+2*Math.PI*i/5,r=12+i*4+rand()*2;
   winterParcel(i,winterSpot(world.spawn.x+Math.sin(angle)*r,world.spawn.z+Math.cos(angle)*r));
  }
- if(weather==='clear'){setWeather('snow');weatherT=42}
+ if(weather==='clear'){setWeather('snow');weatherT=L.weatherCycle('snow',true)}
 }
 function winterGuide(){
  if(!winterBoxes.length||!S.winter26?.track||room)return false;
@@ -3128,16 +3128,17 @@ const rainGeo = new THREE.BufferGeometry();
 rainGeo.setAttribute('position', new THREE.Float32BufferAttribute(rainPos, 3));
 const rainPts = new THREE.Points(rainGeo, new THREE.PointsMaterial({
   color: 0x9fd4ff, size: 0.14, transparent: true, opacity: 0.75 }));
-rainPts.visible = false; scene.add(rainPts);
+rainPts.visible = false; rainPts.frustumCulled = false; scene.add(rainPts); // snow-fix-v1: relative positions, stale bounds culled flakes
 let weather = 'clear', weatherT = 75 + Math.random() * 60;
 function setWeather(w) {
   if(w==='rain'&&winterRoot)w='snow';
   if(w==='rain'&&S.worldKind.startsWith('wild-')&&Number(S.worldKind.slice(5))%4===1)w='snow';
   weather = w;
   rainPts.material.color.setHex(w==='snow'?0xffffff:0x9fd4ff);
-  rainPts.material.size=w==='snow'?.23:.14;
+  rainPts.material.size=w==='snow'?L.SNOW.size:.14;
+  rainPts.material.opacity=w==='snow'?L.SNOW.opacity:.75;
   if(w==='snow'&&!winterRoot)toast('Snow over Frostwood');
-  rainPts.visible = w === 'rain';
+  rainPts.visible = L.precipVisible(w,sheltered); // snow-fix-v1: was rain-only, snow invisible
   setRainSound(w === 'rain');
   if (w === 'rain') toast('🌧️ Rain! Cozy mining weather…');
   if (w === 'clear' && rainbowT <= 0 && lastWeatherWasRain) {
@@ -3247,14 +3248,20 @@ function updateEvents(dt, sunH, now) {
   // weather cycle
   weatherT -= dt;
   if (weatherT <= 0) {
-    if (weather === 'clear') { setWeather('rain'); weatherT = 24 + Math.random() * 14; }
-    else { setWeather('clear'); weatherT = 95 + Math.random() * 80; }
+    if (winterRoot) { // Christmas event stays: mostly snow, brief clear breaks
+      setWeather(weather === 'snow' ? 'clear' : 'snow');
+      weatherT = L.weatherCycle(weather, true);
+    } else if (weather === 'clear') { setWeather('rain'); weatherT = L.weatherCycle(weather, false); }
+    else { setWeather('clear'); weatherT = L.weatherCycle('clear', false); }
   }
+  rainPts.visible = L.precipVisible(weather, sheltered); // stops underground/indoors
   if (weather !== 'clear') {
     rainPts.position.set(player.pos.x, player.pos.y + 4, player.pos.z);
     const p = rainGeo.attributes.position.array;
     for (let i = 0; i < RAIN_N; i++) {
-      p[i * 3 + 1] -= dt * (weather==='snow'?3:19);
+      p[i * 3 + 1] -= dt * (weather==='snow'?L.SNOW.fall:19);
+      if (weather==='snow') p[i * 3] += Math.sin(now * 0.0011 + i * 1.7) * dt * L.SNOW.sway;
+      if (p[i * 3] > 21) p[i * 3] -= 42; else if (p[i * 3] < -21) p[i * 3] += 42;
       if (p[i * 3 + 1] < -6) p[i * 3 + 1] = 20;
     }
     rainGeo.attributes.position.needsUpdate = true;

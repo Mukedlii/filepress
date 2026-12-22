@@ -520,4 +520,20 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
     if (st > 0) ok(s.lines > L.crackStyle(st - 1).lines, 'crack grows stage ' + st);
   }
 }
+// snow-fix-v1: Christmas snow actually renders, event cycle mostly snow
+{
+  ok(L.precipVisible('snow',false)===true,'snow visible outdoors (the bug)');
+  ok(L.precipVisible('rain',false)===true,'rain visible outdoors');
+  ok(L.precipVisible('snow',true)===false,'snow stops sheltered/underground');
+  ok(L.precipVisible('clear',false)===false,'clear shows nothing');
+  ok(L.SNOW.count>=500&&L.SNOW.size>=.2&&L.SNOW.opacity>=.9,'flakes big/bright enough');
+  ok(L.SNOW.fall>=1.5&&L.SNOW.fall<=4,'gentle fall speed '+L.SNOW.fall);
+  for(const r of [0,.5,1]){
+    ok(L.weatherCycle('snow',true,r)>=70,'winter snow lasts >=70s r='+r);
+    ok(L.weatherCycle('clear',true,r)<=26,'winter clear break brief r='+r);
+    ok(L.weatherCycle('snow',true,r)>L.weatherCycle('clear',true,r)*2.5,'winter mostly snow r='+r);
+  }
+  const dec22=Date.parse('2026-12-22T23:00:00+01:00');
+  ok(L.winterDay(dec22)===2,'Christmas event active Dec 22, day '+L.winterDay(dec22));
+}
 console.log(`collision.test.cjs: ${n} assertions passed`);

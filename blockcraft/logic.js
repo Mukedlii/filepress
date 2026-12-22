@@ -1141,7 +1141,17 @@
     return {coins,unlock,complete,count:state.count+1};
   }
 
-  return { winterDay, winterProgress, winterReward, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
+  // snow-fix-v1: precipitation visibility + cycle. Bug was rainPts.visible
+  // only for 'rain', so Christmas snow particles never rendered.
+  const SNOW={count:650,size:.26,opacity:.95,fall:2.6,sway:.55,area:42,height:26};
+  function precipVisible(w,sheltered){return (w==='rain'||w==='snow')&&!sheltered;}
+  // seconds until next weather flip; winter event = mostly snow, brief clear
+  function weatherCycle(w,winter,r=Math.random()){
+    if(winter)return w==='snow'?70+r*50:14+r*12;
+    return w==='clear'?95+r*80:24+r*14;
+  }
+
+  return { winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
