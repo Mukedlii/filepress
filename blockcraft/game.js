@@ -478,6 +478,10 @@ function loadout(g){
   if(c.weapon==='Longbow'){
    for(let i=-4;i<=4;i++)a.add(box(.06,.115,.08,0xc58245,0,i*.115,-.018*i*i));
    a.add(box(.02,.93,.02,0xffefda,0,0,-.29),box(.03,.03,.87,0xeeeeee,0,0,.12));
+  }else if(c.weapon==='Iron axe'||c.weapon==='Iron shovel'){
+   a.add(box(.07,.72,.07,0x7a4a26,0,.22,0));
+   if(c.weapon==='Iron axe')a.add(box(.34,.3,.06,0xc6deec,.14,.52,0),box(.1,.2,.07,0x8e94a5,-.05,.52,0));
+   else a.add(box(.26,.34,.05,0xc6deec,0,.68,0),box(.1,.1,.06,0x8e94a5,0,.5,0));
   }else{
    a.add(box(.075,.35,.075,0x693c28,0,0,0),box(.42,.07,.08,0xffca64,0,.16,0),
     box(.13,.74,.07,c.weapon==='Crystal sword'?0x4efffa:c.weapon==='Iron sword'?0xe2ebee:0x999999,0,.56,0));
@@ -1210,7 +1214,7 @@ function clearShot(p){
 function strikePower(dist){
  const w=camp().weapon;combatUntil=performance.now()+8000;
  if(w==='Longbow'&&S.inv[108]>0){S.inv[108]--;sfx.jump();return 3}
- return ({'Stone sword':2,'Iron sword':3,'Crystal sword':5})[w]||1;
+ return L.gearDamage(w);
 }
 function reach(){return camp().weapon==='Longbow'&&S.inv[108]>0?17:L.REACH} // mech-fix-v1 survival reach 4.5
 
@@ -2100,7 +2104,7 @@ let swingT = 1, swingAmt = 0, swingPeriodCur = 0.42, swingImpact = false;
    faster arm+pickaxe. The hit itself (sound/particles/crack) fires at
    the impact phase (visual peak), never at random. Combat passes its
    0.42s hit cooldown as the period so chop and damage align. */
-function miningSpeedMul() { return mineBoost() * toolDef().speed * L.outfitBonus(S).mining; }
+function miningSpeedMul(blockId) { return mineBoost() * toolDef().speed * L.outfitBonus(S).mining * L.gearSpeedMul(camp().weapon, blockId); }
 function triggerSwing(force, period) {
   if (period) swingPeriodCur = period;
   if (force || swingT >= 0.5) swingT = 0.38; // impact lands almost at once
@@ -2156,6 +2160,10 @@ function buildHeld() {
     for(let i=-4;i<=4;i++)g.add(box(.045,.1,.05,0xb87836,0,i*.085,-.23+.008*i*i));
     g.add(box(.009,.7,.009,0xffe6bc,0,0,-.10));
     g.add(box(.02,.02,.58,0xffd989,0,0,-.26));
+  }else if(camp().weapon==='Iron axe'||camp().weapon==='Iron shovel'){
+    g.add(box(.055,.62,.055,0x7a4a26,0,.18,-.11));
+    if(camp().weapon==='Iron axe')g.add(box(.3,.26,.05,0xc6deec,.12,.44,-.11));
+    else g.add(box(.22,.3,.04,0xc6deec,0,.58,-.11));
   }else if(camp().weapon){
     g.add(box(.06,.27,.06,0x85451f,0,0,-.11));
     g.add(box(.34,.055,.08,0xffcf4d,0,.12,-.11));
@@ -2310,6 +2318,8 @@ function artStyle(id) {
   const i=ITEM_ART[id];
   return Number.isInteger(i)?'--art-x:'+((i%4)*100/3)+'%;--art-y:'+(Math.floor(i/4)*100/3)+'%':'';
 }
+function craftArt(i){return '<div class="ic craft-art" style="--art-x:'+((i%4)*100/3)+'%;--art-y:'+(Math.floor(i/4)*100/3)+'%" aria-hidden="true"></div>'}
+const RECIPE_ART={planks:15,sticks:14,torches:9,bread:13,wheatbread:13};
 function itemArt(id,fallback) {
   return Number.isInteger(ITEM_ART[id]) ? '<div class="ic item-art" style="'+artStyle(id)+'" aria-hidden="true"></div>' :
     '<div class="ic" aria-hidden="true">'+fallback+'</div>';
@@ -3084,7 +3094,7 @@ function renderCraft() {
     const card = document.createElement('div'); card.className = 'card';
     const needs = Object.keys(r.needs).map(id =>
       L.itemName(+id) + ' ×' + r.needs[id] + ' (have ' + (S.inv[id] || 0) + ')').join(' + ');
-    card.innerHTML = '<div class="ic">' + r.icon + '</div><div class="tx"><b>' + r.name +
+    card.innerHTML = (RECIPE_ART[r.id]!=null?craftArt(RECIPE_ART[r.id]):'<div class="ic">' + r.icon + '</div>') + '<div class="tx"><b>' + r.name +
       '</b><p>Needs ' + needs + '</p></div>';
     const btn = document.createElement('button'); btn.className = 'buy';
     btn.textContent = 'Craft';
@@ -3121,6 +3131,31 @@ function renderCraft() {
     };
     card.appendChild(btn); body.appendChild(card);
   }
+  // craft-items-v1: usable gear with generated icons, effect + equip
+  const gearTitle=document.createElement('h3');gearTitle.textContent='⚔️ Gear — craft & equip';gearTitle.style.margin='12px 0 8px';body.appendChild(gearTitle);
+  const c=camp();c.gear=c.gear||{};
+  for(const g of L.GEAR){
+    const card=document.createElement('div');card.className='card item-card';
+    const needs=g.id==='Armour'?{105:2+(c.armor||0)*2}:g.needs;
+    const cost=Object.keys(needs).map(id=>L.itemName(+id)+' ×'+needs[id]+' (have '+(S.inv[id]||0)+')').join(' + ');
+    const owned=g.id==='Shield'?shieldReady():g.id==='Armour'?(c.armor||0)>=3:!!c.gear[g.id];
+    const equipped=c.weapon===g.id||(g.id==='Shield'&&shieldReady())||(g.id==='Armour'&&(c.armor||0)>0);
+    card.innerHTML=craftArt(g.art)+'<div class="tx"><b>'+g.id+(g.id==='Armour'?' Lv '+(c.armor||0)+'/3':'')+'</b><p>'+g.effect+'<br>Needs '+cost+'</p></div>';
+    const btn=document.createElement('button');btn.className='buy';
+    btn.textContent=g.gives?'Craft':equipped&&owned?'✅ Equipped':owned?'Equip':'Craft & equip';
+    btn.disabled=(equipped&&owned&&!g.gives)||(!owned&&!L.canCraft(S,{needs}));
+    btn.onclick=()=>{
+      if(!owned||g.gives){if(!L.canCraft(S,{needs}))return;for(const k in needs)S.inv[k]-=needs[k];}
+      if(g.gives)for(const k in g.gives)addInv(+k,g.gives[k],true);
+      else if(g.id==='Shield')c.shield=true;
+      else if(g.id==='Armour')c.armor=Math.min(3,(c.armor||0)+1);
+      else{c.gear[g.id]=true;c.weapon=g.id;}
+      heldKey='';sfx.buy();addXp(5);banner('⚔️ '+g.id+' ready!');
+      refreshAvatar();refreshAll();save();renderCraft();
+    };
+    card.appendChild(btn);body.appendChild(card);
+  }
+  const pickBtn=document.createElement('button');pickBtn.className='profile-action secondary';pickBtn.textContent='⛏️ Use pickaxe';pickBtn.onclick=()=>{c.weapon='';heldKey='';refreshAvatar();save();renderCraft()};body.appendChild(pickBtn);
 }
 pressBtn('btn-shop', () => { renderShop(); openSheet('sheet-shop'); syncEvents(); });
 pressBtn('btn-quests', () => { renderQuests(); openSheet('sheet-quests'); });
@@ -4337,7 +4372,7 @@ function step(now) {
   // swing-sync-v1: advance swing first so impact hits this same frame
   if (breakHeld || keys.KeyX) {
     const th = targetBlock();
-    if (th && L.BLOCKS[th.id].hard !== Infinity) swingPeriodCur = L.swingPeriod(miningSpeedMul());
+    if (th && L.BLOCKS[th.id].hard !== Infinity) swingPeriodCur = L.swingPeriod(miningSpeedMul(th.id));
   }
   advanceSwing(dt);
   // target + breaking
@@ -4371,7 +4406,7 @@ function step(now) {
          chunk = rate x period, so total break time is unchanged but
          every visible chop lands exactly one audible hit. */
       if (swingImpact) {
-        breakProgress += miningSpeedMul() / def.hard * swingPeriodCur;
+        breakProgress += miningSpeedMul(th.id) / def.hard * swingPeriodCur;
         sfx.hit(matOf(hit.id));
         // mech-fix-v1 debris at the struck face, every swing impact
         burst(hit.x + 0.5 + hit.nx * 0.51, hit.y + 0.5 + hit.ny * 0.51, hit.z + 0.5 + hit.nz * 0.51,

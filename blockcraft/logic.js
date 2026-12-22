@@ -1222,13 +1222,35 @@
      MINE: pickaxe in hand (both views), crack + target outline,
      NO green/red ghost. PLACE: ghost preview + held selected block,
      NO pickaxe, NO crack. */
+
+  // craft-items-v1: usable crafted gear (Mark 2026-12-22). art = cell in assets/craft-items.webp 4x4.
+  const GEAR = [
+    { id:'Stone sword', art:0, needs:{3:4,101:1}, effect:'2 damage to enemies', damage:2 },
+    { id:'Iron sword', art:1, needs:{105:3,101:1}, effect:'3 damage to enemies', damage:3 },
+    { id:'Crystal sword', art:2, needs:{105:2,20:4}, effect:'5 damage to enemies', damage:5 },
+    { id:'Longbow', art:3, needs:{101:4,6:3}, effect:'Shoot enemies from far (uses arrows)', damage:3 },
+    { id:'Arrows', art:4, needs:{3:1,101:2}, effect:'+12 arrows for the longbow', gives:{108:12} },
+    { id:'Shield', art:5, needs:{7:5,105:2}, effect:'Hold SNEAK facing enemies to block hits' },
+    { id:'Armour', art:6, needs:{105:2}, effect:'Each level: -16% damage taken (max 3)' },
+    { id:'Iron axe', art:7, needs:{105:3,101:2}, effect:'Chop wood and leaves 3x faster' },
+    { id:'Iron shovel', art:8, needs:{105:1,101:2}, effect:'Dig dirt, sand and snow 3x faster' },
+    { id:'Torches', art:9, needs:{101:1,10:1}, effect:'+4 torches: place them to light dark places', gives:{28:4} },
+  ];
+  const AXE_BLOCKS = [5,6,7,21,22,30], SHOVEL_BLOCKS = [1,2,4,19,23];
+  function gearSpeedMul(weapon, blockId) {
+    if (weapon === 'Iron axe' && AXE_BLOCKS.includes(blockId)) return 3;
+    if (weapon === 'Iron shovel' && SHOVEL_BLOCKS.includes(blockId)) return 3;
+    return 1;
+  }
+  function gearDamage(weapon) { const g = GEAR.find(x => x.id === weapon); return g && g.damage ? g.damage : 1; }
+  function armourReduction(tier) { return Math.min(3, Math.max(0, tier || 0)) * 0.16; }
   function cleanMode(m) { return m === 'place' ? 'place' : 'mine'; }
   function modeVisibility(m) {
     return cleanMode(m) === 'place'
       ? { ghost: true, pickaxe: false, heldBlock: true, crack: false, outline: false }
       : { ghost: false, pickaxe: true, heldBlock: false, crack: true, outline: true };
   }
-  return { cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
+  return { GEAR, gearSpeedMul, gearDamage, armourReduction, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,

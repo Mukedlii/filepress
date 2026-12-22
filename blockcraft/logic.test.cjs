@@ -48,3 +48,11 @@ console.log('PASS: progression, day rollover, duplicate claims, market, streak, 
   for(let d=22;d<=28;d++) r=L.claimDaily(st,new Date(`2026-12-${d}T00:00:00Z`));
   assert.equal(r.streak,7); assert.equal(r.coins,190); assert.equal(r.items[20],4); assert.ok(st.inv[102]>=2); }
 console.log('PASS gameplay-v1 first60/magnet/daily-escalation');
+// craft-items-v1 gear
+{ assert.equal(L.GEAR.length,10);
+  for(const g of L.GEAR){ assert.ok(g.effect.length>5); assert.ok(Number.isInteger(g.art)); assert.ok(Object.keys(g.needs).length); }
+  assert.equal(L.gearDamage('Stone sword'),2); assert.equal(L.gearDamage('Crystal sword'),5); assert.equal(L.gearDamage(''),1);
+  assert.equal(L.gearSpeedMul('Iron axe',5),3); assert.equal(L.gearSpeedMul('Iron axe',3),1);
+  assert.equal(L.gearSpeedMul('Iron shovel',2),3); assert.equal(L.gearSpeedMul('Iron shovel',5),1);
+  assert.equal(L.armourReduction(3),0.48); assert.equal(L.armourReduction(9),0.48); }
+console.log('PASS craft-items-v1 gear');
