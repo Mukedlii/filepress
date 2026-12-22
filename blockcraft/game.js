@@ -133,15 +133,20 @@ function tone(freq, dur, type, gain, slideTo) {
   g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g).connect(AC.destination); o.start(t); o.stop(t + dur + 0.02);
 }
+let noiseBuf = null; // perf-fix-v1: one shared noise buffer, reused every hit
 function noiseHit(dur, gain, freq) {
   if (!S.sound || !AC) return;
-  const t = AC.currentTime + 0.01, n = Math.floor(AC.sampleRate * dur);
-  const buf = AC.createBuffer(1, n, AC.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
-  const src = AC.createBufferSource(); src.buffer = buf;
+  const t = AC.currentTime + 0.01;
+  if (!noiseBuf) {
+    const n = AC.sampleRate, buf = AC.createBuffer(1, n, AC.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    noiseBuf = buf;
+  }
+  const src = AC.createBufferSource(); src.buffer = noiseBuf;
+  src.playbackRate.value = 0.9 + Math.random() * 0.25;
   const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 0.8;
   const g = AC.createGain(); g.gain.value = gain;
-  src.connect(f).connect(g).connect(AC.destination); src.start(t);
+  src.connect(f).connect(g).connect(AC.destination); src.start(t, Math.random() * 0.4, dur + 0.05);
 }
 function matOf(id) {
   if ([3, 9, 10, 11, 12, 13, 18, 26, 29].includes(id)) return 'stone';
@@ -1207,9 +1212,11 @@ function shadows(){
  Object.assign(sun.shadow.camera,{left:-22,right:22,top:22,bottom:-22,far:180});sun.shadow.camera.updateProjectionMatrix();
  sun.shadow.bias=-.0005;matSolid.needsUpdate=true;
 }
-function clearShot(p){
- const origin=eyePos(),d=p.clone().add(new THREE.Vector3(0,.7,0)).sub(origin),distance=d.length();d.normalize();
- return distance<=reach()+.5&&!L.raycast(getB,origin.x,origin.y,origin.z,d.x,d.y,d.z,distance-.4);
+function clearShot(p){ // perf-fix-v1: scalar, zero allocation
+ const ox=player.pos.x, oy=player.pos.y+L.EYE_H, oz=player.pos.z;
+ let dx=p.x-ox, dy=p.y+.7-oy, dz=p.z-oz;
+ const distance=Math.hypot(dx,dy,dz); dx/=distance; dy/=distance; dz/=distance;
+ return distance<=reach()+.5&&!L.raycast(getB,ox,oy,oz,dx,dy,dz,distance-.4);
 }
 function strikePower(dist){
  const w=camp().weapon;combatUntil=performance.now()+8000;
@@ -2062,15 +2069,27 @@ function updateNPCs(dt, now) {
 // ---- particles --------------------------------------------------------------
 const particles = [], particleGeo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
 const particleMats = new Map();
+const particlePool = []; // perf-fix-v1: pooled meshes, zero alloc per burst
 function burst(x, y, z, color, n, spread, vyScale) {
   if (!particleMats.has(color)) particleMats.set(color, new THREE.MeshBasicMaterial({ color }));
-  const count = Math.min(mobile ? 90 : 160, Math.max(1, Math.ceil((n || 14) * (mobile ? .6 : 1))));
-  for (let i = 0; i < count && particles.length < (mobile ? 90 : 160); i++) {
-    const m = new THREE.Mesh(particleGeo, particleMats.get(color));
-    m.position.set(x, y, z);
-    scene.add(m);
-    particles.push({ m, vx: (Math.random() - 0.5) * (spread || 3), vy: (Math.random() * 3.4 + 1) * (vyScale == null ? 1 : vyScale),
-                     vz: (Math.random() - 0.5) * (spread || 3), life: 0.7 });
+  const cap = mobile ? 90 : 160;
+  const count = Math.min(cap, Math.max(1, Math.ceil((n || 14) * (mobile ? .6 : 1))));
+  for (let i = 0; i < count && particles.length < cap; i++) {
+    let p = particlePool.pop();
+    if (!p) {
+      const m = new THREE.Mesh(particleGeo, particleMats.get(color));
+      m.visible = false; scene.add(m);
+      p = { m, vx: 0, vy: 0, vz: 0, life: 0 };
+    }
+    p.m.material = particleMats.get(color);
+    p.m.position.set(x, y, z);
+    p.m.scale.set(1, 1, 1);
+    p.m.visible = true;
+    p.vx = (Math.random() - 0.5) * (spread || 3);
+    p.vy = (Math.random() * 3.4 + 1) * (vyScale == null ? 1 : vyScale);
+    p.vz = (Math.random() - 0.5) * (spread || 3);
+    p.life = 0.7;
+    particles.push(p);
   }
 }
 // gameplay-v1 pickup magnet + block pop
@@ -2445,10 +2464,21 @@ function lookDir() {
 }
 function eyePos() { return new THREE.Vector3(player.pos.x, player.pos.y + (careful&&!player.fly?L.SNEAK_EYE_H:L.EYE_H), player.pos.z); } // mech-fix-v1 eye 1.62 / sneak 1.27
 function aimedAt(pos) {   // combat-fix-v1: generous aim cone, like King bonk
-  const d = lookDir();
+  const d = { x: -Math.sin(player.yaw), z: -Math.cos(player.yaw) }; // perf-fix-v1: no Vector3
   const to = Math.atan2(player.pos.x - pos.x, player.pos.z - pos.z);
   const diff = Math.abs(((Math.atan2(-d.x, -d.z) - to) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
   return diff < 0.95;
+}
+function mobInReach() { // perf-fix-v1: scalar math, zero allocation
+  const r = reach(), r2 = r * r;
+  const test = m => {
+    if (!m || !m.g.visible) return false;
+    const dx = m.g.position.x - player.pos.x, dy = m.g.position.y - player.pos.y, dz = m.g.position.z - player.pos.z;
+    return dx * dx + dy * dy + dz * dz < r2 && aimedAt(m.g.position);
+  };
+  if (test(king)) return true;
+  for (const m of mobs) if (m.kind === 'slime' && test(m)) return true;
+  return false;
 }
 function targetBlock() {
   // place-fix-v1: camera-ray primary in third person (the old
@@ -4345,7 +4375,7 @@ function step(now) {
   const camUnder = getB(Math.floor(camera.position.x), Math.floor(camera.position.y), Math.floor(camera.position.z)) === 17;
   if (camUnder !== step._camUnder) {
     step._camUnder = camUnder;
-    $('underwater').style.display = camUnder ? 'block' : 'none';
+    if (camUnder !== step._camUnder) { step._camUnder = camUnder; $('underwater').style.display = camUnder ? 'block' : 'none'; } // perf-fix-v1
     if (camUnder) { scene.fog.near = 1; scene.fog.far = 17; }
     else { scene.fog.near = 42; scene.fog.far = 125; }
   }
@@ -4359,24 +4389,23 @@ function step(now) {
     airLeft = Math.max(0, airLeft - dt);
     if (airLeft <= 0 && !airToastShown) { airToastShown = true; toast('🫧 Out of air — floating up!'); }
   } else { airLeft = Math.min(20, airLeft + dt * 9); if (airLeft > 5) airToastShown = false; }
-  const airEl = $('airbar');
-  if (headInWater() || airLeft < 19.5) {
-    airEl.style.display = 'block';
-    airEl.textContent = '🫧'.repeat(Math.max(0, Math.ceil(airLeft / 2)));
-  } else airEl.style.display = 'none';
+  const airBubbles = (headInWater() || airLeft < 19.5) ? Math.max(0, Math.ceil(airLeft / 2)) : -1;
+  if (airBubbles !== step._airBubbles) { // perf-fix-v1: DOM only on change
+    step._airBubbles = airBubbles;
+    const airEl = $('airbar');
+    airEl.style.display = airBubbles >= 0 ? 'block' : 'none';
+    if (airBubbles >= 0) airEl.textContent = '🫧'.repeat(airBubbles);
+  }
   if (inWater() && !S.seenWater) {
     S.seenWater = 1; save();
     toast('💧 You are in water — hold JUMP to swim up!', 3600);
   }
 
-  // swing-sync-v1: advance swing first so impact hits this same frame
-  if (breakHeld || keys.KeyX) {
-    const th = targetBlock();
-    if (th && L.BLOCKS[th.id].hard !== Infinity) swingPeriodCur = L.swingPeriod(miningSpeedMul(th.id));
-  }
-  advanceSwing(dt);
-  // target + breaking
+  // perf-fix-v1: ONE target raycast per frame (was two), reused below
   const hit = targetBlock();
+  if ((breakHeld || keys.KeyX) && hit && L.BLOCKS[hit.id].hard !== Infinity)
+    swingPeriodCur = L.swingPeriod(miningSpeedMul(hit.id));
+  advanceSwing(dt);
   step._targetDist = hit ? hit.dist : undefined; // mech-fix-v1 tool clearance
   if (hit && actionMode === 'mine') {
     highlight.visible = true;
@@ -4395,7 +4424,7 @@ function step(now) {
     } else placeGhost.visible = false;
   } else placeGhost.visible = false;
   const wantBreak = actionMode === 'mine' && (breakHeld || keys.KeyX);
-  const attacking=camp().weapon&&[king,...mobs].some(m=>m&&(m===king||m.kind==='slime')&&m.g.visible&&m.g.position.distanceTo(player.pos)<reach()&&aimedAt(m.g.position));
+  const attacking=camp().weapon&&mobInReach(); // perf-fix-v1: no array spread / Vector3 alloc per frame
   if (wantBreak && hit&&!attacking) {
     const key = hit.x + ',' + hit.y + ',' + hit.z;
     if (breaking !== key) { breaking = key; breakProgress = 0; triggerSwing(true, L.swingPeriod(miningSpeedMul())); }
@@ -4406,7 +4435,7 @@ function step(now) {
          chunk = rate x period, so total break time is unchanged but
          every visible chop lands exactly one audible hit. */
       if (swingImpact) {
-        breakProgress += miningSpeedMul(th.id) / def.hard * swingPeriodCur;
+        breakProgress += miningSpeedMul(hit.id) / def.hard * swingPeriodCur;
         sfx.hit(matOf(hit.id));
         // mech-fix-v1 debris at the struck face, every swing impact
         burst(hit.x + 0.5 + hit.nx * 0.51, hit.y + 0.5 + hit.ny * 0.51, hit.z + 0.5 + hit.nz * 0.51,
@@ -4417,13 +4446,17 @@ function step(now) {
       crackMesh.visible = breakProgress > 0;
       crackMesh.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
       crackMesh.material = crackMaterial(L.crackStage(breakProgress));
-      $('breakbar').style.display = 'block';
-      $('breakfill').style.width = Math.min(100, breakProgress * 100) + '%';
+      const bpPct = Math.round(Math.min(100, breakProgress * 100));
+      if (bpPct !== step._bpPct) { // perf-fix-v1: DOM only on change
+        step._bpPct = bpPct;
+        $('breakbar').style.display = 'block';
+        $('breakfill').style.width = bpPct + '%';
+      }
       if (breakProgress >= 1) { breakBlock(hit); breakProgress = 0; breaking = null; crackMesh.visible = false; }
     }
   } else {
     breakProgress = 0; breaking = null; crackMesh.visible = false; // progress resets on release/target loss
-    $('breakbar').style.display = 'none';
+    if (step._bpPct !== -1) { step._bpPct = -1; $('breakbar').style.display = 'none'; }
   }
   swingImpact = false; // swing-sync-v1: consumed or dropped, never stale
   if (keys.KeyX) setActionMode('mine');
@@ -4540,7 +4573,7 @@ function step(now) {
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
     p.life -= dt;
-    if (p.life <= 0) { scene.remove(p.m); particles.splice(i, 1); continue; }
+    if (p.life <= 0) { p.m.visible = false; particlePool.push(p); particles[i] = particles[particles.length - 1]; particles.pop(); continue; }
     p.vy -= 11 * dt;
     p.m.position.x += p.vx * dt; p.m.position.y += p.vy * dt; p.m.position.z += p.vz * dt;
     p.m.rotation.x += dt * 6; p.m.rotation.y += dt * 5;
