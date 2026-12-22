@@ -638,6 +638,109 @@
     return null;
   }
 
+  // ---- collision-fix-v2: swept AABB player + camera boom ------------------
+  // The collision box must cover the visible character model (arms reach
+  // +-0.44, hat/trim top ~1.92, walk bob adds ~0.02): r=0.46, h=1.95.
+  // The old r=0.32/h=1.8 box let arms, feet and hat sink into blocks.
+  const PLAYER_R = 0.46, PLAYER_H = 1.95;
+  function isSolidId(id) {
+    return !!id && id !== 17 && !(BLOCKS[id] && BLOCKS[id].passable) &&
+           !(BLOCKS[id] && BLOCKS[id].liquid);
+  }
+  const EPS = 1e-4;
+  function cellRange(lo, hi) { // cells overlapped by [lo,hi], faces excluded
+    const a = Math.floor(lo + EPS), b = Math.floor(hi - EPS), out = [];
+    for (let i = a; i <= b; i++) out.push(i);
+    return out;
+  }
+  function aabbCollides(get, pos, r, h) {
+    r = r === undefined ? PLAYER_R : r; h = h === undefined ? PLAYER_H : h;
+    for (const x of cellRange(pos.x - r, pos.x + r))
+      for (const y of cellRange(pos.y, pos.y + h))
+        for (const z of cellRange(pos.z - r, pos.z + r))
+          if (isSolidId(get(x, y, z))) return true;
+    return false;
+  }
+  /* Analytic swept move along one axis: find the nearest solid face ahead
+     among cells overlapping the body's perpendicular span, move up to it
+     (minus a 1mm skin), never into it. No tunneling at any speed, exact
+     contact, axis-separated calls give wall sliding incl. corners.
+     Mutates pos[axis]; returns {moved, hit}. */
+  function sweepAxis(get, pos, axis, amt, r, h) {
+    r = r === undefined ? PLAYER_R : r; h = h === undefined ? PLAYER_H : h;
+    if (!amt) return { moved: 0, hit: false };
+    const dir = amt > 0 ? 1 : -1, want = Math.abs(amt);
+    const spans = {
+      x: [cellRange(pos.y, pos.y + h), cellRange(pos.z - r, pos.z + r)],
+      y: [cellRange(pos.x - r, pos.x + r), cellRange(pos.z - r, pos.z + r)],
+      z: [cellRange(pos.x - r, pos.x + r), cellRange(pos.y, pos.y + h)],
+    }[axis];
+    const lead = axis === 'y' ? (dir > 0 ? pos.y + h : pos.y)
+                              : pos[axis] + dir * r;
+    let nearest = Infinity;
+    const c0 = Math.floor(Math.min(lead, lead + amt)) - 1;
+    const c1 = Math.floor(Math.max(lead, lead + amt)) + 1;
+    for (let c = c0; c <= c1; c++)
+      for (const a of spans[0]) for (const b of spans[1]) {
+        const id = axis === 'x' ? get(c, a, b) : axis === 'y' ? get(a, c, b) : get(a, b, c);
+        if (!isSolidId(id)) continue;
+        const face = dir > 0 ? c : c + 1;
+        const dist = (face - lead) * dir;
+        if (dist >= -EPS && dist < nearest) nearest = dist;
+      }
+    const allowed = Math.max(0, Math.min(want, nearest - 0.001));
+    pos[axis] += dir * allowed;
+    return { moved: dir * allowed, hit: nearest <= want + EPS };
+  }
+  /* Solid-only DDA ray (camera): passable decor and liquids do not block.
+     Returns distance to first solid face, 0 if origin inside solid, or
+     Infinity when clear up to maxDist. */
+  function raycastSolid(get, ox, oy, oz, dx, dy, dz, maxDist) {
+    let x = Math.floor(ox), y = Math.floor(oy), z = Math.floor(oz);
+    if (isSolidId(get(x, y, z))) return 0;
+    const stepX = dx > 0 ? 1 : -1, stepY = dy > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
+    const tdx = dx !== 0 ? Math.abs(1 / dx) : Infinity;
+    const tdy = dy !== 0 ? Math.abs(1 / dy) : Infinity;
+    const tdz = dz !== 0 ? Math.abs(1 / dz) : Infinity;
+    let tmx = dx !== 0 ? ((dx > 0 ? x + 1 - ox : ox - x) * tdx) : Infinity;
+    let tmy = dy !== 0 ? ((dy > 0 ? y + 1 - oy : oy - y) * tdy) : Infinity;
+    let tmz = dz !== 0 ? ((dz > 0 ? z + 1 - oz : oz - z) * tdz) : Infinity;
+    let t = 0;
+    for (let i = 0; i < 256; i++) {
+      if (tmx < tmy && tmx < tmz) { x += stepX; t = tmx; tmx += tdx; }
+      else if (tmy < tmz) { y += stepY; t = tmy; tmy += tdy; }
+      else { z += stepZ; t = tmz; tmz += tdz; }
+      if (t > maxDist) return Infinity;
+      if (isSolidId(get(x, y, z))) return t;
+    }
+    return Infinity;
+  }
+  /* Third-person camera boom length: DDA from the anchor along the back
+     direction, plus 4 rays offset by `margin` in the perpendicular plane
+     so the near plane / frustum edges cannot clip side blocks either.
+     Result is in [0, desired]; 0 = camera at the anchor (wall right
+     behind the player), never inside a block. dir must be normalized. */
+  function cameraBoom(get, o, dir, desired, margin) {
+    margin = margin === undefined ? 0.22 : margin;
+    // two perpendicular axes
+    const up = Math.abs(dir.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+    let px = dir.y * up.z - dir.z * up.y, py = dir.z * up.x - dir.x * up.z,
+        pz = dir.x * up.y - dir.y * up.x;
+    const pl = Math.hypot(px, py, pz) || 1; px /= pl; py /= pl; pz /= pl;
+    const qx = dir.y * pz - dir.z * py, qy = dir.z * px - dir.x * pz,
+          qz = dir.x * py - dir.y * px;
+    let best = desired;
+    const offsets = [[0, 0], [margin, 0], [-margin, 0], [0, margin], [0, -margin]];
+    for (const [a, b] of offsets) {
+      const ox = o.x + px * a + qx * b, oy = o.y + py * a + qy * b,
+            oz = o.z + pz * a + qz * b;
+      const hit = raycastSolid(get, ox, oy, oz, dir.x, dir.y, dir.z, desired + margin);
+      if (hit < best + margin) best = Math.min(best, Math.max(0, hit - margin));
+      if (best <= 0) return 0;
+    }
+    return best;
+  }
+
   // Local progression: no cash value. UTC date keys prevent duplicate daily claims
   // within the same save; this is intentionally not an authoritative economy.
   const EXPEDITIONS = [
@@ -745,6 +848,7 @@
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
-           raycast, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
+           raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,
+           sweepAxis, raycastSolid, cameraBoom, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
 

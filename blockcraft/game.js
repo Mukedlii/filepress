@@ -874,7 +874,7 @@ function canGuard(attacker){
 function safeStep(axis,delta){
  const {x,y,z}=player.pos;
  const nx=axis==='x'?x+delta:x,nz=axis==='z'?z+delta:z;
- for(const a of [-.21,.21])for(const b of [-.21,.21])
+ for(const a of [-.38,.38])for(const b of [-.38,.38]) // collision-fix-v2: probe near box edge
   if(solidAt(nx+a,y-.09,nz+b))return true;
  return false;
 }
@@ -1334,38 +1334,17 @@ function solidAt(x, y, z) {
   const id = getB(Math.floor(x), Math.floor(y), Math.floor(z));
   return id && id !== 17 && !(L.BLOCKS[id] && L.BLOCKS[id].passable);
 }
-function collides(p) {
-  const r = 0.32, h = 1.8;
-  for (let x = Math.floor(p.x - r); x <= Math.floor(p.x + r); x++)
-    for (let y = Math.floor(p.y); y <= Math.floor(p.y + h - 0.01); y++)
-      for (let z = Math.floor(p.z - r); z <= Math.floor(p.z + r); z++)
-        if (solidAt(x + 0.5, y + 0.5, z + 0.5)) return true;
-  return false;
+function collides(p) {  // collision-fix-v2: box covers the visible model
+  return L.aabbCollides(getB, p);
 }
 function moveAxis(axis, amt) {
-  /* collision-fix-v1: swept movement in <=0.18 steps — no tunneling at
-     sprint/fly/fall speed, and slide to contact instead of full revert */
+  /* collision-fix-v2: analytic swept AABB vs voxel grid (logic.js) —
+     exact contact with a 1mm skin, no tunneling at walk/sprint/fly/fall
+     speed, axis-separated so walls slide and corners never clip. */
   if (!amt) return true;
-  const steps = Math.max(1, Math.ceil(Math.abs(amt) / 0.18));
-  const inc = amt / steps;
-  for (let i = 0; i < steps; i++) {
-    player.pos[axis] += inc;
-    if (collides(player.pos)) {
-      // binary-refine to the contact point
-      let lo = 0, hi = inc;
-      for (let k = 0; k < 5; k++) {
-        const mid = (lo + hi) / 2;
-        player.pos[axis] -= inc - mid;
-        if (collides(player.pos)) { hi = mid; player.pos[axis] -= mid; }
-        else { lo = mid; player.pos[axis] -= mid; }
-        player.pos[axis] += inc;
-      }
-      player.pos[axis] -= inc - lo;
-      if (axis === 'y') { if (amt < 0) player.onGround = true; player.vel.y = 0; }
-      return false;
-    }
-  }
-  return true;
+  const res = L.sweepAxis(getB, player.pos, axis, amt);
+  if (res.hit && axis === 'y') { if (amt < 0) player.onGround = true; player.vel.y = 0; }
+  return !res.hit;
 }
 function inWater() {   // water-fix-v1: feet or waist in water counts
   const x = Math.floor(player.pos.x), z = Math.floor(player.pos.z);
@@ -1451,20 +1430,20 @@ function makeCharacter(skinId, toolTier, appearance='default') {
   legL.geometry.translate(0, -0.35, 0); legL.position.y = 0.7;
   legR.geometry.translate(0, -0.35, 0); legR.position.y = 0.7;
   const torso = box(0.56, 0.65, 0.3, s.shirt, 0, 1.02, 0);
-  const armL = box(0.18, 0.62, 0.2, s.shirt, -0.38, 1.32, 0);
-  const armR = box(0.18, 0.62, 0.2, s.shirt, 0.38, 1.32, 0);
+  const armL = box(0.18, 0.62, 0.2, s.shirt, -0.35, 1.32, 0); // collision-fix-v2: extent 0.44 < r 0.46
+  const armR = box(0.18, 0.62, 0.2, s.shirt, 0.35, 1.32, 0);
   armL.geometry.translate(0, -0.28, 0); armR.geometry.translate(0, -0.28, 0);
   const head = box(0.46, 0.46, 0.46, s.skin, 0, 1.58, 0);
   const eyeL = box(0.07, 0.09, 0.02, 0x212121, -0.11, 1.62, 0.24);
   const eyeR = box(0.07, 0.09, 0.02, 0x212121, 0.11, 1.62, 0.24);
   g.add(legL, legR, torso, armL, armR, head, eyeL, eyeR);
   if(skinId==='holly'){
-   g.add(box(.56,.09,.56,0xfff8ea,0,1.81,0),box(.37,.15,.37,0xea254a,.04,1.98,0),
-    box(.16,.16,.16,0xffffff,.25,2.06,0),box(.59,.12,.37,0x0c785b,0,1.31,0),
+   g.add(box(.56,.08,.56,0xfff8ea,0,1.80,0),box(.37,.12,.37,0xea254a,.04,1.86,0),
+    box(.14,.14,.14,0xffffff,.25,1.85,0), // collision-fix-v2: top <= 1.92 < h 1.95box(.59,.12,.37,0x0c785b,0,1.31,0),
     box(.14,.37,.075,0x149a72,.14,1.13,-.19),box(.58,.095,.33,0x2d1f24,0,.91,0),
     box(.13,.105,.04,0xffcb45,0,.91,.18));
   }
-  if (s.hat) g.add(box(0.52, 0.16, 0.52, s.hat, 0, 1.86, 0));
+  if (s.hat) g.add(box(0.52, 0.14, 0.52, s.hat, 0, 1.83, 0)); // top 1.90
   if(s.trim) {
     g.add(box(0.53,0.07,0.33,s.trim,0,0.76,0));
     g.add(box(0.15,0.15,0.025,s.trim,0,1.14,0.165));
@@ -1472,7 +1451,7 @@ function makeCharacter(skinId, toolTier, appearance='default') {
       g.add(box(0.62,0.11,0.31,s.trim,0,1.33,0));
       g.add(box(0.43,0.56,0.055,s.trim,0,1.04,-0.18));
     }
-    if(s.rarity==='legendary')for(const x of [-0.18,0,0.18])g.add(box(0.08,0.16,0.1,s.trim,x,2.01,0.18));
+    if(s.rarity==='legendary')for(const x of [-0.18,0,0.18])g.add(box(0.08,0.12,0.1,s.trim,x,1.86,0.18)); // top 1.92
   }
   let grip = null;
   if (toolTier && toolTier !== 'hand') {
@@ -2366,10 +2345,10 @@ function placeBlock() {
   if (cur && cur !== 17) return;
   // collision-fix-v1: never trap the player — full AABB overlap test
   if (!(L.BLOCKS[id] && L.BLOCKS[id].passable)) {
-    const r = 0.32;
+    const r = L.PLAYER_R; // collision-fix-v2
     if (x + 1 > player.pos.x - r && x < player.pos.x + r &&
         z + 1 > player.pos.z - r && z < player.pos.z + r &&
-        y + 1 > player.pos.y && y < player.pos.y + 1.8) {
+        y + 1 > player.pos.y && y < player.pos.y + L.PLAYER_H) {
       toast('Too close — step back to place there'); return;
     }
   }
@@ -3999,12 +3978,12 @@ function step(now) {
       const lift = swim && (jumpHeld || keys.Space) ? 1.65 : 1.01;
       player.pos.y += lift;
       if (!collides(player.pos) && moveAxis(axis, amt)) {
-        player.pos.y = oldY;
-        // settle onto the step
-        for (let d = 0; d < lift + 0.02; d += 0.05) {   // never settle below start (collision-fix-v1)
-          player.pos.y -= 0.05;
-          if (collides(player.pos)) { player.pos.y += 0.05; break; }
-        }
+        // collision-fix-v2: settle onto the step with a swept move down
+        // from the lifted height; lands exactly on the step top.
+        const liftedY = player.pos.y;
+        const down = L.sweepAxis(getB, player.pos, 'y', -(lift + 0.02));
+        if (player.pos.y < oldY - 0.02) player.pos.y = oldY; // never below start
+        if (down.hit) player.onGround = true;
         return;
       }
       player.pos.y = oldY;
@@ -4057,10 +4036,10 @@ function step(now) {
   for (const n of npcs) {
     const dx = player.pos.x - n.g.position.x, dz = player.pos.z - n.g.position.z;
     const d = Math.hypot(dx, dz);
-    if (d > 0.001 && d < 0.78 && Math.abs(player.pos.y - n.g.position.y) < 1.9) {
+    if (d > 0.001 && d < 0.92 && Math.abs(player.pos.y - n.g.position.y) < 1.95) { // collision-fix-v2: model widths
       const test = player.pos.clone();
-      test.x = n.g.position.x + dx / d * 0.78;
-      test.z = n.g.position.z + dz / d * 0.78;
+      test.x = n.g.position.x + dx / d * 0.92;
+      test.z = n.g.position.z + dz / d * 0.92;
       if (!collides(test)) { player.pos.x = test.x; player.pos.z = test.z; }
     }
   }
@@ -4072,25 +4051,29 @@ function step(now) {
   // camera
   const eye = eyePos();
   if (thirdPerson) {
-    // pull camera in when a wall is behind the player
-    let camDist = 4.2;
+    /* collision-fix-v2: voxel DDA boom (logic.js cameraBoom) — centre ray
+       plus margin-offset rays, so the camera never enters a block or the
+       ground, even with a wall right behind the player (boom can reach 0).
+       Snap in instantly, ease back out. Anchor just above the eyes so a
+       2-block doorway lintel is not inside the boom origin. */
+    const anchor = eye.clone(); anchor.y += 0.1;
     const bd = lookDir().multiplyScalar(-1);
-    for (let d = 0.6; d <= 4.2; d += 0.3) {
-      if (solidAt(eye.x + bd.x * d, eye.y + 0.7 + bd.y * d, eye.z + bd.z * d)) { camDist = Math.max(0.7, d - 0.35); break; }
-    }
-    const back = lookDir().multiplyScalar(-camDist);
-    camera.position.copy(eye).add(back).add(new THREE.Vector3(0, 0.7, 0));
+    const targetDist = L.cameraBoom(getB, anchor, bd, 4.2, 0.16);
+    if (step._camDist === undefined || targetDist < step._camDist) step._camDist = targetDist;
+    else step._camDist += (targetDist - step._camDist) * Math.min(1, dt * 6);
+    const camDist = step._camDist;
+    camera.position.copy(anchor).addScaledVector(bd, camDist);
     hero.visible = camDist > 1.1;
     hero.position.copy(player.pos);
     hero.rotation.y = player.yaw + Math.PI;
-    const u = hero.userData, sw = moving ? Math.sin(walkCycle) * 0.65 : 0;
+    const u = hero.userData, sw = moving ? Math.sin(walkCycle) * 0.5 : 0; // collision-fix-v2: feet stay in box
     u.legL.rotation.x = sw; u.legR.rotation.x = -sw;
     const jump=!player.onGround&&!player.fly;
     if(jump){u.legL.rotation.x=.46;u.legR.rotation.x=-.38}
     u.armL.rotation.x = sneaking&&shieldReady()&&!breakHeld&&!keys.KeyX?-1.48:jump?-.96:-sw;poseTool(u,sw,swingAmt);
-    hero.rotation.x=sneaking?.2:moving&&sprint>1?.12:0;
+    hero.rotation.x=sneaking?.08:moving&&sprint>1?.08:0; // lean head stays in box
     hero.scale.y=sneaking?.87:1;
-    hero.position.y+=moving&&!jump?Math.abs(sw)*.07:0;
+    hero.position.y+=moving&&!jump?Math.abs(sw)*.04:0; // bob <= 0.02, head under h
     u.head.rotation.x=-player.pitch*.38;
   } else {
     const bob = moving && player.onGround ? Math.sin(walkCycle * 2) * 0.045 : 0;
