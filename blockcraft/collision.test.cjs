@@ -315,17 +315,54 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
   ok(L.depenetrate(blob, { x: 5, y: 10, z: 5 }) === 0, 'free pos untouched');
 }
 
-// swing-sync-v1: period from mining speed multiplier, monotonic per tier
+// mech-fix-v1: vanilla-mechanics pattern (straight arm, shoulder swing,
+// rigid tool, 10-stage crack, step/reach/eye/FOV constants, no tool
+// penetration). Original art only; mechanics pattern per Mark 2026-12-22.
 {
+  // constants
+  ok(L.EYE_H === 1.62 && L.SNEAK_H === 1.50 && L.SNEAK_EYE_H === 1.27, 'eye 1.62 / sneak 1.5 eye 1.27');
+  ok(L.STEP_H === 0.6, 'step height 0.6 only');
+  ok(L.REACH === 4.5, 'survival reach 4.5');
+  ok(L.FOV_DEG === 70 && L.NEAR_PLANE >= 0.03 && L.NEAR_PLANE <= 0.05, 'FOV 70, near 0.03-0.05');
+  ok(L.TP_CAM_DIST === 4.0, 'third-person boom 4.0');
+  ok(L.WALK_SPEED === 4.317 && L.SPRINT_SPEED === 5.612 && L.SNEAK_SPEED === 1.295,
+     'walk/sprint/sneak speeds');
+  near(L.JUMP_VEL * L.JUMP_VEL / (2 * L.GRAVITY), 1.25, 1e-9, 'jump apex 1.25');
+  ok(L.fovForAspect(16 / 9, false) === 70, 'landscape FOV 70');
+  ok(L.fovForAspect(390 / 844, false) > 70 && L.fovForAspect(390 / 844, false) <= 84,
+     'portrait FOV widened, capped: ' + L.fovForAspect(390 / 844, false).toFixed(1));
+  ok(L.fovForAspect(16 / 9, true) === 76, 'sprint FOV kick +6');
+
+  // reach raycast: block face at 4.4 hit, at 4.6 missed (reach 4.5)
+  {
+    const get = world(box(15, 15, 10, 12, 0, 20));
+    ok(L.raycast(get, 10.6, 11.62, 10.5, 1, 0, 0, L.REACH), 'face at 4.4 within reach');
+    ok(!L.raycast(get, 10.4, 11.62, 10.5, 1, 0, 0, L.REACH), 'face at 4.6 out of reach');
+  }
+
+  // step 0.6: full 1-block ledge still blocks (jump required), and the
+  // step attempt never pops the body up or into the ledge
+  {
+    const ledge = world([...floor, ...box(15, 20, 10, 10, 0, 20)]);
+    const pos = { x: 13.5, y: 10, z: 10.5 };
+    for (let i = 0; i < 200; i++) {
+      L.moveBody(ledge, pos, L.WALK_SPEED / 60, -0.01, 0,
+        { grounded: true, stepHeight: L.STEP_H, snapDown: 0.55 });
+      ok(!L.aabbCollides(ledge, pos), 'step-attempt never inside ledge ' + i);
+    }
+    near(pos.x, 15 - L.PLAYER_R - 0.001, 0.01, '0.6 step does not climb full block');
+    near(pos.y, 10, 0.01, 'no pop-up from step attempt');
+  }
+
+  // swing period: 300 ms base at speed x1, monotonic per tier, speed-% sync
   const tiers = L.TOOLS.map(t => [t.id, L.swingPeriod(t.speed)]);
   for (let i = 1; i < tiers.length; i++)
     ok(tiers[i][1] < tiers[i - 1][1], `swing faster ${tiers[i-1][0]}->${tiers[i][0]}: ${tiers[i-1][1]} -> ${tiers[i][1]}`);
-  near(L.swingPeriod(1), 0.55, 0.001, 'hand period');
-  ok(L.swingPeriod(10 * 1.25 * 1.15) >= 0.09, 'diamond+buffs capped readable');
+  near(L.swingPeriod(1), 0.30, 0.001, 'base swing 300ms at normal speed');
+  ok(L.swingPeriod(10 * 1.25 * 1.15) >= 0.075, 'diamond+buffs capped readable');
   ok(L.swingPeriod(10 * 1.25) < L.swingPeriod(10), 'pulse +25% visibly faster');
   ok(L.swingPeriod(10 * 1.15) < L.swingPeriod(10), 'outfit +15% visibly faster');
-  ok(L.SWING_IMPACT === 0.5, 'impact at swing peak');
-  // hits per block: chunk = rate*period, total time unchanged
+  ok(L.SWING_IMPACT === 0.5, 'impact at strike phase 0.5');
   for (const t of L.TOOLS) {
     const period = L.swingPeriod(t.speed), hard = 1.4;
     const hits = Math.ceil(hard / (t.speed * period));
@@ -333,67 +370,109 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
     ok(total >= hard / t.speed && total < hard / t.speed + period,
        `break time preserved ${t.id}: ${total.toFixed(2)}s`);
   }
-}
 
-
-// pose-fix-v2: bent elbow, hand in front, head up (Mark reference)
-{
-  ok(L.ELBOW_Y === -0.32 && L.FORE_GRIP_Y === -0.28, 'elbow/forearm grip geometry');
-  ok(L.PICK_GRIP_FRAC > 0 && L.PICK_GRIP_FRAC < 1 / 3, 'grip on lower third of handle');
-  for (const walk of [-1, -0.5, 0, 0.5, 1]) for (const chop of [0, 0.25, 0.5, 0.75, 1]) {
-    const a = L.poseAngles(walk, chop);
-    const d = L.toolHandleDir(a.armX + a.elbowX, a.gripX, a.gripZ);
-    near(Math.hypot(d.x, d.y, d.z), 1, 1e-9, `handle dir unit walk=${walk} chop=${chop}`);
-    ok(a.elbowX < 0, `elbow bent/extends only at impact walk=${walk} chop=${chop}`);
-  }
-  const a0 = L.poseAngles(0, 0), rest = L.toolHandleDir(a0.armX + a0.elbowX, a0.gripX, a0.gripZ);
-  const ang = Math.acos(rest.y) * 180 / Math.PI;
-  ok(ang > 40 && ang < 50, `rest handle diagonal 40-50deg: ${ang.toFixed(1)}`);
-  ok(rest.y > 0.65 && rest.z > 0.4, `head UP above hand, forward: ${JSON.stringify(rest)}`);
+  // straight arm idle: hangs straight down, fist at hip, no elbow/twist
+  const idle = L.poseAngles(0, 0);
+  ok(idle.armX === 0 && idle.elbowX === 0 && idle.twist === 0, 'idle arm straight down, no elbow/twist');
   const hand = L.handPos(0, 0);
-  ok(hand.z > 0.22, `hand in front of torso (front z=0.14): z=${hand.z.toFixed(2)}`);
-  ok(hand.y > 0.75 && hand.y < 0.98, `hand at hip height: y=${hand.y.toFixed(2)}`);
-  ok(a0.elbowX < -0.6, `forearm clearly bent forward: elbow=${a0.elbowX}`);
-  const a1 = L.poseAngles(0, 1), impact = L.toolHandleDir(a1.armX + a1.elbowX, a1.gripX, a1.gripZ);
-  ok(impact.z > 0.7 && impact.y < 0.1, `chop impact head down-forward: ${JSON.stringify(impact)}`);
-  // FP: hand lower-right, head up-left of hand, both on-screen any aspect
+  ok(hand.x < 0, `tool hand anatomical right: x=${hand.x}`);
+  near(hand.y, 0.80, 0.01, 'fist at hip height');
+  ok(Math.abs(hand.z) < 0.05, `fist beside body, not in front: z=${hand.z.toFixed(2)}`);
+  // walk: arm swings opposite same-side leg (legR = -sw, armR = +sw*0.9)
+  ok(L.poseAngles(0.5, 0).armX > 0.4 && L.poseAngles(-0.5, 0).armX < -0.4,
+     'walk arm swing opposite leg');
+  ok(L.poseAngles(0, 0).elbowX === 0 && L.swingPose(0.35).elbowX === 0, 'elbow never bends');
+
+  // shoulder swing curve phases
+  const p0 = L.swingPose(0), pPeak = L.swingPose(0.35), pImp = L.swingPose(0.5),
+        pFol = L.swingPose(0.62), pEnd = L.swingPose(1);
+  ok(p0.armX === 0 && pEnd.armX === 0, 'swing starts/ends at straight-down idle');
+  ok(pPeak.armX < -1.4, `wind-up peak raises arm: ${pPeak.armX.toFixed(2)}`);
+  ok(pImp.armX > pPeak.armX && pImp.armX < -0.4, `strike down through impact: ${pImp.armX.toFixed(2)}`);
+  ok(pFol.armX > pImp.armX && pFol.armX < 0, 'follow-through recovers toward idle');
+  // strike segment faster than wind-up segment
+  ok((pImp.armX - pPeak.armX) / 0.15 > Math.abs(pPeak.armX - p0.armX) / 0.35,
+     'strike faster than wind-up');
+  // FP offsets: zero at ends, peak early, still swung at impact
+  ok(p0.fpRotX === 0 && Math.abs(pEnd.fpRotX) < 1e-9, 'FP swing idle at both ends');
+  ok(L.swingPose(0.25).fpRotX < -0.95, 'FP swing peak near phase 0.25');
+  ok(pImp.fpRotX < -0.7, 'FP still swung at impact phase');
+
+  // rigid grip: handheld transform identical at every phase, head
+  // up-forward diagonal from the fist at hip height when idle
+  for (let ph = 0; ph <= 1.001; ph += 0.05) {
+    const a = L.swingPose(Math.min(1, ph));
+    ok(a.gripX === L.GRIP_X && a.gripZ === L.GRIP_Z && a.elbowX === 0 && a.twist === 0,
+       `rigid grip phase=${ph.toFixed(2)}`);
+    const d = L.toolHandleDir(a.armX, a.gripX, a.gripZ);
+    near(Math.hypot(d.x, d.y, d.z), 1, 1e-9, `handle dir unit phase=${ph.toFixed(2)}`);
+  }
+  const rest = L.toolHandleDir(0, L.GRIP_X, L.GRIP_Z);
+  const ang = Math.acos(rest.y) * 180 / Math.PI;
+  ok(ang > 35 && ang < 50, `idle handle diagonal up-forward: ${ang.toFixed(1)}deg`);
+  ok(rest.y > 0.65 && rest.z > 0.45, `head UP and forward of fist: ${JSON.stringify(rest)}`);
+  const headIdle = L.toolHeadPos(0, 0);
+  ok(headIdle.y > hand.y + 0.2 && headIdle.z < L.PLAYER_R,
+     `idle head above fist, inside wall face when pressed: ${JSON.stringify(headIdle)}`);
+  ok(L.PICK_SCALE_TP === 0.85 && L.PICK_GRIP_FRAC > 0 && L.PICK_GRIP_FRAC < 0.4,
+     'TP handheld scale 0.85, grip lower third');
+
+  // no-penetration sim: facing a wall at any mining distance, with
+  // clearance damping the tool head (+half thickness) never enters it
+  for (let face = 0.301; face <= 2.0; face += 0.025) {
+    const amp = L.swingClearance(face);
+    for (let ph = 0; ph <= 1.001; ph += 0.02) {
+      const hd = L.toolHeadPos(0, 0, Math.min(1, ph), amp);
+      ok(hd.z + 0.035 < face + 0.001,
+         `tool head clear face=${face.toFixed(2)} phase=${ph.toFixed(2)} headZ=${hd.z.toFixed(3)}`);
+    }
+  }
+  ok(L.swingClearance(2) === 1 && L.swingClearance(undefined) === 1, 'full swing at normal distance');
+  ok(L.swingClearance(0.301) < 0.1, 'swing damped when pressed flush');
+
+  // crack stage mapping: exactly 10 stages 0-9 synced to progress
+  ok(L.crackStage(0) === 0 && L.crackStage(0.099) === 0, 'crack stage 0');
+  for (let st = 0; st <= 9; st++)
+    ok(L.crackStage(st / 10 + 0.001) === st, `crack stage ${st}`);
+  ok(L.crackStage(0.999) === 9 && L.crackStage(1) === 9, 'crack stage caps at 9');
+  ok(L.crackStage(-1) === 0 && L.crackStage(NaN) === 0, 'crack stage clamps');
+
+  // FP placement: hand lower-right, head up toward centre, on-screen
   for (const aspect of [390 / 844, 430 / 932, 0.75, 4 / 3, 16 / 9]) {
     const p = L.heldPlacement(aspect);
     ok(Math.abs(p.x) < p.halfW && Math.abs(p.y) < p.halfH,
        `hand on-screen aspect=${aspect.toFixed(2)}`);
-    const hx = p.x - 0.27 * p.scale, hy = p.y + 0.32 * p.scale;
+    const hx = p.x - 0.24 * p.scale, hy = p.y + 0.30 * p.scale;
     ok(Math.abs(hx) < p.halfW && Math.abs(hy) < p.halfH,
        `pick head on-screen aspect=${aspect.toFixed(2)} head=(${hx.toFixed(3)},${hy.toFixed(3)})`);
     ok(p.x > 0 && p.y < 0 && hx < p.x && hy > p.y, `lower-right hand, head up toward centre aspect=${aspect.toFixed(2)}`);
   }
-  const portrait = L.heldPlacement(390 / 844);
-  ok(portrait.x < 0.15 && portrait.scale < 0.62, 'portrait placement inside frustum');
-}
 
-// chop-fix-v3: right hand both views + realistic chop arc
-{
-  const hand = L.handPos(0, 0);
-  ok(hand.x < 0, `tool hand anatomical right (model faces +z, right=-x): x=${hand.x}`);
-  ok(-hand.x > 0, 'behind-view screen side: rotY(PI) maps hand to world +x = screen right');
-  const headAt = ph => { const a = L.chopPose(ph), h = L.handPos(0, 0, ph),
-    d = L.toolHandleDir(a.armX + a.elbowX, a.gripX, a.gripZ);
-    return { x: h.x + d.x * 0.55, y: h.y + d.y * 0.55, z: h.z + d.z * 0.55, a, h, d }; };
-  const idle = headAt(0), wind = headAt(0.35), imp = headAt(0.5), fol = headAt(0.62), rec = headAt(1);
-  ok(wind.y > idle.y + 0.15, `wind-up raises head: idle y=${idle.y.toFixed(2)} wind y=${wind.y.toFixed(2)}`);
-  ok(wind.z < imp.z - 0.5, `wind-up back, impact forward: wind z=${wind.z.toFixed(2)} imp z=${imp.z.toFixed(2)}`);
-  ok(imp.y < wind.y - 0.6, `strike drops head: wind y=${wind.y.toFixed(2)} imp y=${imp.y.toFixed(2)}`);
-  ok(imp.d.z > 0.7 && imp.d.y < 0.1, 'impact head down-forward at phase 0.5');
-  ok(fol.y < imp.y - 0.2, 'follow-through continues down past impact');
-  near(rec.y, idle.y, 1e-9, 'recover returns to idle pose');
-  ok(wind.a.twist < -0.1 && imp.a.twist > 0.05, 'torso twists back then through');
-  ok(wind.a.fpRotX > 0.3 && imp.a.fpRotX < -0.7, 'FP wind-up back, strike down');
-  // strike segment faster than wind-up segment (head travel per phase)
-  const dist = (A, B) => Math.hypot(A.x-B.x, A.y-B.y, A.z-B.z);
-  ok(dist(wind, imp) / 0.15 > dist(idle, wind) / 0.35, 'strike faster than wind-up');
-  for (let ph = 0; ph <= 1.001; ph += 0.05) {
-    const a = L.chopPose(Math.min(1, ph));
-    const d = L.toolHandleDir(a.armX + a.elbowX, a.gripX, a.gripZ);
-    near(Math.hypot(d.x, d.y, d.z), 1, 1e-9, `chop handle unit phase=${ph.toFixed(2)}`);
+  // TP camera in a 1x2 tunnel: boom 4.0 desired, collision-shortened,
+  // camera point never inside solid at any pitch
+  {
+    const tunnel = world([...floor, ...box(10, 30, 10, 13, 9, 9), ...box(10, 30, 10, 13, 11, 11),
+                          ...box(10, 30, 12, 13, 10, 10), ...box(30, 30, 10, 11, 10, 10)]);
+    const anchor = { x: 20.5, y: 11.72, z: 10.5 };
+    for (let deg = -80; deg <= 80; deg += 10) {
+      const a = deg * Math.PI / 180;
+      const dir = { x: -Math.cos(a), y: Math.sin(a), z: 0 }; // boom back dir
+      const dist = L.cameraBoom(tunnel, anchor, dir, L.TP_CAM_DIST, 0.16);
+      const cam = { x: anchor.x + dir.x * dist, y: anchor.y + dir.y * dist, z: anchor.z };
+      ok(dist >= 0 && dist <= L.TP_CAM_DIST, `tunnel boom bounded pitch=${deg}`);
+      ok(!L.isSolidId(tunnel(Math.floor(cam.x), Math.floor(cam.y), Math.floor(cam.z))),
+         `tunnel camera free pitch=${deg} dist=${dist.toFixed(2)}`);
+    }
+    // body walks the tunnel at walk speed, never inside, eye clear
+    const pos = { x: 11.5, y: 10, z: 10.5 };
+    for (let i = 0; i < 600; i++) {
+      L.moveBody(tunnel, pos, L.WALK_SPEED / 60, -0.01, 0,
+        { grounded: true, stepHeight: L.STEP_H, snapDown: 0.55 });
+      ok(!L.aabbCollides(tunnel, pos), 'tunnel body free ' + i);
+      ok(L.eyeClearance(tunnel, { x: pos.x, y: pos.y + L.EYE_H, z: pos.z }) > L.NEAR_PLANE * 3,
+         'tunnel eye clear of near plane ' + i);
+    }
+    near(pos.x, 30 - L.PLAYER_R - 0.001, 0.01, 'tunnel end wall flush at walk speed');
   }
 }
 console.log(`collision.test.cjs: ${n} assertions passed`);

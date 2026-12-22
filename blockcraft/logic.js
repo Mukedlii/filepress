@@ -839,95 +839,123 @@
     pos.x = best.x; pos.y = best.y; pos.z = best.z;
     return bestD;
   }
-  /* swing-sync-v1: one swing cycle = one mining hit. Period shrinks as
-     total mining speed multiplier grows (tool x outfit % x rune %), so
-     the arm+pickaxe graphic speed matches the speed stat; the hit
-     (sound, particles, crack progress) fires at SWING_IMPACT phase,
-     the visual peak of the chop. Capped at 0.09s (~11 swings/s) so the
-     fastest diamond+buffs combo stays readable instead of blurring. */
+  /* mech-fix-v1 (Mark 2026-12-22, vanilla-mechanics pattern, original
+     art only): player constants matched to the reference pattern —
+     box 0.6x1.8 (above), eye 1.62 (sneak 1.5 tall / eye 1.27),
+     step height 0.6 (slab auto-step, full block needs a jump of
+     ~1.25), walk 4.317 / sprint 5.612 / sneak 1.295 blocks/s,
+     survival reach 4.5, FOV 70 vertical, near plane 0.05,
+     third-person boom 4.0 with collision shortening. */
+  const EYE_H = 1.62, SNEAK_H = 1.50, SNEAK_EYE_H = 1.27;
+  const STEP_H = 0.6, REACH = 4.5, FOV_DEG = 70, NEAR_PLANE = 0.05;
+  const TP_CAM_DIST = 4.0;
+  const WALK_SPEED = 4.317, SPRINT_SPEED = 5.612, SNEAK_SPEED = 1.295;
+  const GRAVITY = 26, JUMP_APEX = 1.25;
+  const JUMP_VEL = Math.sqrt(2 * GRAVITY * JUMP_APEX); // ~8.06, apex 1.25
+  function fovForAspect(aspect, sprinting) {
+    const a = Math.min(2.4, Math.max(0.3, Number(aspect) || 0.46));
+    // 70 vertical in landscape; portrait widens (cap 84) so the
+    // horizontal view stays playable on a phone held upright.
+    const base = a >= 1 ? FOV_DEG : Math.min(84, FOV_DEG + (1 - a) * 24);
+    return base + (sprinting ? 6 : 0);
+  }
+  /* swing-sync-v1 kept (Mark's speed-% sync): one swing cycle = one
+     mining hit, period from total mining-speed multiplier, hit
+     (sound/particles/crack) at SWING_IMPACT. Base feel is now the
+     reference 300 ms swing at speed x1; exponent 0.55 keeps every
+     tool tier visibly distinct, floor 75 ms stays readable. */
   const SWING_IMPACT = 0.5;
   function swingPeriod(speedMul) {
     const m = Math.max(0.25, Number(speedMul) || 1);
-    return Math.min(0.55, Math.max(0.09, 0.55 / Math.pow(m, 0.7)));
+    return Math.min(0.55, Math.max(0.075, 0.30 / Math.pow(m, 0.55)));
   }
-
-  /* grip-fix-v1 (Mark 2026-12-22): third-person pickaxe floated beside the
-     character and the first-person viewmodel was invisible on his iPhone.
-     Causes: handle pointed mostly sideways (+x 0.75) from a grip offset
-     from the fist, and the viewmodel sat at x=0.30 while a portrait
-     frustum (fov 58, dist 0.78, aspect ~0.46) is only 0.20 half-wide.
-     GRIP_Y is the fist centre in arm-pivot space; the grip group origin
-     sits exactly there, so handle and fist coincide at every phase.
-     heldPlacement keeps hand+head inside the frustum at any aspect. */
+  /* mech-fix-v1 arm: ONE straight arm box rotating about the shoulder
+     (no elbow bend, no torso twist — the pose1/chop2 bent-elbow pose
+     was wrong vs the reference). Idle arm hangs straight down along
+     the body, fist at hip height (GRIP_Y in shoulder-pivot space);
+     walking swings it opposite the same-side leg. The held tool is
+     RIGID in the fist: fixed handheld grip rotation (handle diagonal
+     up-forward ~40deg, slight outward roll, scale 0.85) at every
+     phase — only the shoulder angle animates. */
   const GRIP_Y = -0.52;
-  /* pose-fix-v2 (Mark reference 2026-12-22 22:22): right arm bent at the
-     elbow, forearm forward, hand in front of the body at hip height
-     gripping the handle's lower third, pickaxe head UP above the hand,
-     handle diagonal ~45deg. Shoulder pivot (0.24,1.32,0), upper arm
-     0.32 to the elbow, forearm 0.28 to the fist. */
-  const ELBOW_Y = -0.32, FORE_GRIP_Y = -0.28, PICK_GRIP_FRAC = 0.23;
-  /* chop-fix-v3 (Mark 2026-12-22 22:26): RIGHT hand both views +
-     realistic chop. The model faces +z (eyes at +z), so its anatomical
-     right side is local -x; the tool arm sat at +x = screen-left from
-     behind, while the FP viewmodel is lower-right. Tool arm now -x.
-     Chop is phase-keyframed (impact stays SWING_IMPACT=0.5, periods
-     unchanged): idle -> wind-up (raise up/back, elbow bends, torso
-     twists right shoulder back) -> fast strike down-forward -> impact
-     -> follow-through/recoil -> recover. Segment easing: slow wind-up,
-     accelerating strike, soft recover. */
-  const CHOP_KEYS = [
-    // phase, armX, elbowX, gripX, gripZ, twist, fpRotX, fpRotZ, fpY, fpZ
-    [0.00, -0.15, -0.85, 1.65, -0.35,  0.00,  0.00,  0.00,  0.00,  0.00],
-    [0.35, -1.55, -0.55, 0.85, -0.30, -0.16,  0.55,  0.22,  0.07,  0.05],
-    [0.50, -0.85, -0.15, 2.75, -0.03,  0.10, -0.95, -0.30, -0.06, -0.12],
-    [0.62, -0.65, -0.05, 2.95, -0.02,  0.12, -1.05, -0.34, -0.08, -0.13],
-    [1.00, -0.15, -0.85, 1.65, -0.35,  0.00,  0.00,  0.00,  0.00,  0.00],
-  ];
-  function chopPose(phase) {
-    const t = Math.max(0, Math.min(1, Number(phase) || 0));
+  const GRIP_X = 0.68, GRIP_Z = 0.45; // outward roll: head readable from behind // fixed handheld transform
+  const PICK_SCALE_TP = 0.85, PICK_GRIP_FRAC = 0.34;
+  const TOOL_HEAD_DIST = (0.68 - 0.22) * PICK_SCALE_TP; // fist -> head centre
+  /* Shoulder swing curve: raise (wind-up) to peak at phase 0.35,
+     strike down through impact at SWING_IMPACT=0.5, follow-through,
+     recover to straight-down idle at 1. Sine-eased segments, so the
+     strike segment is faster than the wind-up. First-person offsets
+     follow the reference form: rotX/rotZ ~ -sin(sqrt(p)*pi) (peak
+     near p=0.25, back to idle at p=1), rotY ~ -sin(p^2*pi). */
+  const SWING_KEYS = [[0, 0], [0.35, -1.55], [0.5, -0.55], [0.62, -0.38], [1, 0]];
+  function swingPose(phase) {
+    const p = Math.max(0, Math.min(1, Number(phase) || 0));
     let i = 0;
-    while (i < CHOP_KEYS.length - 2 && t > CHOP_KEYS[i + 1][0]) i++;
-    const A = CHOP_KEYS[i], B = CHOP_KEYS[i + 1];
-    let u = (t - A[0]) / (B[0] - A[0]);
-    // ease per segment: wind-up ease-out, strike ease-in (accelerates
-    // into impact), follow/recover ease-out
-    u = i === 1 ? u * u : 1 - (1 - u) * (1 - u);
-    const L = j => A[j] + (B[j] - A[j]) * u;
-    return { armX: L(1), elbowX: L(2), gripX: L(3), gripZ: L(4),
-             twist: L(5), fpRotX: L(6), fpRotZ: L(7), fpY: L(8), fpZ: L(9) };
+    while (i < SWING_KEYS.length - 2 && p > SWING_KEYS[i + 1][0]) i++;
+    const A = SWING_KEYS[i], B = SWING_KEYS[i + 1];
+    const u = (p - A[0]) / (B[0] - A[0]);
+    const e = 0.5 - 0.5 * Math.cos(u * Math.PI); // sine ease
+    const s = Math.sin(Math.sqrt(p) * Math.PI);
+    return { armX: A[1] + (B[1] - A[1]) * e, elbowX: 0,
+             gripX: GRIP_X, gripZ: GRIP_Z, twist: 0,
+             fpRotX: -1.0 * s, fpRotZ: -0.35 * s,
+             fpRotY: -0.30 * Math.sin(p * p * Math.PI), fpY: 0, fpZ: 0 };
   }
-  function poseAngles(walk, chop, phase) {
+  function poseAngles(walk, chop, phase, amp) {
     const w = Math.max(-1, Math.min(1, Number(walk) || 0));
     if (phase !== undefined && phase !== null) {
-      const a = chopPose(phase), idle = phase <= 0 || phase >= 1;
-      if (idle) { a.armX += w * 0.18; a.elbowX += w * 0.08; }
+      const a = swingPose(phase);
+      if (amp !== undefined && amp !== null)
+        a.armX *= Math.max(0, Math.min(1, Number(amp) || 0));
       return a;
     }
     const c = Math.max(0, Math.min(1, Number(chop) || 0));
-    if (c === 0) return { ...chopPose(0), armX: -0.15 + w * 0.18, elbowX: -0.85 + w * 0.08 };
-    return chopPose(0.5); // legacy chop>0 = impact pose
+    if (c === 0) return { ...swingPose(0), armX: w * 0.9 }; // straight-arm walk swing
+    return swingPose(SWING_IMPACT); // legacy chop>0 = impact pose
   }
-  function handPos(walk, chop, phase) {
-    const a = poseAngles(walk, chop, phase), tot = a.armX + a.elbowX;
+  function handPos(walk, chop, phase, amp) {
+    const a = poseAngles(walk, chop, phase, amp);
     return {
       x: -0.24, // anatomical right (model faces +z)
-      y: 1.32 - 0.32 * Math.cos(a.armX) - 0.28 * Math.cos(tot),
-      z: -0.32 * Math.sin(a.armX) - 0.28 * Math.sin(tot),
+      y: 1.32 - 0.52 * Math.cos(a.armX) - 0.02 * Math.sin(a.armX),
+      z: -0.52 * Math.sin(a.armX) + 0.02 * Math.cos(a.armX),
     };
+  }
+  // Handle direction in character space for poseTool angles (shoulder
+  // pitch, grip pitch/roll, THREE Euler XYZ = Rx*Ry*Rz, handle +Y).
+  function toolHandleDir(armX, gripX, gripZ) {
+    const y1 = Math.cos(gripZ), x = -Math.sin(gripZ);
+    const y2 = y1 * Math.cos(gripX), z2 = y1 * Math.sin(gripX);
+    return { x, y: y2 * Math.cos(armX) - z2 * Math.sin(armX),
+             z: y2 * Math.sin(armX) + z2 * Math.cos(armX) };
+  }
+  function toolHeadPos(walk, chop, phase, amp) {
+    const a = poseAngles(walk, chop, phase, amp), h = handPos(walk, chop, phase, amp);
+    const d = toolHandleDir(a.armX, a.gripX, a.gripZ);
+    return { x: h.x + d.x * TOOL_HEAD_DIST, y: h.y + d.y * TOOL_HEAD_DIST,
+             z: h.z + d.z * TOOL_HEAD_DIST };
+  }
+  /* mech-fix-v1 no-penetration: pressed flush against a wall the
+     rigid tool head would visually enter the block at full swing
+     amplitude (it does in the reference too, but Mark flagged it).
+     Damp the shoulder amplitude by eye-to-face distance so the head
+     stays in front of the face at every phase; full swing returns
+     by ~0.7 blocks, well inside normal mining distance. */
+  function swingClearance(faceDist) {
+    const d = Number(faceDist);
+    if (!Number.isFinite(d)) return 1;
+    return Math.max(0.02, Math.min(1, (d - 0.29) / 0.40));
+  }
+  /* Crack overlay: exactly 10 stages (0-9) synced to break progress. */
+  function crackStage(progress) {
+    const p = Math.max(0, Math.min(1, Number(progress) || 0));
+    return Math.min(9, Math.floor(p * 10));
   }
   function heldPlacement(aspect) {
     const a = Math.min(2.4, Math.max(0.3, Number(aspect) || 0.46));
     const dist = 0.78, halfH = Math.tan(29 * Math.PI / 180) * dist, halfW = halfH * a;
     return { x: Math.min(0.30, halfW * 0.55), y: -halfH * 0.66, z: -dist,
              scale: a < 0.7 ? 0.52 : 0.62, halfW, halfH };
-  }
-  // Handle direction in character space for poseTool angles (arm pitch,
-  // grip pitch/roll, THREE Euler XYZ = Rx*Ry*Rz, handle local +Y).
-  function toolHandleDir(armX, gripX, gripZ) {
-    const y1 = Math.cos(gripZ), x = -Math.sin(gripZ);
-    const y2 = y1 * Math.cos(gripX), z2 = y1 * Math.sin(gripX);
-    return { x, y: y2 * Math.cos(armX) - z2 * Math.sin(armX),
-             z: y2 * Math.sin(armX) + z2 * Math.cos(armX) };
   }
 
   // Local progression: no cash value. UTC date keys prevent duplicate daily claims
@@ -1039,6 +1067,7 @@
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
            raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,
            sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate,
-           swingPeriod, SWING_IMPACT, chopPose, GRIP_Y, ELBOW_Y, FORE_GRIP_Y, PICK_GRIP_FRAC, poseAngles, handPos, heldPlacement, toolHandleDir, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
+           swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, heldPlacement, toolHandleDir,
+           EYE_H, SNEAK_H, SNEAK_EYE_H, STEP_H, REACH, FOV_DEG, NEAR_PLANE, TP_CAM_DIST, WALK_SPEED, SPRINT_SPEED, SNEAK_SPEED, GRAVITY, JUMP_APEX, JUMP_VEL, fovForAspect, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
 

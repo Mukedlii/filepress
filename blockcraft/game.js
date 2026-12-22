@@ -374,13 +374,13 @@ $('game').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87ceeb);
 scene.fog = new THREE.Fog(0x87ceeb, 42, 125); // view-distance fog for 112x112 world
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.03, 340) // fp-clip-fix-v1 near plane (eye clearance >=0.33, no face slicing);
+const camera = new THREE.PerspectiveCamera(L.fovForAspect(innerWidth / innerHeight, false), innerWidth / innerHeight, L.NEAR_PLANE, 340); // mech-fix-v1 FOV 70 (portrait-widened), near 0.05
 const sun = new THREE.DirectionalLight(0xffffff, 2.6);
 scene.add(sun); scene.add(sun.target);
 const amb = new THREE.AmbientLight(0xffffff, 0.75); scene.add(amb);
 const hemi = new THREE.HemisphereLight(0xbfe3ff, 0x6a8f5a, 0.5); scene.add(hemi);
 addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  camera.aspect = innerWidth / innerHeight; camera.fov = L.fovForAspect(camera.aspect, false); camera.updateProjectionMatrix(); // mech-fix-v1
   if (typeof heldCamera !== 'undefined') { heldCamera.aspect = camera.aspect; heldCamera.updateProjectionMatrix(); }
   renderer.setSize(innerWidth, innerHeight);
 });
@@ -470,7 +470,7 @@ function loadout(g){
  }
  if(c.weapon){
   if(u.grip&&u.grip.parent)u.grip.parent.remove(u.grip);
-  u.grip=new THREE.Group();u.grip.position.set(0,L.FORE_GRIP_Y,.02);(u.forearmR||u.armR).add(u.grip); // pose-fix-v2: fist centre
+  u.grip=new THREE.Group();u.grip.position.set(0,L.GRIP_Y,.02);u.armR.add(u.grip); // mech-fix-v1: fist centre, straight arm
   const a=u.grip;
   if(c.weapon==='Longbow'){
    for(let i=-4;i<=4;i++)a.add(box(.06,.115,.08,0xc58245,0,i*.115,-.018*i*i));
@@ -1209,7 +1209,7 @@ function strikePower(dist){
  if(w==='Longbow'&&S.inv[108]>0){S.inv[108]--;sfx.jump();return 3}
  return ({'Stone sword':2,'Iron sword':3,'Crystal sword':5})[w]||1;
 }
-function reach(){return camp().weapon==='Longbow'&&S.inv[108]>0?17:5.2}
+function reach(){return camp().weapon==='Longbow'&&S.inv[108]>0?17:L.REACH} // mech-fix-v1 survival reach 4.5
 
 function getB(x, y, z) {
   if (!L.inBounds(x, y, z)) return 0;
@@ -1448,13 +1448,10 @@ function makeCharacter(skinId, toolTier, appearance='default') {
   const legR = box(0.20, 0.7, 0.22, s.pants, -0.13, 0.35, 0);
   legL.geometry.translate(0, -0.35, 0); legL.position.y = 0.7;
   legR.geometry.translate(0, -0.35, 0); legR.position.y = 0.7;
-  const torso = box(0.52, 0.65, 0.28, s.shirt, 0, 1.02, 0); // move-fix-v1: inside 0.6 box
-  const armL = box(0.12, 0.62, 0.18, s.shirt, 0.24, 1.32, 0); // chop-fix-v3: model faces +z, anatomical LEFT = +x
-  const armR = box(0.12, 0.36, 0.18, s.shirt, -0.24, 1.32, 0); // chop-fix-v3: anatomical RIGHT = -x (was screen-left)
-  armL.geometry.translate(0, -0.28, 0); armR.geometry.translate(0, -0.16, 0);
-  const forearmR = new THREE.Group(); forearmR.position.set(0, L.ELBOW_Y, 0);
-  const foreMesh = box(0.11, 0.34, 0.17, s.skin, 0, 0, 0); // bare forearm like reference
-  foreMesh.geometry.translate(0, -0.15, 0); forearmR.add(foreMesh); armR.add(forearmR);
+  const torso = box(0.46, 0.65, 0.28, s.shirt, 0, 1.02, 0); // mech-fix-v1: narrower than shoulders so straight arms read from behind, inside 0.6 box
+  const armL = box(0.12, 0.62, 0.18, s.shirt, 0.24, 1.32, 0); // model faces +z, anatomical LEFT = +x
+  const armR = box(0.12, 0.62, 0.18, s.shirt, -0.24, 1.32, 0); // mech-fix-v1: ONE straight arm box, anatomical RIGHT = -x
+  armL.geometry.translate(0, -0.28, 0); armR.geometry.translate(0, -0.28, 0); // shoulder pivot, hangs straight down
   const head = box(0.44, 0.44, 0.44, s.skin, 0, 1.56, 0);
   const eyeL = box(0.07, 0.09, 0.02, 0x212121, -0.11, 1.62, 0.24);
   const eyeR = box(0.07, 0.09, 0.02, 0x212121, 0.11, 1.62, 0.24);
@@ -1478,38 +1475,30 @@ function makeCharacter(skinId, toolTier, appearance='default') {
   // grip-fix-v1: visible skin fists at both arm ends (arm spans local
   // y -0.59..0.03, fist centre GRIP_Y=-0.52, extent x 0.30 = box r).
   armL.add(box(0.12, 0.17, 0.19, s.skin, 0, L.GRIP_Y, 0.02));
-  forearmR.add(box(0.12, 0.17, 0.19, s.skin, 0, L.FORE_GRIP_Y, 0.02)); // fist = grip origin
+  armR.add(box(0.12, 0.17, 0.19, s.skin, 0, L.GRIP_Y, 0.02)); // fist = grip origin, at hip height
   let grip = null;
   if (toolTier && toolTier !== 'hand') {
     const pick = makePickaxe(toolTier);
-    pick.scale.setScalar(0.88);
+    pick.scale.setScalar(L.PICK_SCALE_TP); // mech-fix-v1 handheld scale 0.85
     // Grip origin = fist centre, wrapped-handle centre on the origin:
     // the handle passes through the fist at every swing phase.
     grip = new THREE.Group();
-    grip.position.set(0, L.FORE_GRIP_Y, 0.02);
-    pick.position.y = -0.15 * pick.scale.y; // grip at lower third of handle
-    pick.rotation.y = 0.25; // chop-fix-v3 mirrored with right arm
-    grip.add(pick);
-    forearmR.add(grip);
+    grip.position.set(0, L.GRIP_Y, 0.02);
+    pick.position.y = -0.22 * pick.scale.y; // handle through fist, grip lower third
+    grip.add(pick); // rigid in fist: poseTool sets fixed handheld rotation
+    armR.add(grip);
   }
-  g.userData = { legL, legR, armL, armR, forearmR, head, grip };
+  g.userData = { legL, legR, armL, armR, head, grip };
   poseTool(g.userData, 0, 0);
   return g;
 }
-function poseTool(u, walk, chop, phase) {
-  if (!u.grip) {
-    const a = L.chopPose(phase ?? (chop > 0.02 ? 0.5 : 0));
-    u.armR.rotation.x = chop > 0.02 || phase ? a.armX : walk;
-    if (u.forearmR) u.forearmR.rotation.x = a.elbowX;
-    u.twist = a.twist;
-    return;
-  }
-  // chop-fix-v3: phase-keyframed realistic chop, right hand (L.chopPose)
-  const a = L.poseAngles(walk, chop, phase);
+function poseTool(u, walk, chop, phase, amp) {
+  // mech-fix-v1: straight arm, shoulder-only swing, tool rigid in fist,
+  // no elbow bend, no torso twist. amp = wall-clearance damping (TP).
+  const a = L.poseAngles(walk, chop, phase, amp);
   u.armR.rotation.x = a.armX;
-  if (u.forearmR) u.forearmR.rotation.x = a.elbowX;
-  u.grip.rotation.set(a.gripX, 0, a.gripZ);
-  u.twist = a.twist || 0;
+  if (u.grip) u.grip.rotation.set(a.gripX, 0, a.gripZ); // fixed handheld transform
+  u.twist = 0;
 }
 let hero = heroModel();
 let heroTool = S.tool;
@@ -1810,11 +1799,11 @@ function npcSwing(n, dt, speedNorm, working) {
   const u = n.g.userData;
   if (working) {
     n.actT += dt;
-    const swing = Math.sin(n.actT * 8.2);
-    u.armR.rotation.x = -1.85 + swing * 1.05;        // pickaxe swing
-    u.armL.rotation.x = -1.25 + swing * 0.65;
+    // mech-fix-v1: same straight-arm shoulder swing as the player
+    u.armR.rotation.x = L.swingPose((n.actT / 0.42) % 1).armX;
+    u.armL.rotation.x = Math.sin(n.actT * 8.2) * 0.08; // hangs by the body
     u.legL.rotation.x = 0.14; u.legR.rotation.x = -0.14;
-    n.g.rotation.x = Math.sin(n.actT * 8.2) * 0.045;
+    n.g.rotation.x = 0;
   } else if (speedNorm > 0.05) {
     const sw = Math.sin(n.walk) * (0.55 + speedNorm * 0.35);
     u.legL.rotation.x = sw; u.legR.rotation.x = -sw;
@@ -1930,15 +1919,13 @@ function updateNPCs(dt, now) {
           const toolSpeed = { wood: 1.6, stone: 2.6, iron: 4, gold: 6.5, diamond: 9 }[n.def.tool] || 2;
           n.crack += dt * toolSpeed / (L.BLOCKS[mt.id].hard || 1);
           if (!n.crackMesh) {
-            n.crackMesh = new THREE.Mesh(new THREE.BoxGeometry(1.04, 1.04, 1.04),
-              new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, wireframe: true }));
+            n.crackMesh = new THREE.Mesh(new THREE.BoxGeometry(1.004, 1.004, 1.004), crackMaterial(0));
+            n.crackMesh.renderOrder = 2;
             scene.add(n.crackMesh);
           }
           n.crackMesh.visible = true;
           n.crackMesh.position.set(mt.x + 0.5, mt.y + 0.5, mt.z + 0.5);
-          n.crackMesh.material.opacity = 0.15 + Math.min(0.6, n.crack * 0.6);
-          const s = 0.55 + Math.min(0.49, n.crack * 0.49);
-          n.crackMesh.scale.set(s, s, s);
+          n.crackMesh.material = crackMaterial(L.crackStage(n.crack)); // mech-fix-v1 10 stages
           if (Math.random() < dt * 7) {
             burst(mt.x + 0.5, mt.y + 0.6, mt.z + 0.5, BLOCK_COLOR[mt.id] || 0x999999, 3, 1.7);
             if (distP < 14) sfx.hit(matOf(mt.id));
@@ -2100,12 +2087,12 @@ function buildHeld() {
     g.add(box(.06,.08,.04,0xffffff,0,.73,-.11));
   }else if (S.tool !== 'hand') {
     const pick = makePickaxe(S.tool);
-    pick.scale.setScalar(0.82);
-    // grip-fix-v1: handle diagonal up-left from the fist (head toward
-    // screen centre, was up-right = off-screen in portrait); position
-    // puts the wrapped-handle centre exactly on the hand box centre.
-    pick.position.set(0.08, -0.11, -0.08);
-    pick.rotation.set(-0.30, 0.08, 0.68);  // pose-fix-v2: head up, ~40deg diagonal
+    pick.scale.setScalar(0.60);
+    // mech-fix-v1: lower-right diagonal, head toward centre-up, hand
+    // visible gripping the handle's lower third. Portrait frustum is
+    // narrow, so the diagonal is steep and the model compact.
+    pick.position.set(0.06, -0.09, -0.08);
+    pick.rotation.set(-0.30, 0.05, 0.80);
     g.add(pick);
   } else if (selId) {
     const tileI = L.BLOCKS[selId].tile;
@@ -2131,7 +2118,7 @@ function updateHeldItem(dt, now) {
   // swing-sync-v1: phase advanced in advanceSwing() before hit logic
   if (!heldGroup.visible) return;
   const swing = swingAmt;
-  const cp = L.chopPose(swingT < 1 ? swingT : 0); // chop-fix-v3
+  const cp = L.swingPose(swingT < 1 ? swingT : 0); // mech-fix-v1 FP swing offsets
   const bobY = (moving => moving)(Math.hypot(joyVec.x, joyVec.y) > 0.15) && player.onGround
     ? Math.sin(walkCycle * 2) * 0.018 : 0;
   // grip-fix-v1: aspect-aware placement (was fixed x=0.30, outside the
@@ -2139,9 +2126,9 @@ function updateHeldItem(dt, now) {
   // depth-cleared pass preserved, so walls still cannot clip it.
   const hp = L.heldPlacement(heldCamera.aspect);
   heldGroup.scale.setScalar(hp.scale);
-  heldGroup.position.set(hp.x, hp.y + bobY + cp.fpY, hp.z + cp.fpZ);
+  heldGroup.position.set(hp.x, hp.y + bobY, hp.z);
   heldGroup.rotation.set(0, 0, 0);
-  heldGroup.rotateY(-0.12);
+  heldGroup.rotateY(-0.12 + cp.fpRotY);
   heldGroup.rotateX(player.pitch * 0.18 + cp.fpRotX);
   heldGroup.rotateZ(cp.fpRotZ + ((moving => moving)(Math.hypot(joyVec.x, joyVec.y) > 0.15)
     ? Math.sin(walkCycle) * 0.03 : Math.sin(now * 0.0016) * 0.015));
@@ -2305,6 +2292,39 @@ function checkQuests() {
 }
 
 // ---- mining / placing --------------------------------------------------------
+/* mech-fix-v1 crack overlay: exactly 10 stages (0-9) synced to break
+   progress, original procedural line art (same seeded cracks grow
+   stage by stage). Shared materials, swapped per stage. */
+let _crackMats = null;
+function crackMaterial(stage) {
+  if (!_crackMats) {
+    _crackMats = [];
+    for (let st = 0; st < 10; st++) {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const g = c.getContext('2d');
+      const rng = L.mulberry32(777); // same sequence every stage: cracks accumulate
+      g.strokeStyle = 'rgba(18,14,10,0.88)'; g.lineWidth = 2; g.lineCap = 'round';
+      const lines = 2 + st * 2;
+      for (let i = 0; i < lines; i++) {
+        let x = 8 + rng() * 48, y = 8 + rng() * 48;
+        g.beginPath(); g.moveTo(x, y);
+        const segs = 3 + Math.floor(rng() * 3);
+        for (let j = 0; j < segs; j++) {
+          x += (rng() - 0.5) * 26; y += (rng() - 0.5) * 26;
+          g.lineTo(Math.max(1, Math.min(63, x)), Math.max(1, Math.min(63, y)));
+        }
+        g.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.magFilter = THREE.NearestFilter;
+      _crackMats.push(new THREE.MeshBasicMaterial({ map: tex, transparent: true,
+        depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    }
+  }
+  return _crackMats[Math.max(0, Math.min(9, stage | 0))];
+}
+const crackMesh = new THREE.Mesh(new THREE.BoxGeometry(1.004, 1.004, 1.004), crackMaterial(0));
+crackMesh.renderOrder = 2; crackMesh.visible = false; scene.add(crackMesh);
 const highlight = new THREE.LineSegments(
   new THREE.EdgesGeometry(new THREE.BoxGeometry(1.002, 1.002, 1.002)),
   new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 })); // fp-clip-fix-v1
@@ -2316,7 +2336,7 @@ function lookDir() {
     Math.sin(player.pitch),
     -Math.cos(player.yaw) * Math.cos(player.pitch));
 }
-function eyePos() { return new THREE.Vector3(player.pos.x, player.pos.y + (careful&&!player.fly?1.35:1.62), player.pos.z); }
+function eyePos() { return new THREE.Vector3(player.pos.x, player.pos.y + (careful&&!player.fly?L.SNEAK_EYE_H:L.EYE_H), player.pos.z); } // mech-fix-v1 eye 1.62 / sneak 1.27
 function aimedAt(pos) {   // combat-fix-v1: generous aim cone, like King bonk
   const d = lookDir();
   const to = Math.atan2(player.pos.x - pos.x, player.pos.z - pos.z);
@@ -2326,17 +2346,17 @@ function aimedAt(pos) {   // combat-fix-v1: generous aim cone, like King bonk
 function targetBlock() {
   const e = eyePos(), d = lookDir();
   if(thirdPerson){
-    const c=camera.position, hit=L.raycast(getB,c.x,c.y,c.z,d.x,d.y,d.z,c.distanceTo(e)+6.5);
+    const c=camera.position, hit=L.raycast(getB,c.x,c.y,c.z,d.x,d.y,d.z,c.distanceTo(e)+L.REACH);
     if(!hit)return null;
     // Confirm the same surface from the eyes, without extending reach through walls.
     const delta=c.clone().addScaledVector(d,hit.dist+.002).sub(e),len=delta.length();
-    if(len>6.502||len<.001)return null;
+    if(len>L.REACH+0.002||len<.001)return null;
     delta.normalize();
     const seen=L.raycast(getB,e.x,e.y,e.z,delta.x,delta.y,delta.z,len+.01);
     if(!seen||seen.x!==hit.x||seen.y!==hit.y||seen.z!==hit.z)return null;
     hit.dist=seen.dist;return hit;
   }
-  return L.raycast(getB, e.x, e.y, e.z, d.x, d.y, d.z, 6.5);
+  return L.raycast(getB, e.x, e.y, e.z, d.x, d.y, d.z, L.REACH); // mech-fix-v1 reach 4.5
 }
 function explode(cx, cy, cz) {
   sfx.boom(); S.stats.booms++;
@@ -2621,7 +2641,7 @@ function tryJump() {
   const grounded = player.onGround || standingProbe() ||
     performance.now() - lastGroundAt < 250;
   if (!grounded || player.vel.y > 3) return false;
-  player.vel.y = 8.8; player.onGround = false; jumpBufferUntil = 0;
+  player.vel.y = L.JUMP_VEL; player.onGround = false; jumpBufferUntil = 0; // mech-fix-v1 jump apex ~1.25
   lastGroundAt = 0;
   if (typeof step !== 'undefined') step._jumpDip = 0.09;
   sfx.jump();
@@ -4007,10 +4027,11 @@ function step(now) {
   if (keys.KeyD || keys.ArrowRight) mx += 1;
   const movingPre = Math.hypot(mx, mz) > 0.12;
   const sneaking=careful&&!player.fly;
-  const sprint = !sneaking&&(keys.ShiftLeft || sprinting) && mz < -0.3 ? 1.65 : 1;
+  const sprint = !sneaking&&(keys.ShiftLeft || sprinting) && mz < -0.3 ? L.SPRINT_SPEED / L.WALK_SPEED : 1;
   mx*=sneaking?1:motionProfile().side;
-  const speed = (sneaking?2.1:player.fly ? 11 : 5.4) * sprint * (player.fly ? 1 : L.outfitBonus(S).speed);
-  const targetFov = sprint > 1 && movingPre ? 79 : 72;
+  // mech-fix-v1 speeds: walk 4.317 / sprint 5.612 / sneak 1.295 b/s
+  const speed = (sneaking?L.SNEAK_SPEED:player.fly ? 11 : L.WALK_SPEED) * sprint * (player.fly ? 1 : L.outfitBonus(S).speed);
+  const targetFov = L.fovForAspect(camera.aspect, sprint > 1 && movingPre);
   if (Math.abs(camera.fov - targetFov) > 0.2) {
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 7);
     camera.updateProjectionMatrix();
@@ -4024,7 +4045,7 @@ function step(now) {
   let vx = (-sin * -mz + cos * mx) * speed;
   let vz = (-cos * -mz - sin * mx) * speed;
   const moving = Math.hypot(mx, mz) > 0.12;
-  if (moving) walkCycle += dt * 9;
+  if (moving) walkCycle += dt * 9 * Math.min(1.4, speed / L.WALK_SPEED); // stride follows speed
 
   const physSteps = Math.max(1, Math.ceil(physDt / 0.02));
   for (let physI = 0; physI < physSteps; physI++) {
@@ -4042,7 +4063,7 @@ function step(now) {
     if (airLeft <= 0) targetVy = Math.max(targetVy, 3.6);   // out of air: float up, no death
     player.vel.y += (targetVy - player.vel.y) * Math.min(1, dt * 7);
   } else {
-    player.vel.y = Math.max(-42, player.vel.y - 26 * dt);   // terminal velocity (collision-fix-v1)
+    player.vel.y = Math.max(-42, player.vel.y - L.GRAVITY * dt);   // terminal velocity (collision-fix-v1)
     if (jumpWanted) tryJump();
   }
   player.onGround = false;
@@ -4063,7 +4084,9 @@ function step(now) {
   const vyBefore = player.vel.y;
   const mv = L.moveBody(getB, player.pos, mdx, player.vel.y * dt, mdz, {
     grounded: wasGround || swim,
-    stepHeight: swim && (jumpHeld || keys.Space) ? 1.02 : 0,
+    // mech-fix-v1 step height 0.6 on land (slab auto-step; a full
+    // 1-block ledge still needs a jump), water climb-out keeps 1.02
+    stepHeight: swim && (jumpHeld || keys.Space) ? 1.02 : (!player.fly && !swim ? L.STEP_H : 0),
     snapDown: !player.fly && !swim && wasGround && player.vel.y <= 0 ? 0.55 : 0,
   });
   player.onGround = mv.onGround;
@@ -4140,7 +4163,7 @@ function step(now) {
        2-block doorway lintel is not inside the boom origin. */
     const anchor = eye.clone(); anchor.y += 0.1;
     const bd = lookDir().multiplyScalar(-1);
-    const targetDist = L.cameraBoom(getB, anchor, bd, 4.2, 0.16);
+    const targetDist = L.cameraBoom(getB, anchor, bd, L.TP_CAM_DIST, 0.16); // mech-fix-v1 boom 4.0
     if (step._camDist === undefined || targetDist < step._camDist) step._camDist = targetDist;
     else step._camDist += (targetDist - step._camDist) * Math.min(1, dt * 6);
     const camDist = step._camDist;
@@ -4152,7 +4175,7 @@ function step(now) {
     u.legL.rotation.x = sw; u.legR.rotation.x = -sw;
     const jump=!player.onGround&&!player.fly;
     if(jump){u.legL.rotation.x=.46;u.legR.rotation.x=-.38}
-    u.armL.rotation.x = sneaking&&shieldReady()&&!breakHeld&&!keys.KeyX?-1.48:jump?-.96:-sw;poseTool(u,sw,swingAmt,swingT<1?swingT:null);hero.rotation.y += u.twist || 0; // chop-fix-v3 torso twist
+    u.armL.rotation.x = sneaking&&shieldReady()&&!breakHeld&&!keys.KeyX?-1.48:jump?-.96:-sw;poseTool(u,sw,swingAmt,swingT<1?swingT:null,L.swingClearance(step._targetDist)); // mech-fix-v1 straight arm, wall-clearance damping, no twist
     hero.rotation.x=sneaking?.08:moving&&sprint>1?.08:0; // lean head stays in box
     hero.scale.set(.96,sneaking?.84:.96,.96); // move-fix-v1: model inside 0.6x1.8 box
     hero.position.y+=moving&&!jump?Math.abs(sw)*.02:0; // bob <= 0.01, feet/head stay in box
@@ -4211,6 +4234,7 @@ function step(now) {
   advanceSwing(dt);
   // target + breaking
   const hit = targetBlock();
+  step._targetDist = hit ? hit.dist : undefined; // mech-fix-v1 tool clearance
   if (hit) {
     highlight.visible = true;
     highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
@@ -4221,7 +4245,7 @@ function step(now) {
     const key = hit.x + ',' + hit.y + ',' + hit.z;
     if (breaking !== key) { breaking = key; breakProgress = 0; triggerSwing(true, L.swingPeriod(miningSpeedMul())); }
     const def = L.BLOCKS[hit.id];
-    if (def.hard === Infinity) { toast('🪨 ' + def.name + ' is unbreakable'); breakProgress = 0; }
+    if (def.hard === Infinity) { toast('🪨 ' + def.name + ' is unbreakable'); breakProgress = 0; crackMesh.visible = false; }
     else {
       /* swing-sync-v1: progress/sound/particles ONLY on the swing impact,
          chunk = rate x period, so total break time is unchanged but
@@ -4229,15 +4253,21 @@ function step(now) {
       if (swingImpact) {
         breakProgress += miningSpeedMul() / def.hard * swingPeriodCur;
         sfx.hit(matOf(hit.id));
-        burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_COLOR[hit.id] || 0x999999, 3, 1.6);
+        // mech-fix-v1 debris at the struck face, every swing impact
+        burst(hit.x + 0.5 + hit.nx * 0.51, hit.y + 0.5 + hit.ny * 0.51, hit.z + 0.5 + hit.nz * 0.51,
+              BLOCK_COLOR[hit.id] || 0x999999, 4, 1.6);
         if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
       }
+      // mech-fix-v1 crack overlay, 10 stages synced to progress
+      crackMesh.visible = breakProgress > 0;
+      crackMesh.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+      crackMesh.material = crackMaterial(L.crackStage(breakProgress));
       $('breakbar').style.display = 'block';
       $('breakfill').style.width = Math.min(100, breakProgress * 100) + '%';
-      if (breakProgress >= 1) { breakBlock(hit); breakProgress = 0; breaking = null; }
+      if (breakProgress >= 1) { breakBlock(hit); breakProgress = 0; breaking = null; crackMesh.visible = false; }
     }
   } else {
-    breakProgress = 0; breaking = null;
+    breakProgress = 0; breaking = null; crackMesh.visible = false; // progress resets on release/target loss
     $('breakbar').style.display = 'none';
   }
   swingImpact = false; // swing-sync-v1: consumed or dropped, never stale
@@ -4315,7 +4345,7 @@ function step(now) {
       // combat-fix-v1: friendly animals are protected, clearly
       if (breakHeld || keys.KeyX) {
         const fdx = player.pos.x - m.g.position.x, fdz = player.pos.z - m.g.position.z;
-        if (Math.hypot(fdx, fdz) < 4.6 && aimedAt(m.g.position)) {
+        if (Math.hypot(fdx, fdz) < L.REACH && aimedAt(m.g.position)) {
           triggerSwing(); // swing-fix-v1: pickaxe chops even though no damage
           if (performance.now() > (step._friendlyToastAt || 0)) {
           step._friendlyToastAt = performance.now() + 2600;
