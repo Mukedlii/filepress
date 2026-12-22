@@ -596,4 +596,20 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
   const hit2 = L.targetBlockAt(walled, eye, cam2, d, true);
   ok(hit2 && hit2.x === 12, 'targets near wall, not through it: ' + JSON.stringify(hit2));
 }
+{
+  // mode-fix-v1: MINE vs PLACE visibility contract + transitions
+  const mine = L.modeVisibility('mine'), place = L.modeVisibility('place');
+  ok(mine.pickaxe && mine.crack && mine.outline && !mine.ghost && !mine.heldBlock, 'MINE: pickaxe+crack+outline, no ghost/block');
+  ok(place.ghost && place.heldBlock && !place.pickaxe && !place.crack && !place.outline, 'PLACE: ghost+held block, no pickaxe/crack');
+  ok(L.cleanMode('place') === 'place' && L.cleanMode('mine') === 'mine', 'cleanMode keeps valid modes');
+  ok(L.cleanMode('junk') === 'mine' && L.cleanMode(null) === 'mine' && L.cleanMode(undefined) === 'mine', 'cleanMode defaults to mine');
+  let mode = 'mine';
+  for (let i = 0; i < 20; i++) { // toggle storm: never both ghost+pickaxe, never neither hand item
+    mode = L.cleanMode(mode === 'mine' ? 'place' : 'mine');
+    const v = L.modeVisibility(mode);
+    ok(!(v.ghost && v.pickaxe), 'never ghost+pickaxe together');
+    ok(v.pickaxe !== v.heldBlock, 'exactly one hand item');
+    ok(v.crack === v.pickaxe && v.ghost === v.heldBlock, 'crack follows pickaxe, ghost follows block');
+  }
+}
 console.log(`collision.test.cjs: ${n} assertions passed`);

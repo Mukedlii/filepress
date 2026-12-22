@@ -1218,7 +1218,17 @@
     return { ok: true, x, y, z };
   }
 
-  return { winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
+  /* mode-fix-v1 (Mark 2026-12-22): clear MINE vs PLACE modes.
+     MINE: pickaxe in hand (both views), crack + target outline,
+     NO green/red ghost. PLACE: ghost preview + held selected block,
+     NO pickaxe, NO crack. */
+  function cleanMode(m) { return m === 'place' ? 'place' : 'mine'; }
+  function modeVisibility(m) {
+    return cleanMode(m) === 'place'
+      ? { ghost: true, pickaxe: false, heldBlock: true, crack: false, outline: false }
+      : { ghost: false, pickaxe: true, heldBlock: false, crack: true, outline: true };
+  }
+  return { cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,

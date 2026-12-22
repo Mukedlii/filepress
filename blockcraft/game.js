@@ -1516,6 +1516,49 @@ let heroTool = S.tool;
 let thirdPerson = false;
 try { thirdPerson = localStorage.getItem('blockcraft_camera') === 'third'; } catch {}
 hero.visible = thirdPerson; scene.add(hero);
+/* mode-fix-v1 (Mark 2026-12-22): MINE = pickaxe + crack/outline, no
+   ghost. PLACE = green/red ghost + held block, no pickaxe/crack.
+   Persisted; buttons + hotbar switch it, HUD shows the active one. */
+let actionMode = 'mine';
+try { actionMode = L.cleanMode(localStorage.getItem('blockcraft_mode')); } catch {}
+function setActionMode(m) {
+  const next = L.cleanMode(m);
+  if (next === actionMode && setActionMode._init) return;
+  actionMode = next; setActionMode._init = true;
+  try { localStorage.setItem('blockcraft_mode', actionMode); } catch {}
+  const vis = L.modeVisibility(actionMode);
+  if (!vis.ghost && typeof placeGhost !== 'undefined') placeGhost.visible = false;
+  if (!vis.crack && typeof crackMesh !== 'undefined') { crackMesh.visible = false; breakProgress = 0; breaking = null; }
+  if (!vis.outline && typeof highlight !== 'undefined') highlight.visible = false;
+  if (typeof heldKey !== 'undefined') heldKey = '';
+  const bm = document.getElementById('btn-break'), bp = document.getElementById('btn-place');
+  if (bm) bm.classList.toggle('on', actionMode === 'mine');
+  if (bp) bp.classList.toggle('on', actionMode === 'place');
+  syncHeroHeld();
+}
+/* third-person hand: pickaxe grip vs held selected block cube */
+let heroHeldKey = '';
+function syncHeroHeld() {
+  if (!hero || !hero.userData) return;
+  const vis = L.modeVisibility(actionMode);
+  if (hero.userData.grip) hero.userData.grip.visible = vis.pickaxe;
+  const selId = (typeof HOTBAR !== 'undefined') ? HOTBAR[selSlot] : 0;
+  const key = actionMode + ':' + selId;
+  if (key === heroHeldKey && (!vis.heldBlock || hero.userData.heldBlock)) { if (hero.userData.heldBlock) hero.userData.heldBlock.visible = vis.heldBlock; return; }
+  heroHeldKey = key;
+  if (hero.userData.heldBlock) { hero.userData.armR.remove(hero.userData.heldBlock); hero.userData.heldBlock = null; }
+  if (vis.heldBlock && selId && L.BLOCKS[selId]) {
+    const tileI = L.BLOCKS[selId].tile;
+    const tex = atlas.tex.clone();
+    tex.repeat.set(1 / ATLAS_COLS, 1 / 4);
+    tex.offset.set((tileI % ATLAS_COLS) / ATLAS_COLS, 1 - (Math.floor(tileI / ATLAS_COLS) + 1) / 4);
+    tex.needsUpdate = true;
+    const cube = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34),
+      new THREE.MeshLambertMaterial({ map: tex }));
+    cube.position.set(0, L.GRIP_Y + 0.05, 0.16); cube.rotation.set(0.3, 0.5, 0);
+    hero.userData.armR.add(cube); hero.userData.heldBlock = cube;
+  }
+}
 
 // ---- mobs ------------------------------------------------------------------
 let mobs = [];
@@ -2067,7 +2110,7 @@ function advanceSwing(dt) {
     const prev = swingT;
     swingT = Math.min(1, swingT + dt / swingPeriodCur);
     if (prev < L.SWING_IMPACT && swingT >= L.SWING_IMPACT) swingImpact = true;
-  } else if (breakHeld || keys.KeyX) {
+  } else if (actionMode === 'mine' && (breakHeld || keys.KeyX)) {
     swingT = 0; // loop while held; impact at half period
   }
   swingAmt = swingT < 1 ? Math.sin(swingT * Math.PI) : 0;
@@ -2089,7 +2132,7 @@ let heldMesh = null, heldKey = '';
 const TOOL_COLOR = { hand: 0xf2c79b, wood: 0xa9834f, stone: 0x8d8d8d, iron: 0xd8d8d8, gold: 0xffd93b, diamond: 0x5ff2e0 };
 function buildHeld() {
   const selId = HOTBAR[selSlot];
-  const key = String(camp().finish)+':'+(camp().weapon||'')+':'+S.tool + ':' + selId + ':' + S.skin + ':' + S.appearance;
+  const key = actionMode+':'+String(camp().finish)+':'+(camp().weapon||'')+':'+S.tool + ':' + selId + ':' + S.skin + ':' + S.appearance;
   if (key === heldKey) return;
   heldKey = key;
   if (heldMesh) { heldGroup.remove(heldMesh); heldMesh = null; }
@@ -2098,7 +2141,18 @@ function buildHeld() {
   const arm = box(0.13, 0.13, 0.42, (SKINS[S.skin] || SKINS.default).shirt, 0.02, -0.09, 0.14);
   arm.rotation.x = 0.35; g.add(arm);
   g.add(box(0.115, 0.13, 0.13, L.APPEARANCES[S.appearance] || (SKINS[S.skin]||SKINS.default).skin, 0, -0.02, -0.1));
-  if(camp().weapon==='Longbow'){
+  if (actionMode === 'place' && selId && L.BLOCKS[selId]) {
+    // mode-fix-v1: held selected block, pickaxe/weapon hidden
+    const tileI = L.BLOCKS[selId].tile;
+    const tex = atlas.tex.clone();
+    tex.repeat.set(1 / ATLAS_COLS, 1 / 4);
+    tex.offset.set((tileI % ATLAS_COLS) / ATLAS_COLS, 1 - (Math.floor(tileI / ATLAS_COLS) + 1) / 4);
+    tex.needsUpdate = true;
+    const cube = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.30, 0.30),
+      new THREE.MeshLambertMaterial({ map: tex }));
+    cube.position.set(0, 0.06, -0.30); cube.rotation.set(0.4, 0.6, 0);
+    g.add(cube);
+  } else if(camp().weapon==='Longbow'){
     for(let i=-4;i<=4;i++)g.add(box(.045,.1,.05,0xb87836,0,i*.085,-.23+.008*i*i));
     g.add(box(.009,.7,.009,0xffe6bc,0,0,-.10));
     g.add(box(.02,.02,.58,0xffd989,0,0,-.26));
@@ -2116,7 +2170,7 @@ function buildHeld() {
     pick.position.set(0.06, -0.09, -0.08);
     pick.rotation.set(-0.30, 0.05, 0.80);
     g.add(pick);
-  } else if (selId) {
+  } else if (actionMode === 'place' && selId) {
     const tileI = L.BLOCKS[selId].tile;
     const tu = (tileI % ATLAS_COLS) / ATLAS_COLS, tv = 1 - (Math.floor(tileI / ATLAS_COLS) + 1) / 4;
     const tex = atlas.tex.clone();
@@ -2129,7 +2183,7 @@ function buildHeld() {
   heldMesh = g; heldGroup.add(g);
 }
 function updateHeldItem(dt, now) {
-  buildHeld();
+  buildHeld(); syncHeroHeld();
   if (heroTool !== S.tool) {   // third-person avatar shows equipped tier too
     const vis = hero.visible;
     scene.remove(hero);
@@ -2155,7 +2209,7 @@ function updateHeldItem(dt, now) {
   heldGroup.rotateZ(cp.fpRotZ + ((moving => moving)(Math.hypot(joyVec.x, joyVec.y) > 0.15)
     ? Math.sin(walkCycle) * 0.03 : Math.sin(now * 0.0016) * 0.015));
   // enchantment sparkle on diamond tools (world particles at the eye)
-  if (S.tool === 'diamond' && Math.random() < dt * 3.5) {
+  if (actionMode === 'mine' && S.tool === 'diamond' && Math.random() < dt * 3.5) {
     const e = eyePos(), f = lookDir();
     burst(e.x + f.x * 0.7, e.y - 0.2, e.z + f.z * 0.7, 0xb388ff, 1, 0.2, 0.12);
   }
@@ -2179,7 +2233,7 @@ function renderHotbar() {
     d.className = 'slot' + (i === selSlot ? ' sel' : '');
     d.style.backgroundImage = `url(${tileDataURL(L.BLOCKS[id].tile)})`;
     d.innerHTML = `<div class="nm">${L.BLOCKS[id].name.split(' ')[0]}</div><div class="cnt">${room?'∞':S.inv[id] || 0}</div>`;
-    d.addEventListener('pointerdown', e => { e.preventDefault(); selSlot = i; heldKey = ''; renderHotbar(); sfx.pop(); });
+    d.addEventListener('pointerdown', e => { e.preventDefault(); selSlot = i; heldKey = ''; heroHeldKey = ''; setActionMode('place'); renderHotbar(); sfx.pop(); });
     hb.appendChild(d);
   });
 }
@@ -2710,13 +2764,14 @@ pressBtn('btn-jump',
   () => { jumpBtnHeld = true; pressJump(); },
   () => { jumpBtnHeld = false; jumpHeld = false; });
 let placeHeld = false, placeTimer = 0;
-pressBtn('btn-break', () => { breakHeld = true; triggerSwing(true, L.swingPeriod(miningSpeedMul())); }, // swing-fix-v1: chop starts on press
+pressBtn('btn-break', () => { setActionMode('mine'); breakHeld = true; triggerSwing(true, L.swingPeriod(miningSpeedMul())); }, // swing-fix-v1: chop starts on press
   () => { breakHeld = false; breakProgress = 0; },
   (dx, dy) => rotateLook(dx, dy), 20000);   // slide to turn; 20 s hold for hard blocks/combat
 pressBtn('btn-place',
-  () => { placeHeld = true; placeTimer = 0.24; placeBlock(); },
+  () => { setActionMode('place'); placeHeld = true; placeTimer = 0.24; placeBlock(); },
   () => { placeHeld = false; },
   (dx, dy) => rotateLook(dx, dy), 20000);   // slide to turn while building
+setActionMode(actionMode); // mode-fix-v1: HUD active state on load
 pressBtn('btn-fly-up', () => flyUpHeld = true, () => flyUpHeld = false, null, 20000);
 pressBtn('btn-fly-down', () => flyDownHeld = true, () => flyDownHeld = false, null, 20000);
 function toggleFly() {
@@ -4288,12 +4343,13 @@ function step(now) {
   // target + breaking
   const hit = targetBlock();
   step._targetDist = hit ? hit.dist : undefined; // mech-fix-v1 tool clearance
-  if (hit) {
+  if (hit && actionMode === 'mine') {
     highlight.visible = true;
     highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
   } else highlight.visible = false;
   // place-fix-v1: ghost preview where PLACE would land (green ok / red no)
-  if (performance.now() < placeFlashUntil) { /* keep red flash */ }
+  if (actionMode !== 'place') placeGhost.visible = false; // mode-fix-v1: no ghost while mining
+  else if (performance.now() < placeFlashUntil) { /* keep red flash */ }
   else if (hit) {
     const cell = L.placementFor(hit, getB, player.pos, HOTBAR[selSlot]);
     if (cell.x !== undefined) {
@@ -4303,7 +4359,7 @@ function step(now) {
       placeGhost.material.opacity = cell.ok ? 0.35 : 0.22;
     } else placeGhost.visible = false;
   } else placeGhost.visible = false;
-  const wantBreak = breakHeld || keys.KeyX;
+  const wantBreak = actionMode === 'mine' && (breakHeld || keys.KeyX);
   const attacking=camp().weapon&&[king,...mobs].some(m=>m&&(m===king||m.kind==='slime')&&m.g.visible&&m.g.position.distanceTo(player.pos)<reach()&&aimedAt(m.g.position));
   if (wantBreak && hit&&!attacking) {
     const key = hit.x + ',' + hit.y + ',' + hit.z;
@@ -4335,7 +4391,8 @@ function step(now) {
     $('breakbar').style.display = 'none';
   }
   swingImpact = false; // swing-sync-v1: consumed or dropped, never stale
-  if (keys.KeyZ && !step._pz) placeBlock();
+  if (keys.KeyX) setActionMode('mine');
+  if (keys.KeyZ && !step._pz) { setActionMode('place'); placeBlock(); }
   step._pz = !!keys.KeyZ;
   if (placeHeld) {
     placeTimer -= dt;
