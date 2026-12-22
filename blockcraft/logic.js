@@ -860,6 +860,30 @@
      sits exactly there, so handle and fist coincide at every phase.
      heldPlacement keeps hand+head inside the frustum at any aspect. */
   const GRIP_Y = -0.52;
+  /* pose-fix-v2 (Mark reference 2026-12-22 22:22): right arm bent at the
+     elbow, forearm forward, hand in front of the body at hip height
+     gripping the handle's lower third, pickaxe head UP above the hand,
+     handle diagonal ~45deg. Shoulder pivot (0.24,1.32,0), upper arm
+     0.32 to the elbow, forearm 0.28 to the fist. */
+  const ELBOW_Y = -0.32, FORE_GRIP_Y = -0.28, PICK_GRIP_FRAC = 0.23;
+  function poseAngles(walk, chop) {
+    const w = Math.max(-1, Math.min(1, Number(walk) || 0));
+    const c = Math.max(0, Math.min(1, Number(chop) || 0));
+    return {
+      armX: -0.15 + w * 0.18 * (1 - c) - 0.55 * c,
+      elbowX: -0.85 + w * 0.08 * (1 - c) + 0.45 * c,
+      gripX: 1.65 + 1.10 * c,
+      gripZ: -0.35 + 0.32 * c,
+    };
+  }
+  function handPos(walk, chop) {
+    const a = poseAngles(walk, chop), tot = a.armX + a.elbowX;
+    return {
+      x: 0.24,
+      y: 1.32 - 0.32 * Math.cos(a.armX) - 0.28 * Math.cos(tot),
+      z: -0.32 * Math.sin(a.armX) - 0.28 * Math.sin(tot),
+    };
+  }
   function heldPlacement(aspect) {
     const a = Math.min(2.4, Math.max(0.3, Number(aspect) || 0.46));
     const dist = 0.78, halfH = Math.tan(29 * Math.PI / 180) * dist, halfW = halfH * a;
@@ -984,6 +1008,6 @@
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
            raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,
            sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate,
-           swingPeriod, SWING_IMPACT, GRIP_Y, heldPlacement, toolHandleDir, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
+           swingPeriod, SWING_IMPACT, GRIP_Y, ELBOW_Y, FORE_GRIP_Y, PICK_GRIP_FRAC, poseAngles, handPos, heldPlacement, toolHandleDir, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
 

@@ -469,8 +469,8 @@ function loadout(g){
   feather.rotation.z=-s*.48;g.add(feather);
  }
  if(c.weapon){
-  if(u.grip)u.armR.remove(u.grip);
-  u.grip=new THREE.Group();u.grip.position.set(0,L.GRIP_Y,.02);u.armR.add(u.grip); // grip-fix-v1: fist centre
+  if(u.grip&&u.grip.parent)u.grip.parent.remove(u.grip);
+  u.grip=new THREE.Group();u.grip.position.set(0,L.FORE_GRIP_Y,.02);(u.forearmR||u.armR).add(u.grip); // pose-fix-v2: fist centre
   const a=u.grip;
   if(c.weapon==='Longbow'){
    for(let i=-4;i<=4;i++)a.add(box(.06,.115,.08,0xc58245,0,i*.115,-.018*i*i));
@@ -1450,8 +1450,11 @@ function makeCharacter(skinId, toolTier, appearance='default') {
   legR.geometry.translate(0, -0.35, 0); legR.position.y = 0.7;
   const torso = box(0.52, 0.65, 0.28, s.shirt, 0, 1.02, 0); // move-fix-v1: inside 0.6 box
   const armL = box(0.12, 0.62, 0.18, s.shirt, -0.24, 1.32, 0); // move-fix-v1: extent 0.30 = box r
-  const armR = box(0.12, 0.62, 0.18, s.shirt, 0.24, 1.32, 0);
-  armL.geometry.translate(0, -0.28, 0); armR.geometry.translate(0, -0.28, 0);
+  const armR = box(0.12, 0.36, 0.18, s.shirt, 0.24, 1.32, 0); // pose-fix-v2 upper arm
+  armL.geometry.translate(0, -0.28, 0); armR.geometry.translate(0, -0.16, 0);
+  const forearmR = new THREE.Group(); forearmR.position.set(0, L.ELBOW_Y, 0);
+  const foreMesh = box(0.11, 0.34, 0.17, s.skin, 0, 0, 0); // bare forearm like reference
+  foreMesh.geometry.translate(0, -0.15, 0); forearmR.add(foreMesh); armR.add(forearmR);
   const head = box(0.44, 0.44, 0.44, s.skin, 0, 1.56, 0);
   const eyeL = box(0.07, 0.09, 0.02, 0x212121, -0.11, 1.62, 0.24);
   const eyeR = box(0.07, 0.09, 0.02, 0x212121, 0.11, 1.62, 0.24);
@@ -1475,7 +1478,7 @@ function makeCharacter(skinId, toolTier, appearance='default') {
   // grip-fix-v1: visible skin fists at both arm ends (arm spans local
   // y -0.59..0.03, fist centre GRIP_Y=-0.52, extent x 0.30 = box r).
   armL.add(box(0.12, 0.17, 0.19, s.skin, 0, L.GRIP_Y, 0.02));
-  armR.add(box(0.12, 0.17, 0.19, s.skin, 0, L.GRIP_Y, 0.02));
+  forearmR.add(box(0.12, 0.17, 0.19, s.skin, 0, L.FORE_GRIP_Y, 0.02)); // fist = grip origin
   let grip = null;
   if (toolTier && toolTier !== 'hand') {
     const pick = makePickaxe(toolTier);
@@ -1483,26 +1486,28 @@ function makeCharacter(skinId, toolTier, appearance='default') {
     // Grip origin = fist centre, wrapped-handle centre on the origin:
     // the handle passes through the fist at every swing phase.
     grip = new THREE.Group();
-    grip.position.set(0, L.GRIP_Y, 0.02);
-    pick.position.y = -0.15 * pick.scale.y;
+    grip.position.set(0, L.FORE_GRIP_Y, 0.02);
+    pick.position.y = -0.15 * pick.scale.y; // grip at lower third of handle
     pick.rotation.y = -0.25; // head plane readable from behind
     grip.add(pick);
-    armR.add(grip);
+    forearmR.add(grip);
   }
-  g.userData = { legL, legR, armL, armR, head, grip };
+  g.userData = { legL, legR, armL, armR, forearmR, head, grip };
   poseTool(g.userData, 0, 0);
   return g;
 }
 function poseTool(u, walk, chop) {
   if (!u.grip) {
     u.armR.rotation.x = chop > 0.02 ? -0.4 - chop * 1.9 : walk;
+    if (u.forearmR) u.forearmR.rotation.x = chop > 0.02 ? -0.3 - chop * 0.4 : -0.25;
     return;
   }
-  // grip-fix-v1: handle rests ~44deg from vertical, up-forward (dir
-  // 0.38/0.72/0.58; was 0.75 sideways = floating beside the body in
-  // Mark's screenshot); chop hinges it down-forward, impact dir z 0.88.
-  u.armR.rotation.x = -0.30 + walk * 0.23 * (1 - chop) - 0.95 * chop;
-  u.grip.rotation.set(0.68 - u.armR.rotation.x + 1.38 * chop, 0, -0.39 + 0.36 * chop);
+  // pose-fix-v2: elbow bent, forearm forward, hand in front of body,
+  // head up above hand, handle ~45deg (angles in L.poseAngles, tested).
+  const a = L.poseAngles(walk, chop);
+  u.armR.rotation.x = a.armX;
+  if (u.forearmR) u.forearmR.rotation.x = a.elbowX;
+  u.grip.rotation.set(a.gripX, 0, a.gripZ);
 }
 let hero = heroModel();
 let heroTool = S.tool;
@@ -2097,8 +2102,8 @@ function buildHeld() {
     // grip-fix-v1: handle diagonal up-left from the fist (head toward
     // screen centre, was up-right = off-screen in portrait); position
     // puts the wrapped-handle centre exactly on the hand box centre.
-    pick.position.set(0.09, -0.10, -0.07);
-    pick.rotation.set(-0.42, 0.08, 0.82);  // ~47deg diagonal grip
+    pick.position.set(0.08, -0.11, -0.08);
+    pick.rotation.set(-0.30, 0.08, 0.68);  // pose-fix-v2: head up, ~40deg diagonal
     g.add(pick);
   } else if (selId) {
     const tileI = L.BLOCKS[selId].tile;
