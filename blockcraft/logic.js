@@ -866,20 +866,51 @@
      handle diagonal ~45deg. Shoulder pivot (0.24,1.32,0), upper arm
      0.32 to the elbow, forearm 0.28 to the fist. */
   const ELBOW_Y = -0.32, FORE_GRIP_Y = -0.28, PICK_GRIP_FRAC = 0.23;
-  function poseAngles(walk, chop) {
-    const w = Math.max(-1, Math.min(1, Number(walk) || 0));
-    const c = Math.max(0, Math.min(1, Number(chop) || 0));
-    return {
-      armX: -0.15 + w * 0.18 * (1 - c) - 0.55 * c,
-      elbowX: -0.85 + w * 0.08 * (1 - c) + 0.45 * c,
-      gripX: 1.65 + 1.10 * c,
-      gripZ: -0.35 + 0.32 * c,
-    };
+  /* chop-fix-v3 (Mark 2026-12-22 22:26): RIGHT hand both views +
+     realistic chop. The model faces +z (eyes at +z), so its anatomical
+     right side is local -x; the tool arm sat at +x = screen-left from
+     behind, while the FP viewmodel is lower-right. Tool arm now -x.
+     Chop is phase-keyframed (impact stays SWING_IMPACT=0.5, periods
+     unchanged): idle -> wind-up (raise up/back, elbow bends, torso
+     twists right shoulder back) -> fast strike down-forward -> impact
+     -> follow-through/recoil -> recover. Segment easing: slow wind-up,
+     accelerating strike, soft recover. */
+  const CHOP_KEYS = [
+    // phase, armX, elbowX, gripX, gripZ, twist, fpRotX, fpRotZ, fpY, fpZ
+    [0.00, -0.15, -0.85, 1.65, -0.35,  0.00,  0.00,  0.00,  0.00,  0.00],
+    [0.35, -1.55, -0.55, 0.85, -0.30, -0.16,  0.55,  0.22,  0.07,  0.05],
+    [0.50, -0.85, -0.15, 2.75, -0.03,  0.10, -0.95, -0.30, -0.06, -0.12],
+    [0.62, -0.65, -0.05, 2.95, -0.02,  0.12, -1.05, -0.34, -0.08, -0.13],
+    [1.00, -0.15, -0.85, 1.65, -0.35,  0.00,  0.00,  0.00,  0.00,  0.00],
+  ];
+  function chopPose(phase) {
+    const t = Math.max(0, Math.min(1, Number(phase) || 0));
+    let i = 0;
+    while (i < CHOP_KEYS.length - 2 && t > CHOP_KEYS[i + 1][0]) i++;
+    const A = CHOP_KEYS[i], B = CHOP_KEYS[i + 1];
+    let u = (t - A[0]) / (B[0] - A[0]);
+    // ease per segment: wind-up ease-out, strike ease-in (accelerates
+    // into impact), follow/recover ease-out
+    u = i === 1 ? u * u : 1 - (1 - u) * (1 - u);
+    const L = j => A[j] + (B[j] - A[j]) * u;
+    return { armX: L(1), elbowX: L(2), gripX: L(3), gripZ: L(4),
+             twist: L(5), fpRotX: L(6), fpRotZ: L(7), fpY: L(8), fpZ: L(9) };
   }
-  function handPos(walk, chop) {
-    const a = poseAngles(walk, chop), tot = a.armX + a.elbowX;
+  function poseAngles(walk, chop, phase) {
+    const w = Math.max(-1, Math.min(1, Number(walk) || 0));
+    if (phase !== undefined && phase !== null) {
+      const a = chopPose(phase), idle = phase <= 0 || phase >= 1;
+      if (idle) { a.armX += w * 0.18; a.elbowX += w * 0.08; }
+      return a;
+    }
+    const c = Math.max(0, Math.min(1, Number(chop) || 0));
+    if (c === 0) return { ...chopPose(0), armX: -0.15 + w * 0.18, elbowX: -0.85 + w * 0.08 };
+    return chopPose(0.5); // legacy chop>0 = impact pose
+  }
+  function handPos(walk, chop, phase) {
+    const a = poseAngles(walk, chop, phase), tot = a.armX + a.elbowX;
     return {
-      x: 0.24,
+      x: -0.24, // anatomical right (model faces +z)
       y: 1.32 - 0.32 * Math.cos(a.armX) - 0.28 * Math.cos(tot),
       z: -0.32 * Math.sin(a.armX) - 0.28 * Math.sin(tot),
     };
@@ -1008,6 +1039,6 @@
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
            raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,
            sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate,
-           swingPeriod, SWING_IMPACT, GRIP_Y, ELBOW_Y, FORE_GRIP_Y, PICK_GRIP_FRAC, poseAngles, handPos, heldPlacement, toolHandleDir, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
+           swingPeriod, SWING_IMPACT, chopPose, GRIP_Y, ELBOW_Y, FORE_GRIP_Y, PICK_GRIP_FRAC, poseAngles, handPos, heldPlacement, toolHandleDir, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
 

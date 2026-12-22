@@ -461,7 +461,7 @@ function loadout(g){
   const metal=[0,0x8e94a5,0xd4e7ef,0x45d9ec][c.armor];
   if(c.armor)g.add(box(.59,.43,.35,metal,0,1.1,0));
   if(c.armor>=2)g.add(box(.54,.17,.54,metal,0,1.77,0)); // move-fix-v1 top in box
-  if(shieldReady())u.armL.add(box(.1,.59,.44,metal||0xae783e,-.04,-.39,.12),box(.12,.33,.3,0x24315a,-.05,-.39,.12));
+  if(shieldReady())u.armL.add(box(.1,.59,.44,metal||0xae783e,.04,-.39,.12),box(.12,.33,.3,0x24315a,.05,-.39,.12)) // chop-fix-v3 shield on anatomical left;
  }
  if(c.back==='cape'&&S.owned.dusk_cape){const cape=box(.6,1,.04,0xa31f53,0,.9,-.25);cape.rotation.x=.15;g.add(cape)}
  if(c.back==='wings'&&S.owned.sky_wings)for(const s of [-1,1])for(let i=0;i<4;i++){
@@ -1444,13 +1444,13 @@ function makeCharacter(skinId, toolTier, appearance='default') {
   const base = Object.hasOwn(SKINS,skinId)?SKINS[skinId]:SKINS.default;
   const s = {...base,skin:L.APPEARANCES[L.cleanAppearance(appearance)]||base.skin};
   const g = new THREE.Group();
-  const legL = box(0.20, 0.7, 0.22, s.pants, -0.13, 0.35, 0);
-  const legR = box(0.20, 0.7, 0.22, s.pants, 0.13, 0.35, 0);
+  const legL = box(0.20, 0.7, 0.22, s.pants, 0.13, 0.35, 0); // anatomical left (+x, faces +z)
+  const legR = box(0.20, 0.7, 0.22, s.pants, -0.13, 0.35, 0);
   legL.geometry.translate(0, -0.35, 0); legL.position.y = 0.7;
   legR.geometry.translate(0, -0.35, 0); legR.position.y = 0.7;
   const torso = box(0.52, 0.65, 0.28, s.shirt, 0, 1.02, 0); // move-fix-v1: inside 0.6 box
-  const armL = box(0.12, 0.62, 0.18, s.shirt, -0.24, 1.32, 0); // move-fix-v1: extent 0.30 = box r
-  const armR = box(0.12, 0.36, 0.18, s.shirt, 0.24, 1.32, 0); // pose-fix-v2 upper arm
+  const armL = box(0.12, 0.62, 0.18, s.shirt, 0.24, 1.32, 0); // chop-fix-v3: model faces +z, anatomical LEFT = +x
+  const armR = box(0.12, 0.36, 0.18, s.shirt, -0.24, 1.32, 0); // chop-fix-v3: anatomical RIGHT = -x (was screen-left)
   armL.geometry.translate(0, -0.28, 0); armR.geometry.translate(0, -0.16, 0);
   const forearmR = new THREE.Group(); forearmR.position.set(0, L.ELBOW_Y, 0);
   const foreMesh = box(0.11, 0.34, 0.17, s.skin, 0, 0, 0); // bare forearm like reference
@@ -1488,7 +1488,7 @@ function makeCharacter(skinId, toolTier, appearance='default') {
     grip = new THREE.Group();
     grip.position.set(0, L.FORE_GRIP_Y, 0.02);
     pick.position.y = -0.15 * pick.scale.y; // grip at lower third of handle
-    pick.rotation.y = -0.25; // head plane readable from behind
+    pick.rotation.y = 0.25; // chop-fix-v3 mirrored with right arm
     grip.add(pick);
     forearmR.add(grip);
   }
@@ -1496,18 +1496,20 @@ function makeCharacter(skinId, toolTier, appearance='default') {
   poseTool(g.userData, 0, 0);
   return g;
 }
-function poseTool(u, walk, chop) {
+function poseTool(u, walk, chop, phase) {
   if (!u.grip) {
-    u.armR.rotation.x = chop > 0.02 ? -0.4 - chop * 1.9 : walk;
-    if (u.forearmR) u.forearmR.rotation.x = chop > 0.02 ? -0.3 - chop * 0.4 : -0.25;
+    const a = L.chopPose(phase ?? (chop > 0.02 ? 0.5 : 0));
+    u.armR.rotation.x = chop > 0.02 || phase ? a.armX : walk;
+    if (u.forearmR) u.forearmR.rotation.x = a.elbowX;
+    u.twist = a.twist;
     return;
   }
-  // pose-fix-v2: elbow bent, forearm forward, hand in front of body,
-  // head up above hand, handle ~45deg (angles in L.poseAngles, tested).
-  const a = L.poseAngles(walk, chop);
+  // chop-fix-v3: phase-keyframed realistic chop, right hand (L.chopPose)
+  const a = L.poseAngles(walk, chop, phase);
   u.armR.rotation.x = a.armX;
   if (u.forearmR) u.forearmR.rotation.x = a.elbowX;
   u.grip.rotation.set(a.gripX, 0, a.gripZ);
+  u.twist = a.twist || 0;
 }
 let hero = heroModel();
 let heroTool = S.tool;
@@ -2129,6 +2131,7 @@ function updateHeldItem(dt, now) {
   // swing-sync-v1: phase advanced in advanceSwing() before hit logic
   if (!heldGroup.visible) return;
   const swing = swingAmt;
+  const cp = L.chopPose(swingT < 1 ? swingT : 0); // chop-fix-v3
   const bobY = (moving => moving)(Math.hypot(joyVec.x, joyVec.y) > 0.15) && player.onGround
     ? Math.sin(walkCycle * 2) * 0.018 : 0;
   // grip-fix-v1: aspect-aware placement (was fixed x=0.30, outside the
@@ -2136,11 +2139,11 @@ function updateHeldItem(dt, now) {
   // depth-cleared pass preserved, so walls still cannot clip it.
   const hp = L.heldPlacement(heldCamera.aspect);
   heldGroup.scale.setScalar(hp.scale);
-  heldGroup.position.set(hp.x - swing * 0.06, hp.y + bobY - swing * 0.05, hp.z - swing * 0.10);
+  heldGroup.position.set(hp.x, hp.y + bobY + cp.fpY, hp.z + cp.fpZ);
   heldGroup.rotation.set(0, 0, 0);
   heldGroup.rotateY(-0.12);
-  heldGroup.rotateX(player.pitch * 0.18 - swing * 0.85);
-  heldGroup.rotateZ(-swing * 0.35 + ((moving => moving)(Math.hypot(joyVec.x, joyVec.y) > 0.15)
+  heldGroup.rotateX(player.pitch * 0.18 + cp.fpRotX);
+  heldGroup.rotateZ(cp.fpRotZ + ((moving => moving)(Math.hypot(joyVec.x, joyVec.y) > 0.15)
     ? Math.sin(walkCycle) * 0.03 : Math.sin(now * 0.0016) * 0.015));
   // enchantment sparkle on diamond tools (world particles at the eye)
   if (S.tool === 'diamond' && Math.random() < dt * 3.5) {
@@ -4149,7 +4152,7 @@ function step(now) {
     u.legL.rotation.x = sw; u.legR.rotation.x = -sw;
     const jump=!player.onGround&&!player.fly;
     if(jump){u.legL.rotation.x=.46;u.legR.rotation.x=-.38}
-    u.armL.rotation.x = sneaking&&shieldReady()&&!breakHeld&&!keys.KeyX?-1.48:jump?-.96:-sw;poseTool(u,sw,swingAmt);
+    u.armL.rotation.x = sneaking&&shieldReady()&&!breakHeld&&!keys.KeyX?-1.48:jump?-.96:-sw;poseTool(u,sw,swingAmt,swingT<1?swingT:null);hero.rotation.y += u.twist || 0; // chop-fix-v3 torso twist
     hero.rotation.x=sneaking?.08:moving&&sprint>1?.08:0; // lean head stays in box
     hero.scale.set(.96,sneaking?.84:.96,.96); // move-fix-v1: model inside 0.6x1.8 box
     hero.position.y+=moving&&!jump?Math.abs(sw)*.02:0; // bob <= 0.01, feet/head stay in box

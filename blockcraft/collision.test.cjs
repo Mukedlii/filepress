@@ -344,7 +344,7 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
     const a = L.poseAngles(walk, chop);
     const d = L.toolHandleDir(a.armX + a.elbowX, a.gripX, a.gripZ);
     near(Math.hypot(d.x, d.y, d.z), 1, 1e-9, `handle dir unit walk=${walk} chop=${chop}`);
-    ok(a.elbowX < -0.35, `elbow stays bent walk=${walk} chop=${chop}`);
+    ok(a.elbowX < 0, `elbow bent/extends only at impact walk=${walk} chop=${chop}`);
   }
   const a0 = L.poseAngles(0, 0), rest = L.toolHandleDir(a0.armX + a0.elbowX, a0.gripX, a0.gripZ);
   const ang = Math.acos(rest.y) * 180 / Math.PI;
@@ -370,4 +370,30 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
   ok(portrait.x < 0.15 && portrait.scale < 0.62, 'portrait placement inside frustum');
 }
 
+// chop-fix-v3: right hand both views + realistic chop arc
+{
+  const hand = L.handPos(0, 0);
+  ok(hand.x < 0, `tool hand anatomical right (model faces +z, right=-x): x=${hand.x}`);
+  ok(-hand.x > 0, 'behind-view screen side: rotY(PI) maps hand to world +x = screen right');
+  const headAt = ph => { const a = L.chopPose(ph), h = L.handPos(0, 0, ph),
+    d = L.toolHandleDir(a.armX + a.elbowX, a.gripX, a.gripZ);
+    return { x: h.x + d.x * 0.55, y: h.y + d.y * 0.55, z: h.z + d.z * 0.55, a, h, d }; };
+  const idle = headAt(0), wind = headAt(0.35), imp = headAt(0.5), fol = headAt(0.62), rec = headAt(1);
+  ok(wind.y > idle.y + 0.15, `wind-up raises head: idle y=${idle.y.toFixed(2)} wind y=${wind.y.toFixed(2)}`);
+  ok(wind.z < imp.z - 0.5, `wind-up back, impact forward: wind z=${wind.z.toFixed(2)} imp z=${imp.z.toFixed(2)}`);
+  ok(imp.y < wind.y - 0.6, `strike drops head: wind y=${wind.y.toFixed(2)} imp y=${imp.y.toFixed(2)}`);
+  ok(imp.d.z > 0.7 && imp.d.y < 0.1, 'impact head down-forward at phase 0.5');
+  ok(fol.y < imp.y - 0.2, 'follow-through continues down past impact');
+  near(rec.y, idle.y, 1e-9, 'recover returns to idle pose');
+  ok(wind.a.twist < -0.1 && imp.a.twist > 0.05, 'torso twists back then through');
+  ok(wind.a.fpRotX > 0.3 && imp.a.fpRotX < -0.7, 'FP wind-up back, strike down');
+  // strike segment faster than wind-up segment (head travel per phase)
+  const dist = (A, B) => Math.hypot(A.x-B.x, A.y-B.y, A.z-B.z);
+  ok(dist(wind, imp) / 0.15 > dist(idle, wind) / 0.35, 'strike faster than wind-up');
+  for (let ph = 0; ph <= 1.001; ph += 0.05) {
+    const a = L.chopPose(Math.min(1, ph));
+    const d = L.toolHandleDir(a.armX + a.elbowX, a.gripX, a.gripZ);
+    near(Math.hypot(d.x, d.y, d.z), 1, 1e-9, `chop handle unit phase=${ph.toFixed(2)}`);
+  }
+}
 console.log(`collision.test.cjs: ${n} assertions passed`);
