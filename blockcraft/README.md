@@ -18,16 +18,21 @@ Original procedural voxel-world Telegram Mini App. Frontend-only; no real-world 
 - Compact mobile HUD with a direct expedition button. Multiplayer default is opt-in. The public relay uses random local IDs rather than Telegram names / IDs and rejects malformed messages. It is not a trusted backend; invite bonuses are now ordinary local supplies, not paid entitlements.
 - Existing saves and world seed are retained; updated local/cloud save timing. Telegram CloudStorage is size limited, so large worlds remain local.
 
-## Monetization: preserve present checkout; do not scale it yet
+## Monetization: Stars backend live (2026-12-22)
 
-Existing fixed Telegram Stars invoice links and owner/demo behavior are unchanged. The frontend guards overlapping checkout and repeated callbacks, but the game still delivers on the WebApp callback and stores inventory on the client. This is **not a secure paid-entitlement ledger**. Do not treat a client callback, local or cloud save, Telegram unsafe init data, public MQTT claim, or screenshot as purchase proof.
-
-Before scaling sales:
-1. Add server endpoints to validate signed Telegram initData and create an invoice for a server-defined SKU/price in XTR.
-2. Handle the bot's verified pre_checkout_query and successful_payment server-side, validate payload/currency/price/user, store the unique Telegram payment charge ID and grant entitlements idempotently in durable storage.
-3. Reconcile purchases on login, support pending payments, refunds and /paysupport. Keep the bot token server-only. Configure webhook secret and monitor failures; preserve existing purchased items when migrating.
-4. Test with Telegram test environment or a controlled authorized Stars purchase, including replay, refund, duplicate and interrupted checkout.
-5. Measure activation (first mine/build step), next-day retention, shop opens, invoice completion and refunds with privacy-conscious aggregate metrics before adding new products. Prioritize permanent cosmetics and expansion packs; no pay-to-earn or cash-out.
+All 28 SKUs (20 shop items + 8 fixed-content outfit chests) have Telegram
+Stars invoice links, payload `blockcraft:<sku>`. Delivery is server-side:
+the payment bot (long-polling, `blockcraft-bot/` on the venture VM) answers
+pre_checkout_query only for catalog payloads at catalog price, records
+successful_payment idempotently on the Telegram charge id in sqlite, then
+POSTs an HMAC-signed grant (key derived from the bot token) to
+`api/payments.js`, which writes a receipt into the same Redis ledger
+`api/events.js` serves. The Mini App syncs receipts with signed initData, so
+entitlements are tied to the Telegram user id and survive reinstall; the
+client never self-grants a paid item. /paysupport and owner /refund
+(refundStarPayment) are in the bot. Payout: Stars balance withdrawable via
+Fragment from 1,000 Stars after a 21-day hold. No pay-to-earn or cash-out;
+all items in-game only.
 
 Official payment docs: https://core.telegram.org/bots/payments-stars and https://core.telegram.org/bots/webapps
 

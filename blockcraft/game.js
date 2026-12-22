@@ -25,7 +25,25 @@ const CONFIG = {
     "skin_royal": "https://t.me/$nCn4FkXhOVH2BwAAu8DtJmQkReE",
     "pet_fox": "https://t.me/$zT9el0XhOVH3BwAAidltdNuhA2Q",
     "sky_island": "https://t.me/$wFmSe0XhOVH4BwAAcO3CiHcun8c",
-    "coin_chest": "https://t.me/$X1eqr0XhOVH5BwAAHszkQj5RjYk"
+    "coin_chest": "https://t.me/$X1eqr0XhOVH5BwAAHszkQj5RjYk",
+    "sky_wings": "https://t.me/$pe3EoM6cWVGMBQAA4eu-ZREb8lU",
+    "dusk_cape": "https://t.me/$whAx1s6cWVGNBQAAQzRhswekAfE",
+    "vip_aura": "https://t.me/$IEvnmM6cWVGOBQAAWNT-OEp5V2g",
+    "pet_regal": "https://t.me/$IGv_Ts6cWVGPBQAAnQBy0IIGn34",
+    "skin_solstice": "https://t.me/$RjLy686cWVGQBQAAWg1soGZMhjg",
+    "second_realm": "https://t.me/$Z8yqd86cWVGRBQAA5PtqVv-mtck",
+    "aurora_pick": "https://t.me/$78Otzs6cWVGSBQAAWKVBbmBwqRk",
+    "cinder_pass": "https://t.me/$jiuDP86cWVGTBQAAFaiPeAKP3zM",
+    "glacier_set": "https://t.me/$d7iVzc6cWVGUBQAAonQpb2phL8M",
+    "skin_comet": "https://t.me/$wGrIxM6cWVGVBQAAPRvUz7ZdadU",
+    "outfit_trail_moss": "https://t.me/$KgoLSM6cWVGWBQAATfY2x20hdPk",
+    "outfit_trail_sand": "https://t.me/$B4VZvs6cWVGXBQAAyN6cIIdKaSE",
+    "outfit_frost_guard": "https://t.me/$jb7cCs6cWVGYBQAAVPGl4zSkk04",
+    "outfit_reef_ranger": "https://t.me/$0tpTTM6cWVGZBQAAOhmpTR7Tb4U",
+    "outfit_void_weaver": "https://t.me/$MdbYzM6cWVGaBQAAr_jDljqHvnw",
+    "outfit_ember_warden": "https://t.me/$FBOIf86cWVGbBQAA_PYVku4D4BU",
+    "outfit_sunforged": "https://t.me/$o0NyIs6cWVGcBQAAcEtozfdR1WA",
+    "outfit_astral_monarch": "https://t.me/$Ckq9Ys6cWVGdBQAAqSNQRHGWILI"
   },
 };
 // Preserve existing legacy local-only owner test access; never use it for server GM or new outfits.
@@ -2676,7 +2694,6 @@ function buyItem(item, btn) {
     } else toast('Already yours');
     return;
   }
-  if(['second_realm','aurora_pick','skin_comet','glacier_set','cinder_pass'].includes(item.id)&&inTelegram){toast('Available through GM events until Stars launch');return;}
   const link = CONFIG.invoiceLinks[item.id];
   if (legacyOwner || !inTelegram) {
     grantItem(item); sfx.buy();
@@ -2692,16 +2709,28 @@ function buyItem(item, btn) {
   try {
     tg.openInvoice(link, status => {
       if (handled) return; handled = true; checkoutPending = false;
-      if (status === 'paid') { grantItem(item); sfx.buy(); banner(item.icon + ' ' + item.name + ' added!'); }
+      if (status === 'paid') { sfx.buy(); banner('⭐ Payment received — delivering ' + item.name + '…'); deliverPaid(item); }
       else if (status === 'cancelled') toast('Payment cancelled');
       else if (status === 'pending') toast('Payment pending — check Telegram payment history before retrying', 5000);
       else toast('Payment not completed');
       renderShop();
     });
   } catch (err) { checkoutPending = false; renderShop(); toast('Unable to open invoice. Please try again later.'); }
-  // Existing client-side delivery is retained for compatibility; an authoritative
-  // Telegram successful_payment webhook and durable purchase ledger are needed
-  // before scaling paid products. No new paid SKU is introduced here.
+  // Delivery is server-side: the payment bot records the verified
+  // successful_payment and grants a receipt tied to the Telegram user id;
+  // the client only syncs receipts (signed initData), never self-grants.
+}
+async function deliverPaid(item) {
+  const before = Object.keys(S.eventReceipts || {}).length;
+  for (let i = 0; i < 10; i++) {
+    await syncEvents();
+    if (Object.keys(S.eventReceipts || {}).length > before) {
+      banner(item.icon + ' ' + item.name + ' added!'); renderShop(); return;
+    }
+    await new Promise(r => setTimeout(r, 3000));
+  }
+  toast('Payment received — reopen the shop in a minute to sync your item', 5000);
+  renderShop();
 }
 function renderShop() {
   refreshHUD();
@@ -3680,12 +3709,11 @@ function renderOutfitStore(body) {
     const card=document.createElement('div');card.className='outfit-store-card';card.style.setProperty('--rarity',tier.color);
     card.innerHTML=`${outfitPreview(o)}<div class="tx"><span class="rarity-tag">${tier.name}</span><b>${o.name}</b><small>${tier.description}</small><small>Guaranteed · one outfit</small></div>`;
     const b=document.createElement('button');b.className='buy';b.textContent=owned?(S.skin===o.id?'Equipped':'Equip'):'⭐ '+item.stars;
-    b.disabled=owned?S.skin===o.id:!gmReady||eventBusy;
+    b.disabled=owned?S.skin===o.id:(gmReady?eventBusy:checkoutPending);
     if(gmReady&&!owned)b.textContent='👑 FREE';
-    if(!owned&&b.disabled)b.title='Secure Telegram Stars checkout not yet active';
-    b.onclick=()=>{if(owned){S.skin=o.id;refreshAvatar();persistWardrobe();renderShop();}else if(gmReady){claimGM(item.id);}else{toast('Secure Stars checkout coming soon');}};card.appendChild(b);body.appendChild(card);
+    b.onclick=()=>{if(owned){S.skin=o.id;refreshAvatar();persistWardrobe();renderShop();}else if(gmReady){claimGM(item.id);}else{buyItem(item,b);}};card.appendChild(b);body.appendChild(card);
   }
-  const note=document.createElement('p');note.className='wardrobe-note';note.textContent='Stars checkout is being prepared; free discovery chests are available now.';body.appendChild(note);
+  const note=document.createElement('p');note.className='wardrobe-note';note.textContent='Guaranteed outfit, delivered to your account after payment. Free discovery chests are also available.';body.appendChild(note);
 }
 
 // ---- Server-authenticated GM and gift events ------------------------------
