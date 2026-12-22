@@ -1151,7 +1151,74 @@
     return w==='clear'?95+r*80:24+r*14;
   }
 
-  return { winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
+  /* place-fix-v1 (Mark 2026-12-22: "csomószor nem érzékeli ha blokkot
+     akarok építeni"): third-person targeting used to require the eye
+     ray to hit the EXACT same cell as the camera ray — looking down
+     at the ground / at corners the two rays hit neighbouring cells,
+     so the target was silently dropped and PLACE did nothing.
+     Now: the crosshair (camera) ray is primary in third person,
+     validated only for reach-from-eye and a clear line from the
+     eyes; the eye ray is the fallback; and a small aim-assist cone
+     (±~2°) catches near-misses at block edges in both views. */
+  function norm3(x, y, z) { const m = Math.hypot(x, y, z) || 1; return [x / m, y / m, z / m]; }
+  function targetBlockAt(get, eye, cam, dir, third, reach) {
+    reach = reach || REACH;
+    const [dx, dy, dz] = norm3(dir.x, dir.y, dir.z);
+    if (third && cam) {
+      const camDist = Math.hypot(cam.x - eye.x, cam.y - eye.y, cam.z - eye.z);
+      const hit = raycast(get, cam.x, cam.y, cam.z, dx, dy, dz, camDist + reach + 0.5);
+      if (hit) {
+        const px = cam.x + dx * hit.dist, py = cam.y + dy * hit.dist, pz = cam.z + dz * hit.dist;
+        const ex = px - eye.x, ey = py - eye.y, ez = pz - eye.z;
+        const len = Math.hypot(ex, ey, ez);
+        if (len <= reach + 0.5 && len > 0.001) {
+          const [ux, uy, uz] = norm3(ex, ey, ez);
+          const blocked = raycastSolid(get, eye.x, eye.y, eye.z, ux, uy, uz, len);
+          // clear line from eyes to the aimed surface (0.55 tolerance:
+          // the aimed cell itself / its neighbour lip may register)
+          if (blocked === Infinity || blocked >= len - 0.55) {
+            hit.dist = len; hit.via = 'camera'; return hit;
+          }
+        }
+      }
+    }
+    const eyeHit = raycast(get, eye.x, eye.y, eye.z, dx, dy, dz, reach);
+    if (eyeHit) { eyeHit.via = 'eye'; return eyeHit; }
+    // aim assist: near-miss cone around the look direction (edges/corners)
+    const up = Math.abs(dy) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    let px = dy * up[2] - dz * up[1], py = dz * up[0] - dx * up[2], pz = dx * up[1] - dy * up[0];
+    [px, py, pz] = norm3(px, py, pz);
+    const qx = dy * pz - dz * py, qy = dz * px - dx * pz, qz = dx * py - dy * px;
+    let best = null;
+    for (const a of [-0.035, 0, 0.035]) for (const b of [-0.035, 0, 0.035]) {
+      if (!a && !b) continue;
+      const [vx, vy, vz] = norm3(dx + px * a + qx * b, dy + py * a + qy * b, dz + pz * a + qz * b);
+      const h = raycast(get, eye.x, eye.y, eye.z, vx, vy, vz, reach);
+      if (h && (!best || h.dist < best.dist)) best = h;
+    }
+    if (best) best.via = 'assist';
+    return best;
+  }
+  /* Where a placed block would go + why not. Replaceable: air, water,
+     passable decor (flowers/torch). Never inside the player body. */
+  function placementFor(hit, get, player, id) {
+    if (!hit) return { ok: false, reason: 'no-target' };
+    const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
+    if (!inBounds(x, y, z)) return { ok: false, reason: 'bounds', x, y, z };
+    const cur = get(x, y, z);
+    const replaceable = !cur || cur === 17 || (BLOCKS[cur] && (BLOCKS[cur].liquid || BLOCKS[cur].passable));
+    if (!replaceable) return { ok: false, reason: 'occupied', x, y, z };
+    if (!(BLOCKS[id] && BLOCKS[id].passable) && player) {
+      const r = PLAYER_R;
+      if (x + 1 > player.x - r && x < player.x + r &&
+          z + 1 > player.z - r && z < player.z + r &&
+          y + 1 > player.y && y < player.y + PLAYER_H)
+        return { ok: false, reason: 'player', x, y, z };
+    }
+    return { ok: true, x, y, z };
+  }
+
+  return { winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,

@@ -192,6 +192,7 @@ const sfx = {
   kingHit: () => { tone(180, 0.14, 'sawtooth', 0.16, 90); noiseHit(0.12, 0.4, 500); },
   kingDown: () => [392, 523, 659, 784, 1047, 1319, 1568].forEach((f, i) => setTimeout(() => tone(f, 0.3, 'triangle', 0.24), i * 110)),
   star: () => [1568, 1319, 1047, 1568].forEach((f, i) => setTimeout(() => tone(f, 0.2, 'sine', 0.2), i * 90)),
+  denied: () => tone(160, 0.1, 'square', 0.1, 120), // place-fix-v1 invalid placement feedback
 };
 function startMusic() { musicPlayer?.start(AC); }
 function updateMusicStatus(info) {
@@ -2366,6 +2367,11 @@ const highlight = new THREE.LineSegments(
   // stuck-fix-v1: target outline readable in the dark
   new THREE.LineBasicMaterial({ color: 0xfff176, transparent: true, opacity: 0.95 }));
 highlight.visible = false; scene.add(highlight);
+// place-fix-v1: ghost preview of where the block will land
+const placeGhost = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.98, 0.98),
+  new THREE.MeshBasicMaterial({ color: 0x69f0ae, transparent: true, opacity: 0.35, depthWrite: false }));
+placeGhost.renderOrder = 4; placeGhost.visible = false; scene.add(placeGhost);
+let placeFlashUntil = 0, placeToastAt = 0;
 let breaking = null, breakProgress = 0, breakHeld = false;
 function lookDir() {
   return new THREE.Vector3(
@@ -2381,19 +2387,10 @@ function aimedAt(pos) {   // combat-fix-v1: generous aim cone, like King bonk
   return diff < 0.95;
 }
 function targetBlock() {
-  const e = eyePos(), d = lookDir();
-  if(thirdPerson){
-    const c=camera.position, hit=L.raycast(getB,c.x,c.y,c.z,d.x,d.y,d.z,c.distanceTo(e)+L.REACH);
-    if(!hit)return null;
-    // Confirm the same surface from the eyes, without extending reach through walls.
-    const delta=c.clone().addScaledVector(d,hit.dist+.002).sub(e),len=delta.length();
-    if(len>L.REACH+0.002||len<.001)return null;
-    delta.normalize();
-    const seen=L.raycast(getB,e.x,e.y,e.z,delta.x,delta.y,delta.z,len+.01);
-    if(!seen||seen.x!==hit.x||seen.y!==hit.y||seen.z!==hit.z)return null;
-    hit.dist=seen.dist;return hit;
-  }
-  return L.raycast(getB, e.x, e.y, e.z, d.x, d.y, d.z, L.REACH); // mech-fix-v1 reach 4.5
+  // place-fix-v1: camera-ray primary in third person (the old
+  // same-cell-from-eyes confirmation silently dropped most
+  // ground/corner targets), eye fallback + aim-assist cone.
+  return L.targetBlockAt(getB, eyePos(), camera.position, lookDir(), thirdPerson, L.REACH);
 }
 function explode(cx, cy, cz) {
   sfx.boom(); S.stats.booms++;
@@ -2461,29 +2458,39 @@ function breakBlock(hit) {
   refreshHUD(); save(); checkQuests(); referralCheck();
   if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
 }
+function placeFail(reason, cell) {
+  // place-fix-v1: never silent — red ghost flash + sound + reason
+  placeFlashUntil = performance.now() + 260;
+  if (cell && cell.x !== undefined) {
+    placeGhost.visible = true;
+    placeGhost.position.set(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5);
+    placeGhost.material.color.setHex(0xff5252);
+  }
+  sfx.denied();
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+  const now = performance.now();
+  if (now - placeToastAt > 1600) {
+    placeToastAt = now;
+    toast({ 'no-target': '🎯 Aim at a block face to place',
+            'occupied': '🧱 That spot is occupied',
+            'player': 'Too close — step back to place there',
+            'bounds': '🚧 Edge of the world' }[reason] || '🧱 Cannot place there', 1400);
+  }
+  return false;
+}
 function placeBlock() {
   L.ensureExpeditions(S);
   const hit = targetBlock();
-  if (!hit) return;
   const id = HOTBAR[selSlot];
-  if (!room && !(S.inv[id] > 0)) { toast('No ' + L.BLOCKS[id].name + ' left — mine or visit the shop 🛒'); return; }
-  const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
-  if (!L.inBounds(x, y, z)) return;
-  const cur = getB(x, y, z);
-  if (cur && cur !== 17) return;
-  // collision-fix-v1: never trap the player — full AABB overlap test
-  if (!(L.BLOCKS[id] && L.BLOCKS[id].passable)) {
-    const r = L.PLAYER_R; // collision-fix-v2
-    if (x + 1 > player.pos.x - r && x < player.pos.x + r &&
-        z + 1 > player.pos.z - r && z < player.pos.z + r &&
-        y + 1 > player.pos.y && y < player.pos.y + L.PLAYER_H) {
-      toast('Too close — step back to place there'); return;
-    }
-  }
+  if (!room && !(S.inv[id] > 0)) { toast('No ' + L.BLOCKS[id].name + ' left — mine or visit the shop 🛒'); return false; }
+  const cell = L.placementFor(hit, getB, player.pos, id);
+  if (!cell.ok) return placeFail(cell.reason, cell);
+  const { x, y, z } = cell;
   if(room)return roomEdit(x,y,z,id);
   S.inv[id]--; S.stats.placed++; first60Event('placed');
   setB(x, y, z, id);
   sfx.place(matOf(id)); triggerSwing(true); refreshHUD(); renderHotbar(); save(); checkQuests();
+  return true;
 }
 
 // ---- input -------------------------------------------------------------------
@@ -4285,6 +4292,17 @@ function step(now) {
     highlight.visible = true;
     highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
   } else highlight.visible = false;
+  // place-fix-v1: ghost preview where PLACE would land (green ok / red no)
+  if (performance.now() < placeFlashUntil) { /* keep red flash */ }
+  else if (hit) {
+    const cell = L.placementFor(hit, getB, player.pos, HOTBAR[selSlot]);
+    if (cell.x !== undefined) {
+      placeGhost.visible = true;
+      placeGhost.position.set(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5);
+      placeGhost.material.color.setHex(cell.ok ? 0x69f0ae : 0xff5252);
+      placeGhost.material.opacity = cell.ok ? 0.35 : 0.22;
+    } else placeGhost.visible = false;
+  } else placeGhost.visible = false;
   const wantBreak = breakHeld || keys.KeyX;
   const attacking=camp().weapon&&[king,...mobs].some(m=>m&&(m===king||m.kind==='slime')&&m.g.visible&&m.g.position.distanceTo(player.pos)<reach()&&aimedAt(m.g.position));
   if (wantBreak && hit&&!attacking) {

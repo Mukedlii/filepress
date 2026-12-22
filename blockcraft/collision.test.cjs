@@ -536,4 +536,64 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
   const dec22=Date.parse('2026-12-22T23:00:00+01:00');
   ok(L.winterDay(dec22)===2,'Christmas event active Dec 22, day '+L.winterDay(dec22));
 }
+// place-fix-v1: targeting reliability sims (old same-cell rule vs new)
+{
+  const get = world([...floor, ...box(15, 15, 10, 14, -5, 25), ...box(-5, 25, 16, 16, -5, 25)]);
+  const eye = { x: 10.5, y: 11.62, z: 10.5 };
+  const dirOf = (yaw, pitch) => ({ x: -Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(yaw) * Math.cos(pitch) });
+  const oldTarget = (cam, d) => { // pre-fix third-person rule
+    const hit = L.raycast(get, cam.x, cam.y, cam.z, d.x, d.y, d.z,
+      Math.hypot(cam.x - eye.x, cam.y - eye.y, cam.z - eye.z) + L.REACH);
+    if (!hit) return null;
+    const px = cam.x + d.x * hit.dist, py = cam.y + d.y * hit.dist, pz = cam.z + d.z * hit.dist;
+    const delta = [px - eye.x, py - eye.y, pz - eye.z], len = Math.hypot(...delta);
+    if (len > L.REACH + 0.002 || len < 0.001) return null;
+    const seen = L.raycast(get, eye.x, eye.y, eye.z, delta[0] / len, delta[1] / len, delta[2] / len, len + 0.01);
+    return seen && seen.x === hit.x && seen.y === hit.y && seen.z === hit.z ? hit : null;
+  };
+  let total = 0, oldOk = 0, newOk = 0, fpOk = 0;
+  for (let yawI = 0; yawI < 36; yawI++) for (let pitchI = 0; pitchI < 25; pitchI++) {
+    const yaw = yawI / 36 * Math.PI * 2, pitch = -1.35 + pitchI / 24 * 2.7;
+    const d = dirOf(yaw, pitch);
+    const cam = { x: eye.x - d.x * 4, y: eye.y + 0.1 - d.y * 4, z: eye.z - d.z * 4 };
+    // only count aims where a block is genuinely within reach of the eyes
+    if (!L.raycast(get, eye.x, eye.y, eye.z, d.x, d.y, d.z, L.REACH)) continue;
+    total++;
+    if (oldTarget(cam, d)) oldOk++;
+    if (L.targetBlockAt(get, eye, cam, d, true)) newOk++;
+    if (L.targetBlockAt(get, eye, cam, d, false)) fpOk++;
+  }
+  ok(total > 300, 'target sim aims counted: ' + total);
+  ok(newOk / total >= 0.98, `TP target success ${newOk}/${total} (old ${oldOk}/${total})`);
+  ok(fpOk / total >= 0.98, `FP target success ${fpOk}/${total}`);
+  console.log(`place-fix sim: TP old ${oldOk}/${total} -> new ${newOk}/${total}, FP ${fpOk}/${total}`);
+  // looking down at feet / up at ceiling / at wall: placement cells valid
+  const player = { x: 10.5, y: 10, z: 10.5 };
+  for (const [name, d] of [['feet', dirOf(0, -1.35)], ['ceiling', dirOf(0, 1.35)],
+                           ['wall', { x: 1, y: 0, z: 0 }], ['ground-fwd', dirOf(0.4, -0.6)]]) {
+    const cam = { x: eye.x - d.x * 4, y: eye.y + 0.1 - d.y * 4, z: eye.z - d.z * 4 };
+    for (const third of [true, false]) {
+      const hit = L.targetBlockAt(get, eye, cam, d, third);
+      ok(!!hit, name + ' target found third=' + third);
+      const cell = L.placementFor(hit, get, player, 2);
+      ok(cell.ok || cell.reason === 'player', name + ' placement sane third=' + third + ' ' + JSON.stringify(cell));
+    }
+  }
+  // placement validity: occupied / player / replaceable decor+water / no-target
+  const wallHit = { x: 15, y: 11, z: 10, nx: -1, ny: 0, nz: 0 };
+  ok(L.placementFor(wallHit, get, player, 2).ok, 'place against wall ok');
+  ok(L.placementFor({ x: 14, y: 11, z: 10, nx: 1, ny: 0, nz: 0 }, get, player, 2).reason === 'occupied', 'occupied rejected');
+  ok(L.placementFor({ x: 10, y: 9, z: 10, nx: 0, ny: 1, nz: 0 }, get, player, 2).reason === 'player', 'inside player rejected');
+  const decor = (x, y, z) => (x === 14 && y === 11 && z === 10) ? 23 : get(x, y, z); // flowers
+  ok(L.placementFor(wallHit, decor, player, 2).ok, 'flowers replaceable');
+  const water = (x, y, z) => (x === 14 && y === 11 && z === 10) ? 17 : get(x, y, z);
+  ok(L.placementFor(wallHit, water, player, 2).ok, 'water replaceable');
+  ok(L.placementFor(null, get, player, 2).reason === 'no-target', 'no-target reason');
+  // through-wall protection: camera hit behind a wall the eyes cannot see
+  const walled = world([...floor, ...box(12, 12, 10, 14, 5, 15), ...box(14, 14, 10, 14, 5, 15)]);
+  const d = { x: 1, y: 0, z: 0 };
+  const cam2 = { x: eye.x - 4, y: eye.y + 0.1, z: eye.z };
+  const hit2 = L.targetBlockAt(walled, eye, cam2, d, true);
+  ok(hit2 && hit2.x === 12, 'targets near wall, not through it: ' + JSON.stringify(hit2));
+}
 console.log(`collision.test.cjs: ${n} assertions passed`);
