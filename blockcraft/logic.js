@@ -638,11 +638,16 @@
     return null;
   }
 
-  // ---- collision-fix-v2: swept AABB player + camera boom ------------------
-  // The collision box must cover the visible character model (arms reach
-  // +-0.44, hat/trim top ~1.92, walk bob adds ~0.02): r=0.46, h=1.95.
-  // The old r=0.32/h=1.8 box let arms, feet and hat sink into blocks.
-  const PLAYER_R = 0.46, PLAYER_H = 1.95;
+  // ---- move-fix-v1: Minecraft-proportioned body ---------------------------
+  // Mark (2026-12-22): walking on leaf canopies he fell between blocks,
+  // passed through and popped up unexpectedly. Root cause: the old
+  // r=0.46/h=1.95 box (0.92 wide!) bridged 1-wide gaps, caught every
+  // corner, and the 1-block auto-step teleported him up ledges/leaves.
+  // Minecraft's player is 0.6 wide x 1.8 tall with NO auto-step on land
+  // (jump required) — so the model was shrunk inside a 0.6x1.8 box
+  // (arms +-0.30, hat top ~1.76 at hero scale 0.96) instead of fattening
+  // the box around the model.
+  const PLAYER_R = 0.30, PLAYER_H = 1.80;
   function isSolidId(id) {
     return !!id && id !== 17 && !(BLOCKS[id] && BLOCKS[id].passable) &&
            !(BLOCKS[id] && BLOCKS[id].liquid);
@@ -742,8 +747,8 @@
   }
   /* fp-clip-fix-v1: exact distance from a point (the eye) to the nearest
      solid cell in the surrounding 3x3x3. 0 = inside a block. The player
-     box (r=0.46) already keeps the eye >=0.46 from side faces and >=0.33
-     from a ceiling; this guards bob/dips/teleports so the near plane can
+     box (r=0.30, h=1.80, eye 1.62) keeps the eye >=0.30 from side faces
+     and >=0.18 from a ceiling; this guards bob/dips/teleports so the near plane can
      never slice a face open. */
   function eyeClearance(get, p) {
     let best = Infinity;
@@ -759,6 +764,91 @@
           if (d < best) best = d;
         }
     return best;
+  }
+
+  /* move-fix-v1: one physics move of the player body. Axis-separated
+     swept AABB (X, Z, then Y) so walls slide and corners never clip.
+     NO auto-step by default: a 1-block ledge (incl. leaves) blocks until
+     the player jumps, exactly like Minecraft. opts.stepHeight > 0 is
+     only for climbing out of water while holding JUMP. opts.snapDown
+     keeps feet glued when walking down small drops (leaf canopy, slope)
+     instead of bouncing/falling between blocks; it never snaps while
+     rising. Returns {onGround, hitX, hitY, hitZ, stepped}. */
+  function moveBody(get, pos, dx, dy, dz, opts) {
+    opts = opts || {};
+    const r = opts.r === undefined ? PLAYER_R : opts.r;
+    const h = opts.h === undefined ? PLAYER_H : opts.h;
+    const stepH = opts.stepHeight || 0, snap = opts.snapDown || 0;
+    const out = { onGround: false, hitX: false, hitY: false, hitZ: false, stepped: false };
+    const horiz = (axis, amt) => {
+      if (!amt) return;
+      const before = pos[axis];
+      const res = sweepAxis(get, pos, axis, amt, r, h);
+      if (!res.hit) return;
+      if (axis === 'x') out.hitX = true; else out.hitZ = true;
+      if (stepH <= 0 || !opts.grounded) return;
+      // water climb-out only: lift, retry, settle onto the shore top.
+      const startY = pos.y, gotX = pos.x, gotZ = pos.z;
+      pos.y += stepH;
+      if (!aabbCollides(get, pos, r, h)) {
+        const retry = sweepAxis(get, pos, axis, amt - (pos[axis] - before), r, h);
+        if (Math.abs(retry.moved) > 0.001) {
+          const down = sweepAxis(get, pos, 'y', -(stepH + 0.02), r, h);
+          if (down.hit && pos.y >= startY - 0.02) {
+            out.stepped = true; out.onGround = true;
+            if (axis === 'x') out.hitX = false; else out.hitZ = false;
+            return;
+          }
+        }
+      }
+      pos.x = gotX; pos.z = gotZ; pos.y = startY;
+    };
+    horiz('x', dx);
+    horiz('z', dz);
+    if (dy) {
+      const res = sweepAxis(get, pos, 'y', dy, r, h);
+      if (res.hit) { out.hitY = true; if (dy < 0) out.onGround = true; }
+    }
+    if (!out.onGround && snap > 0 && opts.grounded && dy <= 0) {
+      const down = sweepAxis(get, pos, 'y', -snap, r, h);
+      if (down.hit) out.onGround = true;
+    }
+    return out;
+  }
+  /* move-fix-v1: minimal push-out when wedged (block placed on player,
+     NPC shove, teleport). Replaces the old "teleport up to 3.2 blocks"
+     rescue that popped Mark on top of canopies. Searches small offsets
+     first (horizontal rings, then up) and applies the SMALLEST free
+     displacement. Returns distance moved, 0 if already free, -1 if no
+     spot within reach (caller falls back to a bigger rescue). */
+  function depenetrate(get, pos, r, h) {
+    r = r === undefined ? PLAYER_R : r; h = h === undefined ? PLAYER_H : h;
+    if (!aabbCollides(get, pos, r, h)) return 0;
+    let best = null, bestD = Infinity;
+    const tryAt = (x, y, z) => {
+      const d = Math.hypot(x - pos.x, y - pos.y, z - pos.z);
+      if (d >= bestD) return;
+      if (!aabbCollides(get, { x, y, z }, r, h)) { best = { x, y, z }; bestD = d; }
+    };
+    for (let ring = 0.05; ring <= 0.65; ring += 0.05)
+      for (let a = 0; a < 16; a++)
+        tryAt(pos.x + Math.cos(a * Math.PI / 8) * ring, pos.y,
+              pos.z + Math.sin(a * Math.PI / 8) * ring);
+    for (let up = 0.05; up <= 1.05; up += 0.05) tryAt(pos.x, pos.y + up, pos.z);
+    if (!best) return -1;
+    pos.x = best.x; pos.y = best.y; pos.z = best.z;
+    return bestD;
+  }
+  /* swing-sync-v1: one swing cycle = one mining hit. Period shrinks as
+     total mining speed multiplier grows (tool x outfit % x rune %), so
+     the arm+pickaxe graphic speed matches the speed stat; the hit
+     (sound, particles, crack progress) fires at SWING_IMPACT phase,
+     the visual peak of the chop. Capped at 0.09s (~11 swings/s) so the
+     fastest diamond+buffs combo stays readable instead of blurring. */
+  const SWING_IMPACT = 0.5;
+  function swingPeriod(speedMul) {
+    const m = Math.max(0.25, Number(speedMul) || 1);
+    return Math.min(0.55, Math.max(0.09, 0.55 / Math.pow(m, 0.7)));
   }
 
   // Local progression: no cash value. UTC date keys prevent duplicate daily claims
@@ -869,6 +959,7 @@
            nextQuest, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
            raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,
-           sweepAxis, raycastSolid, cameraBoom, eyeClearance, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
+           sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate,
+           swingPeriod, SWING_IMPACT, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
 

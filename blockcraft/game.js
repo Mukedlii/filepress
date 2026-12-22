@@ -460,8 +460,8 @@ function loadout(g){
  if(c.armor||c.shield){
   const metal=[0,0x8e94a5,0xd4e7ef,0x45d9ec][c.armor];
   if(c.armor)g.add(box(.59,.43,.35,metal,0,1.1,0));
-  if(c.armor>=2)g.add(box(.56,.19,.56,metal,0,1.83,0));
-  if(shieldReady())u.armL.add(box(.12,.59,.48,metal||0xae783e,-.13,-.39,.12),box(.14,.33,.32,0x24315a,-.14,-.39,.12));
+  if(c.armor>=2)g.add(box(.54,.17,.54,metal,0,1.77,0)); // move-fix-v1 top in box
+  if(shieldReady())u.armL.add(box(.1,.59,.44,metal||0xae783e,-.04,-.39,.12),box(.12,.33,.3,0x24315a,-.05,-.39,.12));
  }
  if(c.back==='cape'&&S.owned.dusk_cape){const cape=box(.6,1,.04,0xa31f53,0,.9,-.25);cape.rotation.x=.15;g.add(cape)}
  if(c.back==='wings'&&S.owned.sky_wings)for(const s of [-1,1])for(let i=0;i<4;i++){
@@ -470,7 +470,7 @@ function loadout(g){
  }
  if(c.weapon){
   if(u.grip)u.armR.remove(u.grip);
-  u.grip=new THREE.Group();u.grip.position.set(.04,-.5,.05);u.armR.add(u.grip);
+  u.grip=new THREE.Group();u.grip.position.set(.02,-.5,.05);u.armR.add(u.grip);
   const a=u.grip;
   if(c.weapon==='Longbow'){
    for(let i=-4;i<=4;i++)a.add(box(.06,.115,.08,0xc58245,0,i*.115,-.018*i*i));
@@ -893,7 +893,7 @@ function canGuard(attacker){
 function safeStep(axis,delta){
  const {x,y,z}=player.pos;
  const nx=axis==='x'?x+delta:x,nz=axis==='z'?z+delta:z;
- for(const a of [-.38,.38])for(const b of [-.38,.38]) // collision-fix-v2: probe near box edge
+ for(const a of [-.24,.24])for(const b of [-.24,.24]) // move-fix-v1: probe near 0.6 box edge
   if(solidAt(nx+a,y-.09,nz+b))return true;
  return false;
 }
@@ -1444,15 +1444,15 @@ function makeCharacter(skinId, toolTier, appearance='default') {
   const base = Object.hasOwn(SKINS,skinId)?SKINS[skinId]:SKINS.default;
   const s = {...base,skin:L.APPEARANCES[L.cleanAppearance(appearance)]||base.skin};
   const g = new THREE.Group();
-  const legL = box(0.22, 0.7, 0.24, s.pants, -0.14, 0.35, 0);
-  const legR = box(0.22, 0.7, 0.24, s.pants, 0.14, 0.35, 0);
+  const legL = box(0.20, 0.7, 0.22, s.pants, -0.13, 0.35, 0);
+  const legR = box(0.20, 0.7, 0.22, s.pants, 0.13, 0.35, 0);
   legL.geometry.translate(0, -0.35, 0); legL.position.y = 0.7;
   legR.geometry.translate(0, -0.35, 0); legR.position.y = 0.7;
-  const torso = box(0.56, 0.65, 0.3, s.shirt, 0, 1.02, 0);
-  const armL = box(0.18, 0.62, 0.2, s.shirt, -0.35, 1.32, 0); // collision-fix-v2: extent 0.44 < r 0.46
-  const armR = box(0.18, 0.62, 0.2, s.shirt, 0.35, 1.32, 0);
+  const torso = box(0.52, 0.65, 0.28, s.shirt, 0, 1.02, 0); // move-fix-v1: inside 0.6 box
+  const armL = box(0.12, 0.62, 0.18, s.shirt, -0.24, 1.32, 0); // move-fix-v1: extent 0.30 = box r
+  const armR = box(0.12, 0.62, 0.18, s.shirt, 0.24, 1.32, 0);
   armL.geometry.translate(0, -0.28, 0); armR.geometry.translate(0, -0.28, 0);
-  const head = box(0.46, 0.46, 0.46, s.skin, 0, 1.58, 0);
+  const head = box(0.44, 0.44, 0.44, s.skin, 0, 1.56, 0);
   const eyeL = box(0.07, 0.09, 0.02, 0x212121, -0.11, 1.62, 0.24);
   const eyeR = box(0.07, 0.09, 0.02, 0x212121, 0.11, 1.62, 0.24);
   g.add(legL, legR, torso, armL, armR, head, eyeL, eyeR);
@@ -1462,12 +1462,12 @@ function makeCharacter(skinId, toolTier, appearance='default') {
     box(.14,.37,.075,0x149a72,.14,1.13,-.19),box(.58,.095,.33,0x2d1f24,0,.91,0),
     box(.13,.105,.04,0xffcb45,0,.91,.18));
   }
-  if (s.hat) g.add(box(0.52, 0.14, 0.52, s.hat, 0, 1.83, 0)); // top 1.90
+  if (s.hat) g.add(box(0.48, 0.12, 0.48, s.hat, 0, 1.80, 0)); // top 1.86, hero scale .96 -> 1.79 < h 1.80
   if(s.trim) {
     g.add(box(0.53,0.07,0.33,s.trim,0,0.76,0));
     g.add(box(0.15,0.15,0.025,s.trim,0,1.14,0.165));
     if(s.rarity==='epic'||s.rarity==='legendary') {
-      g.add(box(0.62,0.11,0.31,s.trim,0,1.33,0));
+      g.add(box(0.56,0.11,0.31,s.trim,0,1.33,0));
       g.add(box(0.43,0.56,0.055,s.trim,0,1.04,-0.18));
     }
     if(s.rarity==='legendary')for(const x of [-0.18,0,0.18])g.add(box(0.08,0.12,0.1,s.trim,x,1.86,0.18)); // top 1.92
@@ -1478,9 +1478,9 @@ function makeCharacter(skinId, toolTier, appearance='default') {
     pick.scale.setScalar(0.88);
     // Centre the wrapped handle in the palm and turn the blade away from the head.
     grip = new THREE.Group();
-    grip.position.set(0.045, -0.51, 0.055);
+    grip.position.set(0.02, -0.51, 0.05);
     pick.position.y = -0.15 * pick.scale.y;
-    pick.rotation.y = -0.55;
+    pick.rotation.y = -0.25; // move-fix-v1: head plane readable from behind
     grip.add(pick);
     armR.add(grip);
   }
@@ -1493,9 +1493,10 @@ function poseTool(u, walk, chop) {
     u.armR.rotation.x = chop > 0.02 ? -0.4 - chop * 1.9 : walk;
     return;
   }
-  // Keep the handle upright as the shoulder moves, then hinge forward on impact.
-  u.armR.rotation.x = -0.54 + walk * 0.23 * (1 - chop) - 0.86 * chop;
-  u.grip.rotation.set(0.12 - u.armR.rotation.x + 1.52 * chop, 0, -0.34 + 0.24 * chop);
+  // move-fix-v1: handle rests at ~48deg diagonal (was near-horizontal,
+  // Mark's video), head up-forward-right; chop hinges it down-forward.
+  u.armR.rotation.x = -0.30 + walk * 0.23 * (1 - chop) - 0.95 * chop;
+  u.grip.rotation.set(0.34 - u.armR.rotation.x + 1.38 * chop, 0, -0.84 + 0.36 * chop);
 }
 let hero = heroModel();
 let heroTool = S.tool;
@@ -2027,9 +2028,27 @@ const BLOCK_COLOR = { 1: 0x58a83c, 2: 0x7a5230, 3: 0x7d7d7d, 4: 0xe3d59b, 5: 0x6
    against slimes the pickaxe looked static (Mark, 2026-12-20). Now every
    hit restarts the phase (peak ~0.15s after the hit sound/flash) and holding
    MINE loops the swing continuously, exactly like block mining. */
-let swingT = 1, swingAmt = 0;
-function triggerSwing(force) {
-  if (force || swingT >= 0.5) swingT = 0.12;
+let swingT = 1, swingAmt = 0, swingPeriodCur = 0.42, swingImpact = false;
+/* swing-sync-v1 (Mark 2026-12-22): one swing cycle = one hit, and the
+   cycle length comes from the total mining-speed multiplier (tool x
+   outfit % x rune %) via L.swingPeriod — faster speed stat, visibly
+   faster arm+pickaxe. The hit itself (sound/particles/crack) fires at
+   the impact phase (visual peak), never at random. Combat passes its
+   0.42s hit cooldown as the period so chop and damage align. */
+function miningSpeedMul() { return mineBoost() * toolDef().speed * L.outfitBonus(S).mining; }
+function triggerSwing(force, period) {
+  if (period) swingPeriodCur = period;
+  if (force || swingT >= 0.5) swingT = 0.38; // impact lands almost at once
+}
+function advanceSwing(dt) {
+  if (swingT < 1) {
+    const prev = swingT;
+    swingT = Math.min(1, swingT + dt / swingPeriodCur);
+    if (prev < L.SWING_IMPACT && swingT >= L.SWING_IMPACT) swingImpact = true;
+  } else if (breakHeld || keys.KeyX) {
+    swingT = 0; // loop while held; impact at half period
+  }
+  swingAmt = swingT < 1 ? Math.sin(swingT * Math.PI) : 0;
 }
 /* fp-clip-fix-v1: the held item is a VIEWMODEL in its own scene/camera,
    rendered after clearing depth. Before, it sat 0.72-0.84 in front of the
@@ -2070,7 +2089,7 @@ function buildHeld() {
     const pick = makePickaxe(S.tool);
     pick.scale.setScalar(0.82);
     pick.position.set(0, -0.06, -0.12);
-    pick.rotation.set(-0.55, 0.1, -0.48);  // gripped angle, head up-forward
+    pick.rotation.set(-0.42, 0.08, -0.82);  // move-fix-v1: ~47deg diagonal grip
     g.add(pick);
   } else if (selId) {
     const tileI = L.BLOCKS[selId].tile;
@@ -2093,11 +2112,7 @@ function updateHeldItem(dt, now) {
     heroTool = S.tool; hero.visible = vis; scene.add(hero);
   }
   heldGroup.visible = !thirdPerson; heldGroup.scale.setScalar(0.62); // fp-clip-fix-v1
-  // swing-fix-v1: advance phase even in third person (hero arm uses swingAmt);
-  // holding MINE loops the chop against blocks, mobs or air alike
-  if (swingT < 1) swingT = Math.min(1, swingT + dt / 0.3);
-  else if (breakHeld || keys.KeyX) swingT = 0;
-  swingAmt = swingT < 1 ? Math.sin(swingT * Math.PI) : 0;
+  // swing-sync-v1: phase advanced in advanceSwing() before hit logic
   if (!heldGroup.visible) return;
   const swing = swingAmt;
   const bobY = (moving => moving)(Math.hypot(joyVec.x, joyVec.y) > 0.15) && player.onGround
@@ -2160,6 +2175,14 @@ function damage(n, why, attacker) {
   if(canGuard(attacker)){hurtCd=.65;sfx.pop();toast('🛡 Blocked',750);return}
   if(why==='fall'&&camp().rune==='drift')n=Math.ceil(n/2);
   hurtCd = 0.7;
+  /* move-fix-v1: real knockback velocity (swept in physics, so walls
+     stop it) — spider chain-hits in Mark's video just drained hp. */
+  if (attacker && attacker.x !== undefined) {
+    const kx = player.pos.x - attacker.x, kz = player.pos.z - attacker.z;
+    const kd = Math.hypot(kx, kz) || 1;
+    player.knock = { x: kx / kd * 5.5, z: kz / kd * 5.5 };
+    if (player.onGround) player.vel.y = Math.max(player.vel.y, 3.2);
+  }
   S.hp = Math.max(0, (S.hp ?? 20) - n);
   sfx.hurt();
   if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
@@ -2568,9 +2591,9 @@ function pressBtn(id, down, up, onDrag, holdMs) {   // combat-fix-v1: long holds
 let jumpHeld = false, jumpBufferUntil = 0, flyUpHeld = false, flyDownHeld = false;
 let lastGroundAt = 0, jumpPressCount = 0;
 function standingProbe() {
-  const p = player.pos, r = 0.3;
+  const p = player.pos, r = 0.24;
   for (const dx of [-r, 0, r]) for (const dz of [-r, 0, r])
-    if (solidAt(p.x + dx, p.y - 0.55, p.z + dz)) return true;
+    if (solidAt(p.x + dx, p.y - 0.4, p.z + dz)) return true;
   return false;
 }
 function tryJump() {
@@ -2603,7 +2626,7 @@ pressBtn('btn-jump',
   () => { jumpBtnHeld = true; pressJump(); },
   () => { jumpBtnHeld = false; jumpHeld = false; });
 let placeHeld = false, placeTimer = 0;
-pressBtn('btn-break', () => { breakHeld = true; triggerSwing(true); }, // swing-fix-v1: chop starts on press
+pressBtn('btn-break', () => { breakHeld = true; triggerSwing(true, L.swingPeriod(miningSpeedMul())); }, // swing-fix-v1: chop starts on press
   () => { breakHeld = false; breakProgress = 0; },
   (dx, dy) => rotateLook(dx, dy), 20000);   // slide to turn; 20 s hold for hard blocks/combat
 pressBtn('btn-place',
@@ -3251,7 +3274,7 @@ function updateEvents(dt, sunH, now) {
         let diff = Math.abs(((Math.atan2(-d.x, -d.z) - toKing) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
         if (diff < 0.75&&clearShot(k.g.position)) {
           k.hp=Math.max(0,k.hp-strikePower(dist)); k.hitCd = 0.42;
-          sfx.kingHit(); triggerSwing(true); // swing-fix-v1: was missing entirely
+          sfx.kingHit(); triggerSwing(true, 0.42); // swing-sync-v1
           burst(k.g.position.x, k.g.position.y + 1.6, k.g.position.z, 0x69f0ae, 16, 3.6);
           k.g.position.x -= Math.sin(k.dir) * 0.7;
           k.g.position.z -= Math.cos(k.dir) * 0.7;
@@ -4005,32 +4028,32 @@ function step(now) {
   }
   player.onGround = false;
   const wasGround = step._ground;
-  const tryMove = (axis, amt) => {
-    if(sneaking&&wasGround&&!swim&&player.vel.y<=0&&amt&&!safeStep(axis,amt))return;
-    if (moveAxis(axis, amt)) return;
-    // auto-step up 1 block (Minecraft-style) when walking into a ledge;
-    // never while ascending, so it cannot cancel a jump (jump-fix-v3)
-    if (!player.fly && (wasGround || swim) && amt !== 0 && (player.vel.y <= 0.5 || swim)) {
-      // water-fix-v1: climb out onto a 1-block shore (taller while holding JUMP)
-      const oldY = player.pos.y;
-      const lift = swim && (jumpHeld || keys.Space) ? 1.65 : 1.01;
-      player.pos.y += lift;
-      if (!collides(player.pos) && moveAxis(axis, amt)) {
-        // collision-fix-v2: settle onto the step with a swept move down
-        // from the lifted height; lands exactly on the step top.
-        const liftedY = player.pos.y;
-        const down = L.sweepAxis(getB, player.pos, 'y', -(lift + 0.02));
-        if (player.pos.y < oldY - 0.02) player.pos.y = oldY; // never below start
-        if (down.hit) player.onGround = true;
-        return;
-      }
-      player.pos.y = oldY;
-    }
-  };
-  tryMove('x', vx * dt);
-  tryMove('z', vz * dt);
+  /* move-fix-v1: Minecraft movement. No auto-step on land (a 1-block
+     ledge or leaf block needs a jump — the old auto-step popped Mark
+     up canopies), ground-snap down small drops so feet stay glued
+     instead of falling between blocks, knockback velocity integrated
+     through the same swept collision so a spider hit can never shove
+     the player through a wall. Water climb-out keeps its 1-block step
+     while holding JUMP. */
+  let mdx = (vx + (player.knock ? player.knock.x : 0)) * dt;
+  let mdz = (vz + (player.knock ? player.knock.z : 0)) * dt;
+  if (sneaking && wasGround && !swim && player.vel.y <= 0) {
+    if (mdx && !safeStep('x', mdx)) mdx = 0;
+    if (mdz && !safeStep('z', mdz)) mdz = 0;
+  }
   const vyBefore = player.vel.y;
-  moveAxis('y', player.vel.y * dt);
+  const mv = L.moveBody(getB, player.pos, mdx, player.vel.y * dt, mdz, {
+    grounded: wasGround || swim,
+    stepHeight: swim && (jumpHeld || keys.Space) ? 1.02 : 0,
+    snapDown: !player.fly && !swim && wasGround && player.vel.y <= 0 ? 0.55 : 0,
+  });
+  player.onGround = mv.onGround;
+  if (mv.hitY) player.vel.y = 0;
+  if (player.knock) {
+    const decay = Math.exp(-6 * dt);
+    player.knock.x *= decay; player.knock.z *= decay;
+    if (Math.hypot(player.knock.x, player.knock.z) < 0.05) player.knock = null;
+  }
   step._ground = player.onGround;
   if (player.onGround) {
     if (!step._wasGround && vyBefore < -4) step._landDip = Math.min(0.16, -vyBefore * 0.012);
@@ -4051,8 +4074,10 @@ function step(now) {
     hungerT += dt * (sprint > 1 ? 2.2 : 1);
   }
   } // end physics substeps
-  /* camera-fix-v1: never stay wedged inside a block or an NPC body */
-  if (collides(player.pos)) {
+  /* move-fix-v1: wedged rescue = smallest push-out (logic depenetrate);
+     the old teleport-up-to-3.2 popped the player on top of canopies.
+     Only if no nearby spot is free do we fall back to the big rescue. */
+  if (collides(player.pos) && L.depenetrate(getB, player.pos) < 0) {
     let freed = false;
     for (let dy = 0.1; dy <= 3.2 && !freed; dy += 0.1) {
       const test = player.pos.clone(); test.y += dy;
@@ -4074,11 +4099,11 @@ function step(now) {
   for (const n of npcs) {
     const dx = player.pos.x - n.g.position.x, dz = player.pos.z - n.g.position.z;
     const d = Math.hypot(dx, dz);
-    if (d > 0.001 && d < 0.92 && Math.abs(player.pos.y - n.g.position.y) < 1.95) { // collision-fix-v2: model widths
-      const test = player.pos.clone();
-      test.x = n.g.position.x + dx / d * 0.92;
-      test.z = n.g.position.z + dz / d * 0.92;
-      if (!collides(test)) { player.pos.x = test.x; player.pos.z = test.z; }
+    if (d > 0.001 && d < 0.62 && Math.abs(player.pos.y - n.g.position.y) < 1.8) { // move-fix-v1: 0.6 bodies
+      // swept shove toward the ring, never a teleport through blocks
+      const tx = n.g.position.x + dx / d * 0.62, tz = n.g.position.z + dz / d * 0.62;
+      L.sweepAxis(getB, player.pos, 'x', tx - player.pos.x);
+      L.sweepAxis(getB, player.pos, 'z', tz - player.pos.z);
     }
   }
   if (player.pos.y < -6) { // fell off sky island
@@ -4110,8 +4135,8 @@ function step(now) {
     if(jump){u.legL.rotation.x=.46;u.legR.rotation.x=-.38}
     u.armL.rotation.x = sneaking&&shieldReady()&&!breakHeld&&!keys.KeyX?-1.48:jump?-.96:-sw;poseTool(u,sw,swingAmt);
     hero.rotation.x=sneaking?.08:moving&&sprint>1?.08:0; // lean head stays in box
-    hero.scale.y=sneaking?.87:1;
-    hero.position.y+=moving&&!jump?Math.abs(sw)*.04:0; // bob <= 0.02, head under h
+    hero.scale.set(.96,sneaking?.84:.96,.96); // move-fix-v1: model inside 0.6x1.8 box
+    hero.position.y+=moving&&!jump?Math.abs(sw)*.02:0; // bob <= 0.01, feet/head stay in box
     u.head.rotation.x=-player.pitch*.38;
   } else {
     const bob = moving && player.onGround ? Math.sin(walkCycle * 2) * 0.045 : 0;
@@ -4119,13 +4144,13 @@ function step(now) {
     step._jumpDip = Math.max(0, (step._jumpDip || 0) - dt * 0.4);
     camera.position.set(eye.x, eye.y + bob - step._landDip + step._jumpDip, eye.z);
     /* fp-clip-fix-v1: eye-clearance guard. Normal play keeps >=0.33 to any
-       face (box r=0.46, ceiling 0.33); if a teleport/wedge/NPC push ever
+       face (box r=0.30, ceiling 0.18); if a teleport/wedge/NPC push ever
        puts the eye closer than 0.16 to a solid face, pull the camera back
        along the view axis until clear, so the near plane (0.03) can never
        slice a block open on screen. */
-    if (L.eyeClearance(getB, camera.position) < 0.16) {
+    if (L.eyeClearance(getB, camera.position) < 0.14) {
       const back = lookDir().multiplyScalar(-1);
-      for (let i = 0; i < 8 && L.eyeClearance(getB, camera.position) < 0.16; i++)
+      for (let i = 0; i < 8 && L.eyeClearance(getB, camera.position) < 0.14; i++)
         camera.position.addScaledVector(back, 0.05);
     }
   }
@@ -4159,6 +4184,12 @@ function step(now) {
     toast('💧 You are in water — hold JUMP to swim up!', 3600);
   }
 
+  // swing-sync-v1: advance swing first so impact hits this same frame
+  if (breakHeld || keys.KeyX) {
+    const th = targetBlock();
+    if (th && L.BLOCKS[th.id].hard !== Infinity) swingPeriodCur = L.swingPeriod(miningSpeedMul());
+  }
+  advanceSwing(dt);
   // target + breaking
   const hit = targetBlock();
   if (hit) {
@@ -4169,13 +4200,16 @@ function step(now) {
   const attacking=camp().weapon&&[king,...mobs].some(m=>m&&(m===king||m.kind==='slime')&&m.g.visible&&m.g.position.distanceTo(player.pos)<reach()&&aimedAt(m.g.position));
   if (wantBreak && hit&&!attacking) {
     const key = hit.x + ',' + hit.y + ',' + hit.z;
-    if (breaking !== key) { breaking = key; breakProgress = 0; }
+    if (breaking !== key) { breaking = key; breakProgress = 0; triggerSwing(true, L.swingPeriod(miningSpeedMul())); }
     const def = L.BLOCKS[hit.id];
     if (def.hard === Infinity) { toast('🪨 ' + def.name + ' is unbreakable'); breakProgress = 0; }
     else {
-      breakProgress += dt * mineBoost() * toolDef().speed * L.outfitBonus(S).mining / def.hard;
-      if (Math.random() < dt * 14) {
-        sfx.hit(matOf(hit.id)); triggerSwing();
+      /* swing-sync-v1: progress/sound/particles ONLY on the swing impact,
+         chunk = rate x period, so total break time is unchanged but
+         every visible chop lands exactly one audible hit. */
+      if (swingImpact) {
+        breakProgress += miningSpeedMul() / def.hard * swingPeriodCur;
+        sfx.hit(matOf(hit.id));
         burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_COLOR[hit.id] || 0x999999, 3, 1.6);
         if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
       }
@@ -4187,6 +4221,7 @@ function step(now) {
     breakProgress = 0; breaking = null;
     $('breakbar').style.display = 'none';
   }
+  swingImpact = false; // swing-sync-v1: consumed or dropped, never stale
   if (keys.KeyZ && !step._pz) placeBlock();
   step._pz = !!keys.KeyZ;
   if (placeHeld) {
@@ -4221,7 +4256,7 @@ function step(now) {
       // combat-fix-v1: MINE bonks small slimes like the King
       if ((breakHeld || keys.KeyX) && dist < reach() && m.hitCd <= 0 && aimedAt(m.g.position)&&clearShot(m.g.position)) {
         m.hp=Math.max(0,m.hp-strikePower(dist)); m.hitCd = 0.42; m.flashT = 0.22;
-        sfx.kingHit(); triggerSwing(true); // swing-fix-v1: chop synced with hit
+        sfx.kingHit(); triggerSwing(true, 0.42); // swing-sync-v1: chop = hit cooldown
         burst(m.g.position.x, m.g.position.y + 0.5, m.g.position.z, 0x69f0ae, 14, 3.2);
         const kb = Math.max(0.4, dist);
         m.g.position.x -= (dx / kb) * 0.55; m.g.position.z -= (dz / kb) * 0.55;

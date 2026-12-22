@@ -14,9 +14,9 @@ const box = (x0, x1, y0, y1, z0, z1) => { const c = [];
   return c; };
 const floor = box(-20, 40, 0, 9, -20, 40); // top surface y=10
 
-// model coverage: arms reach 0.44, hat/trim+bob reach ~1.94
-ok(L.PLAYER_R >= 0.44 && L.PLAYER_R < 0.5, 'radius covers arms, fits 1-wide gap');
-ok(L.PLAYER_H >= 1.94 && L.PLAYER_H < 2, 'height covers hat+bob, fits 2-high door');
+// move-fix-v1: Minecraft proportions 0.6 x 1.8, model shrunk inside box
+ok(L.PLAYER_R === 0.30, 'box 0.6 wide like Minecraft');
+ok(L.PLAYER_H === 1.80, 'box 1.8 tall like Minecraft');
 
 // 1) walk / sprint / fly into a wall at several frame times: never inside,
 //    stops flush at the face
@@ -97,14 +97,14 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
   ok(pos1.x < 15 - L.PLAYER_R + 0.01, '1-high gap blocks');
 }
 
-// 7) auto-step sequence (lift 1.01, move, swept settle) onto a 1-block step,
+// 7) water climb-out step sequence (lift, move, swept settle),
 //    and refusal under a low ceiling
 {
   const get = world([...floor, ...box(15, 20, 10, 10, 0, 20)]);
   const pos = { x: 14.0, y: 10, z: 10.5 };
   const oldY = pos.y; pos.y += 1.01;
   ok(!L.aabbCollides(get, pos), 'lifted free');
-  ok(!L.sweepAxis(get, pos, 'x', 0.6).hit, 'step move free');
+  ok(!L.sweepAxis(get, pos, 'x', 0.9).hit, 'step move free'); // move-fix-v1 slim box
   L.sweepAxis(get, pos, 'y', -1.03);
   near(pos.y, 11.001, 0.002, 'settled on step top');
   ok(!L.aabbCollides(get, pos), 'settled free');
@@ -233,5 +233,107 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
   // renders it in a separate scene; assert the geometry fact it relies on.
   ok(0.72 > L.PLAYER_R, 'old viewmodel offset was beyond wall face when pressed');
 }
+
+// move-fix-v1: full-body movement (Mark's leaf-canopy video)
+{
+  const sim = (get, pos, vx, vz, secs, opts) => {
+    let vy = 0, grounded = true, last = null;
+    const dt = 1 / 60;
+    for (let t = 0; t < secs; t += dt) {
+      vy = Math.max(-42, vy - 26 * dt);
+      if (opts && opts.jumpAt !== undefined && Math.abs(t - opts.jumpAt) < dt / 2 && grounded) vy = 8.8;
+      last = L.moveBody(get, pos, vx * dt, vy * dt, vz * dt,
+        { grounded, stepHeight: (opts && opts.stepHeight) || 0,
+          snapDown: grounded && vy <= 0 ? 0.55 : 0 });
+      grounded = last.onGround;
+      if (last.hitY) vy = 0;
+      ok(!L.aabbCollides(get, pos), 'moveBody never inside solid');
+    }
+    return { grounded, last };
+  };
+  // a) NO auto-step on land: 1-block ledge / leaf block blocks until jump
+  const ledge = world([...floor, ...box(15, 20, 10, 10, 0, 20)]);
+  const p1 = { x: 13.5, y: 10, z: 10.5 };
+  sim(ledge, p1, 5.4, 0, 2);
+  near(p1.x, 15 - L.PLAYER_R - 0.001, 0.01, 'ledge blocks, no pop-up');
+  near(p1.y, 10, 0.01, 'still on ground level');
+  // b) jump onto the 1-block ledge works
+  const p2 = { x: 13.5, y: 10, z: 10.5 };
+  sim(ledge, p2, 5.4, 0, 1.1, { jumpAt: 0.22 });
+  ok(p2.x > 16 && Math.abs(p2.y - 11) < 0.01, 'jumped onto ledge: ' + JSON.stringify(p2));
+  // c) seam between adjacent blocks: walk across, never falls between
+  const seam = world(box(0, 30, 0, 9, 0, 20));
+  const p3 = { x: 5.5, y: 10, z: 10.5 };
+  sim(seam, p3, 5.4, 0, 3);
+  near(p3.y, 10, 0.01, 'seam walk stays on top');
+  ok(p3.x > 20, 'seam walk progressed');
+  // d) leaf canopy with a 1-wide hole: falls IN (Minecraft), lands below,
+  //    never passes through the canopy floor beside the hole
+  const canopyCells = [...box(0, 30, 0, 5, 0, 20), ...box(10, 20, 9, 9, 5, 15)]
+    .filter(c => !(c[0] === 15 && c[1] === 9 && c[2] === 10));
+  const canopy = world(canopyCells);
+  const p4 = { x: 11.5, y: 10, z: 10.5 };
+  sim(canopy, p4, 3.2, 0, 2.5);
+  ok(p4.y < 9 && Math.abs(p4.y - 6) < 0.01, 'fell through hole onto ground: y=' + p4.y);
+  // e) uneven canopy descending 1 block: ground-snap keeps contact, no bounce
+  const steps = world([...floor, ...box(10, 14, 10, 10, 0, 20), ...box(15, 19, 10, 11, 0, 20)]);
+  const p5 = { x: 17.5, y: 12, z: 10.5 };
+  let airFrames = 0;
+  { let vy = 0, grounded = true; const dt = 1 / 60;
+    for (let t = 0; t < 2; t += dt) {
+      vy = Math.max(-42, vy - 26 * dt);
+      const mv = L.moveBody(steps, p5, -5.4 * dt, vy * dt, 0,
+        { grounded, snapDown: grounded && vy <= 0 ? 0.55 : 0 });
+      grounded = mv.onGround; if (mv.hitY) vy = 0;
+      if (!grounded) airFrames++;
+      ok(!L.aabbCollides(steps, p5), 'canopy descent free');
+    } }
+  ok(p5.x < 10 && Math.abs(p5.y - 10) < 0.01, 'descended canopy to floor');
+  ok(airFrames <= 20, 'snap keeps contact descending (air frames ' + airFrames + ')');
+  // f) knockback into a wall: swept, stops flush, never through
+  const wallW = world([...floor, ...box(15, 15, 10, 14, 0, 20)]);
+  const p6 = { x: 13.5, y: 10, z: 10.5 };
+  sim(wallW, p6, 14, 0, 1); // knockback+input burst
+  near(p6.x, 15 - L.PLAYER_R - 0.001, 0.01, 'knockback stopped at wall');
+  // g) corner fall: drop onto a block corner, land on top, no slip-through
+  const cornerB = world([...floor, ...box(15, 15, 10, 10, 10, 10)]);
+  const p7 = { x: 15.9, y: 14, z: 10.9 };
+  sim(cornerB, p7, 0, 0, 1.5);
+  near(p7.y, 11, 0.01, 'landed on corner block top');
+  // h) water climb-out step still works when stepHeight allowed
+  const shore = world([...floor, ...box(15, 20, 10, 10, 0, 20)]);
+  const p8 = { x: 14.2, y: 10, z: 10.5 };
+  const mv8 = L.moveBody(shore, p8, 0.6, -0.01, 0, { grounded: true, stepHeight: 1.02 });
+  ok(mv8.stepped && Math.abs(p8.y - 11) < 0.01 && p8.x > 14.7, 'shore climb-out: ' + JSON.stringify(p8));
+  // i) depenetrate: smallest push-out, no pop to canopy top
+  const blob = world([...floor, ...box(14, 16, 10, 12, 9, 11)]);
+  const p9 = { x: 13.9, y: 10, z: 10.5 }; // box edge inside blob wall
+  ok(L.aabbCollides(blob, p9), 'wedged setup collides');
+  const d9 = L.depenetrate(blob, p9);
+  ok(d9 > 0 && d9 <= 0.65 && !L.aabbCollides(blob, p9) && p9.y === 10,
+     'depenetrate small horizontal push: d=' + d9);
+  ok(L.depenetrate(blob, { x: 5, y: 10, z: 5 }) === 0, 'free pos untouched');
+}
+
+// swing-sync-v1: period from mining speed multiplier, monotonic per tier
+{
+  const tiers = L.TOOLS.map(t => [t.id, L.swingPeriod(t.speed)]);
+  for (let i = 1; i < tiers.length; i++)
+    ok(tiers[i][1] < tiers[i - 1][1], `swing faster ${tiers[i-1][0]}->${tiers[i][0]}: ${tiers[i-1][1]} -> ${tiers[i][1]}`);
+  near(L.swingPeriod(1), 0.55, 0.001, 'hand period');
+  ok(L.swingPeriod(10 * 1.25 * 1.15) >= 0.09, 'diamond+buffs capped readable');
+  ok(L.swingPeriod(10 * 1.25) < L.swingPeriod(10), 'pulse +25% visibly faster');
+  ok(L.swingPeriod(10 * 1.15) < L.swingPeriod(10), 'outfit +15% visibly faster');
+  ok(L.SWING_IMPACT === 0.5, 'impact at swing peak');
+  // hits per block: chunk = rate*period, total time unchanged
+  for (const t of L.TOOLS) {
+    const period = L.swingPeriod(t.speed), hard = 1.4;
+    const hits = Math.ceil(hard / (t.speed * period));
+    const total = hits * period;
+    ok(total >= hard / t.speed && total < hard / t.speed + period,
+       `break time preserved ${t.id}: ${total.toFixed(2)}s`);
+  }
+}
+
 
 console.log(`collision.test.cjs: ${n} assertions passed`);
