@@ -296,6 +296,33 @@
       text: 'At night slimes bounce around — and the King Slime may appear! Check 🏆 for quests and your daily chest.' },
   ];
 
+  // gameplay-v1 first-60-seconds chain: sequential, skippable, persisted
+  const FIRST60 = [
+    { id:'log',     icon:'🌳', name:'Punch a tree — get 1 Log',        reward:10 },
+    { id:'planks',  icon:'🟫', name:'Craft Planks (🔨 Craft)',         reward:15 },
+    { id:'pickaxe', icon:'⛏️', name:'Craft a Pickaxe (🔨 Craft)',      reward:25 },
+    { id:'stone',   icon:'🪨', name:'Mine 3 Stone',                    reward:25 },
+    { id:'shelter', icon:'🏠', name:'Place 5 blocks — start a shelter',reward:40 },
+  ];
+  function ensureFirst60(s){ if(!s.first60||typeof s.first60!=='object') s.first60={step:0,done:false,skipped:false,stone:0,placed:0};
+    // veterans skip automatically
+    if(!s.first60.done&&!s.first60.skipped&&(s.stats?.mined||0)>300) s.first60.done=true;
+    return s.first60; }
+  function first60Next(s){ const f=ensureFirst60(s); return (f.done||f.skipped)?null:FIRST60[f.step]||null; }
+  function advanceFirst60(s,event){ const f=ensureFirst60(s); const cur=first60Next(s); if(!cur) return null;
+    if(event==='stone'&&cur.id==='stone') f.stone=(f.stone||0)+1;
+    if(event==='placed'&&cur.id==='shelter') f.placed=(f.placed||0)+1;
+    const hit = (cur.id===event&&cur.id!=='stone'&&cur.id!=='shelter') || (cur.id==='stone'&&event==='stone'&&f.stone>=3) || (cur.id==='shelter'&&event==='placed'&&f.placed>=5);
+    if(!hit) return null;
+    s.coins=(s.coins||0)+cur.reward; f.step++;
+    if(f.step>=FIRST60.length) f.done=true;
+    return { completed:cur, next:first60Next(s), reward:cur.reward }; }
+  function skipFirst60(s){ ensureFirst60(s).skipped=true; }
+  // pickup magnet: pure step, returns new pos + arrived flag
+  function magnetStep(pos,target,dt){ const dx=target.x-pos.x, dy=target.y-pos.y, dz=target.z-pos.z;
+    const d=Math.hypot(dx,dy,dz); if(d<0.45) return {x:target.x,y:target.y,z:target.z,arrived:true};
+    const sp=Math.min(d, (3.2+ (2.5-Math.min(2.5,d))*3) * dt);
+    return { x:pos.x+dx/d*sp, y:pos.y+dy/d*sp+Math.sin(Math.min(1,sp/d)*Math.PI)*0.02, z:pos.z+dz/d*sp, arrived:false }; }
   function nextQuest(state) {
     for (const q of QUESTS) {
       if (!state.questsDone[q.id]) {
@@ -843,13 +870,13 @@
      art only): player constants matched to the reference pattern —
      box 0.6x1.8 (above), eye 1.62 (sneak 1.5 tall / eye 1.27),
      step height 0.6 (slab auto-step, full block needs a jump of
-     ~1.25), walk 4.317 / sprint 5.612 / sneak 1.295 blocks/s,
+     ~1.25), walk 5.4 / sprint 8.91 / sneak 2.1 blocks/s (mobile feel),
      survival reach 4.5, FOV 70 vertical, near plane 0.05,
      third-person boom 4.0 with collision shortening. */
   const EYE_H = 1.62, SNEAK_H = 1.50, SNEAK_EYE_H = 1.27;
   const STEP_H = 0.6, REACH = 4.5, FOV_DEG = 70, NEAR_PLANE = 0.05;
   const TP_CAM_DIST = 4.0;
-  const WALK_SPEED = 4.317, SPRINT_SPEED = 5.612, SNEAK_SPEED = 1.295;
+  const WALK_SPEED = 5.4, SPRINT_SPEED = 8.91, SNEAK_SPEED = 2.1; // gameplay-v1: pre-mech mobile feel (5.4 / x1.65 sprint / 2.1 sneak)
   const GRAVITY = 26, JUMP_APEX = 1.25;
   const JUMP_VEL = Math.sqrt(2 * GRAVITY * JUMP_APEX); // ~8.06, apex 1.25
   function fovForAspect(aspect, sprinting) {
@@ -1003,7 +1030,11 @@
     s.lastDaily = day;
     const coins = 100 + (s.dailyStreak - 1) * 15;
     s.coins += coins; s.inv[14] = (s.inv[14] || 0) + 16;
-    return { coins, streak: s.dailyStreak };
+    const items = { 14:16 };
+    if (s.dailyStreak >= 3) { s.inv[102]=(s.inv[102]||0)+2; items[102]=2; }
+    if (s.dailyStreak >= 5) { s.inv[7]=(s.inv[7]||0)+32; items[7]=32; }
+    if (s.dailyStreak >= 7) { s.inv[20]=(s.inv[20]||0)+4; items[20]=4; }
+    return { coins, streak: s.dailyStreak, items };
   }
   function buyMarket(s, id) {
     const offer = MARKET.find(o => o.id === id);
@@ -1021,7 +1052,7 @@
       inv: { 2: 32, 7: 16, 8: 8, 3: 16, 5: 4, 102: 3 },
       stats: { mined: 0, placed: 0, diamonds: 0, gold: 0, logs: 0, booms: 0, chests: 0, cave: 0, kings: 0, stars: 0 },
       tutorialDone: false, chestDay: '', hp: 20, hunger: 20, xp: 0,
-      expedition: null, dailyStreak: 0, questsDone: {}, lastDaily: '', owned: {}, eventReceipts:{}, eventOwned:{}, sound: true,
+      expedition: null, dailyStreak: 0, first60: {step:0,done:false,skipped:false,stone:0,placed:0}, questsDone: {}, lastDaily: '', owned: {}, eventReceipts:{}, eventOwned:{}, sound: true,
     };
   }
 
@@ -1063,7 +1094,7 @@
 
   return { winterDay, winterProgress, winterReward, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
-           nextQuest, rollChest,
+           nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
            raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,
            sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate,

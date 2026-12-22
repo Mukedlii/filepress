@@ -181,6 +181,8 @@ const sfx = {
   oink: () => tone(240 + Math.random() * 60, 0.13, 'square', 0.05, 170),
   slimeSnd: () => tone(300, 0.16, 'sine', 0.07, 620),
   pop: () => tone(620, 0.12, 'sine', 0.22, 980),
+  pickup: () => { tone(740, 0.09, 'sine', 0.18, 1180); setTimeout(()=>tone(1180,0.1,'sine',0.14,1560),55); },
+  ui: () => tone(540, 0.05, 'triangle', 0.07, 720),
   coin: () => { tone(990, 0.1, 'sine', 0.2); setTimeout(() => tone(1320, 0.16, 'sine', 0.2), 70); },
   rare: () => [660, 880, 1100, 1320, 1760].forEach((f, i) => setTimeout(() => tone(f, 0.22, 'sine', 0.2), i * 80)),
   buy: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'triangle', 0.22), i * 70)),
@@ -2015,6 +2017,17 @@ function burst(x, y, z, color, n, spread, vyScale) {
                      vz: (Math.random() - 0.5) * (spread || 3), life: 0.7 });
   }
 }
+// gameplay-v1 pickup magnet + block pop
+const pickups = [], popMeshes = [];
+function spawnPickup(x,y,z,id,n){ const m=new THREE.Mesh(new THREE.BoxGeometry(0.34,0.34,0.34),
+  new THREE.MeshBasicMaterial({color:BLOCK_COLOR[id]||0xffd740})); m.position.set(x,y,z); scene.add(m);
+  pickups.push({m,id,n,t:0}); }
+function spawnPop(x,y,z,id){ const m=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),
+  new THREE.MeshBasicMaterial({color:BLOCK_COLOR[id]||0x999999,transparent:true,opacity:0.85}));
+  m.position.set(x,y,z); scene.add(m); popMeshes.push({m,t:0}); }
+function first60Event(ev){ const r=L.advanceFirst60(S,ev); if(r){ sfx.rare();
+  banner(r.completed.icon+' '+r.completed.name.split('—')[0].trim()+' ✓ +'+r.reward+' 🪙'+(r.next?'  →  '+r.next.icon+' '+r.next.name:'  🎉 Tutorial complete!'));
+  refreshHUD(); save(); } }
 const BLOCK_COLOR = { 1: 0x58a83c, 2: 0x7a5230, 3: 0x7d7d7d, 4: 0xe3d59b, 5: 0x6b4a2a,
   6: 0x3d7a2a, 7: 0xb08a4e, 8: 0xcfeef5, 9: 0x9a4a3a, 10: 0x424242, 11: 0xd8b28a,
   12: 0xffd93b, 13: 0x5ff2e0, 14: 0xffe082, 15: 0xe040fb, 16: 0xe64a19, 19: 0xffffff, 20: 0x9575cd,
@@ -2261,6 +2274,8 @@ function refreshHUD() {
     $('goal').textContent='🎄 Tap for a daily gift!';return;
   }
   if (pending) { $('goal').textContent = pending.icon + ' ' + pending.name + ' · ' + L.expeditionProgress(S,pending) + '/' + pending.goal + ' · +' + pending.reward + ' coins'; return; }
+  const f60 = L.first60Next(S);
+  if (f60) { $('goal').textContent = f60.icon+' '+f60.name+' · +'+f60.reward+' 🪙'; return; }
   const nq = L.nextQuest(S);
   $('goal').textContent = nq
     ? 'Goal: ' + nq.quest.name + ' (' + nq.cur + '/' + nq.quest.goal + ') · +' + nq.quest.reward + ' coins'
@@ -2403,18 +2418,19 @@ function breakBlock(hit) {
     return;
   }
   if (hit.id === 16) { setB(hit.x, hit.y, hit.z, 0); explode(hit.x, hit.y, hit.z); return; }
-  setB(hit.x, hit.y, hit.z, 0);
-  burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_COLOR[hit.id] || 0x999999, 16, 3.4);
+  setB(hit.x, hit.y, hit.z, 0); spawnPop(hit.x+0.5,hit.y+0.5,hit.z+0.5,hit.id);
+  burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_COLOR[hit.id] || 0x999999, 26, 3.8);
   sfx.break(matOf(hit.id)); triggerSwing(true); // swing-fix-v1: final chop (flowers too)
-  const drops=oreYield(hit.id);addInv(def.drop || hit.id,drops);
+  const drops=oreYield(hit.id); spawnPickup(hit.x+0.5,hit.y+0.6,hit.z+0.5,def.drop||hit.id,drops);
   if ((hit.id === 6 || hit.id === 21 || hit.id === 22) && Math.random() < 0.16) {
-    addInv(102, 1, true); toast('🍎 Apple dropped! Tap EAT when hungry');
+    spawnPickup(hit.x+0.5,hit.y+0.8,hit.z+0.5,102,1); toast('🍎 Apple dropped! Tap EAT when hungry');
   }
   addXp(def.coins ? 4 + def.coins : 1);
   S.stats.mined++;
   if (hit.id === 13) S.stats.diamonds++;
   if (hit.id === 12) S.stats.gold++;
-  if (hit.id === 5) S.stats.logs++;
+  if (hit.id === 5) { S.stats.logs++; first60Event('log'); }
+  if (hit.id === 3 || hit.id === 10) first60Event('stone');
   if (def.coins) {
     S.coins += def.coins;
     toast((drops===2?'Echo ×2 · ':'')+'+' + def.coins + ' 🪙 ' + def.name + '!');
@@ -2443,7 +2459,7 @@ function placeBlock() {
     }
   }
   if(room)return roomEdit(x,y,z,id);
-  S.inv[id]--; S.stats.placed++;
+  S.inv[id]--; S.stats.placed++; first60Event('placed');
   setB(x, y, z, id);
   sfx.place(matOf(id)); triggerSwing(true); refreshHUD(); renderHotbar(); save(); checkQuests();
 }
@@ -2906,9 +2922,15 @@ function renderQuests() {
   db.onclick = () => {
     const reward = L.claimDaily(S);
     if (!reward) return;
-    sfx.rare(); banner('🎁 +' + reward.coins + ' 🪙'); refreshAll(); saveNow(); renderQuests();
+    sfx.chest(); banner('🎁 Day '+reward.streak+' streak! +'+reward.coins+' 🪙 +16 Glow'+(reward.streak>=3?' +2 🍎':'')+(reward.streak>=5?' +32 Planks':'')+(reward.streak>=7?' +4 Crystal':'')); refreshAll(); saveNow(); renderQuests();
   };
   daily.appendChild(db); body.appendChild(daily);
+  const f60n=L.first60Next(S);
+  if(f60n){ const fc=document.createElement('div'); fc.className='card';
+    fc.innerHTML='<div class="ic">'+f60n.icon+'</div><div class="tx"><b>Starter quest '+(S.first60.step+1)+'/5</b><p>'+f60n.name+' · +'+f60n.reward+' 🪙</p></div>';
+    const sk=document.createElement('button'); sk.className='buy'; sk.textContent='Skip';
+    sk.onclick=()=>{L.skipFirst60(S);saveNow();refreshHUD();renderQuests();};
+    fc.appendChild(sk); body.appendChild(fc); }
   for (const q of L.QUESTS) {
     const cur = Math.min(S.stats[q.stat] || 0, q.goal);
     const card = document.createElement('div'); card.className = 'card';
@@ -2985,7 +3007,7 @@ function renderCraft() {
     btn.disabled = !L.canCraft(S, r);
     btn.onclick = () => {
       if (L.doCraft(S, r)) {
-        sfx.buy(); addXp(3); banner(r.icon + ' Crafted ' + r.name + '!');
+        sfx.buy(); addXp(3); banner(r.icon + ' Crafted ' + r.name + '!'); if(r.id==='planks') first60Event('planks');
         refreshAll(); save(); renderCraft();
       }
     };
@@ -3009,7 +3031,7 @@ function renderCraft() {
     btn.disabled = S.tool === t.id || !can;
     btn.onclick = () => {
       for (const id in t.craft) S.inv[id] -= t.craft[id];
-      S.tool = t.id; heldKey = ''; sfx.buy(); addXp(10);
+      S.tool = t.id; heldKey = ''; sfx.buy(); addXp(10); first60Event('pickaxe');
       banner(t.icon + ' ' + t.name + '!');
       refreshAll(); save(); renderCraft();
     };
@@ -4029,7 +4051,7 @@ function step(now) {
   const sneaking=careful&&!player.fly;
   const sprint = !sneaking&&(keys.ShiftLeft || sprinting) && mz < -0.3 ? L.SPRINT_SPEED / L.WALK_SPEED : 1;
   mx*=sneaking?1:motionProfile().side;
-  // mech-fix-v1 speeds: walk 4.317 / sprint 5.612 / sneak 1.295 b/s
+  // gameplay-v1 speeds: walk 5.4 / sprint 8.91 / sneak 2.1 b/s
   const speed = (sneaking?L.SNEAK_SPEED:player.fly ? 11 : L.WALK_SPEED) * sprint * (player.fly ? 1 : L.outfitBonus(S).speed);
   const targetFov = L.fovForAspect(camera.aspect, sprint > 1 && movingPre);
   if (Math.abs(camera.fov - targetFov) > 0.2) {
@@ -4390,6 +4412,16 @@ function step(now) {
     p.m.rotation.x += dt * 6; p.m.rotation.y += dt * 5;
     const s = Math.max(0.2, p.life / 0.7); p.m.scale.set(s, s, s);
   }
+  for(let i=pickups.length-1;i>=0;i--){ const p=pickups[i]; p.t+=dt;
+    const tgt={x:player.pos.x,y:player.pos.y+1.1,z:player.pos.z};
+    const st=p.t<0.22?{x:p.m.position.x,y:p.m.position.y+dt*1.2,z:p.m.position.z,arrived:false}
+      :L.magnetStep(p.m.position,tgt,dt);
+    p.m.position.set(st.x,st.y,st.z); p.m.rotation.y+=dt*7; p.m.rotation.x+=dt*4;
+    if(st.arrived||p.t>2.5){ scene.remove(p.m); pickups.splice(i,1); addInv(p.id,p.n); sfx.pickup();
+      const hb=$('hotbar'); if(hb){hb.style.transform='scale(1.06)'; setTimeout(()=>hb.style.transform='',130);} save(); } }
+  for(let i=popMeshes.length-1;i>=0;i--){ const p=popMeshes[i]; p.t+=dt; const k=Math.max(0,1-p.t/0.22);
+    p.m.scale.set(k,k,k); p.m.material.opacity=0.85*k;
+    if(k<=0){ scene.remove(p.m); popMeshes.splice(i,1); } }
   updateEvents(dt, sunH, now);atmosphere(dt,now);
   // vitals tick
   hurtCd = Math.max(0, hurtCd - dt);
@@ -4443,7 +4475,12 @@ if(L.winterDay()){
  $('winter-hint').textContent='🏆 Daily gift and a holiday outfit';
 }
 $('playbtn').disabled = false; $('playbtn').textContent = 'ENTER WORLD';
+document.addEventListener('click',e=>{ if(e.target.closest('button')) sfx.ui(); },{passive:true});
 $('playbtn').addEventListener('click', () => {
+  setTimeout(()=>{ const today=new Date().toISOString().slice(0,10);
+    if(S.lastDaily<today) banner('🎁 Daily Chest ready! Day '+(((S.dailyStreak||0)%7)+1)+' streak — claim in 🏆 Quests');
+    const f60=L.first60Next(S); if(f60) setTimeout(()=>toast(f60.icon+' '+f60.name,3400),2600);
+  },900);
   startedPlaying = true; pulsePlayer(); L.ensureExpeditions(S); refreshAll();
   unlockAudio(); sfx.buy();
   $('loading').style.display = 'none'; startMusic();

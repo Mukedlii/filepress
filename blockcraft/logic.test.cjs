@@ -16,15 +16,35 @@ assert.equal(s.coins,45);
 assert.equal(s.inv[102],6);
 assert.equal(L.buyMarket(s,'lanterns'),false);
 assert.equal(L.buyMarket(s,'invalid'),false);
-assert.deepEqual(L.claimDaily(s,day),{coins:100,streak:1});
+assert.deepEqual(L.claimDaily(s,day),{coins:100,streak:1,items:{14:16}});
 assert.equal(L.claimDaily(s,day),null);
-assert.deepEqual(L.claimDaily(s,next),{coins:115,streak:2});
+assert.deepEqual(L.claimDaily(s,next),{coins:115,streak:2,items:{14:16}});
 assert.equal(L.claimDaily(s,day),null);
 assert.equal(L.expeditionProgress(s,L.EXPEDITIONS[0],next),0);
 assert.equal(L.claimExpedition(s,'mine',next),false);
 s.stats.mined+=20;
 assert.equal(L.claimExpedition(s,'mine',next),true);
 assert.equal(L.claimExpedition(s,'mine',day),false);
-assert.deepEqual(L.claimDaily(s,new Date('2026-12-24T00:00:00Z')),{coins:100,streak:1});
+assert.deepEqual(L.claimDaily(s,new Date('2026-12-24T00:00:00Z')),{coins:100,streak:1,items:{14:16}});
 assert.ok(L.generateWorld(20261220,'meadow').data.length>0);
 console.log('PASS: progression, day rollover, duplicate claims, market, streak, world generation');
+
+// gameplay-v1: first60 chain, magnet, daily escalation
+{ const st=L.defaultState(); assert.equal(L.first60Next(st).id,'log');
+  assert.equal(L.advanceFirst60(st,'stone'),null);
+  assert.ok(L.advanceFirst60(st,'log')); assert.equal(L.first60Next(st).id,'planks');
+  L.advanceFirst60(st,'planks'); L.advanceFirst60(st,'pickaxe');
+  L.advanceFirst60(st,'stone'); L.advanceFirst60(st,'stone');
+  assert.equal(L.first60Next(st).id,'stone');
+  L.advanceFirst60(st,'stone'); assert.equal(L.first60Next(st).id,'shelter');
+  for(let i=0;i<5;i++) L.advanceFirst60(st,'placed');
+  assert.equal(L.first60Next(st),null); assert.equal(st.coins,10+15+25+25+40);
+  const vet=L.defaultState(); vet.stats.mined=999; assert.equal(L.first60Next(vet),null);
+  const sk=L.defaultState(); L.skipFirst60(sk); assert.equal(L.first60Next(sk),null); }
+{ let pos={x:0,y:0,z:0}; const tgt={x:3,y:1,z:0}; let arrived=false;
+  for(let i=0;i<200&&!arrived;i++){ const r=L.magnetStep(pos,tgt,1/60); pos=r; arrived=r.arrived; }
+  assert.ok(arrived); }
+{ const st=L.defaultState(); let r;
+  for(let d=22;d<=28;d++) r=L.claimDaily(st,new Date(`2026-12-${d}T00:00:00Z`));
+  assert.equal(r.streak,7); assert.equal(r.coins,190); assert.equal(r.items[20],4); assert.ok(st.inv[102]>=2); }
+console.log('PASS gameplay-v1 first60/magnet/daily-escalation');

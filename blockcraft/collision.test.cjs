@@ -325,7 +325,7 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
   ok(L.REACH === 4.5, 'survival reach 4.5');
   ok(L.FOV_DEG === 70 && L.NEAR_PLANE >= 0.03 && L.NEAR_PLANE <= 0.05, 'FOV 70, near 0.03-0.05');
   ok(L.TP_CAM_DIST === 4.0, 'third-person boom 4.0');
-  ok(L.WALK_SPEED === 4.317 && L.SPRINT_SPEED === 5.612 && L.SNEAK_SPEED === 1.295,
+  ok(L.WALK_SPEED === 5.4 && L.SPRINT_SPEED === 8.91 && L.SNEAK_SPEED === 2.1,
      'walk/sprint/sneak speeds');
   near(L.JUMP_VEL * L.JUMP_VEL / (2 * L.GRAVITY), 1.25, 1e-9, 'jump apex 1.25');
   ok(L.fovForAspect(16 / 9, false) === 70, 'landscape FOV 70');
