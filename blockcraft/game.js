@@ -488,8 +488,7 @@ function loadout(g){
    if(c.weapon==='Iron axe')a.add(box(.34,.3,.06,0xc6deec,.14,.52,0),box(.1,.2,.07,0x8e94a5,-.05,.52,0));
    else a.add(box(.26,.34,.05,0xc6deec,0,.68,0),box(.1,.1,.06,0x8e94a5,0,.5,0));
   }else{
-   a.add(box(.075,.35,.075,0x693c28,0,0,0),box(.42,.07,.08,0xffca64,0,.16,0),
-    box(.13,.74,.07,c.weapon==='Crystal sword'?0x4efffa:c.weapon==='Iron sword'?0xe2ebee:0x999999,0,.56,0));
+   const sw=makeSword(c.weapon);sw.scale.setScalar(.82);a.add(sw); // sword-visual-v2
   }
   poseTool(u,0,0);
  }
@@ -1462,6 +1461,61 @@ function makePickaxe(tier) {
   g.userData.tier = tier;
   return g;
 }
+/* sword-visual-v2 (Mark 2026-12-22: FP sword "nagyon gagyi" — it was
+   one flat slab). Proper voxel sword: tapered blade with fuller and
+   bright edges, pointed tip, crossguard with gem, wrapped grip,
+   pommel. Tier shading: stone matte, iron bright, crystal glowing.
+   Grip centre at origin, blade up +y (same convention as pickaxe). */
+const SWORD_MAT = {
+  'Stone sword':   { blade: 0x9a9a96, edge: 0xc9c9c2, fuller: 0x6f6f6a, guard: 0x7a5a33, grip: 0x5d4023, gem: 0x8a8a84, emissive: 0x000000 },
+  'Iron sword':    { blade: 0xd7e3ea, edge: 0xffffff, fuller: 0x9fb4c0, guard: 0xc9a24d, grip: 0x4a3421, gem: 0x3f7fbf, emissive: 0x11161a },
+  'Crystal sword': { blade: 0x4fe8dc, edge: 0xc8fff6, fuller: 0x1fa8a0, guard: 0x8a5adf, grip: 0x3a2a5d, gem: 0xff5fd2, emissive: 0x0d4a46 },
+};
+function makeSword(name) {
+  const m = SWORD_MAT[name] || SWORD_MAT['Stone sword'];
+  const g = new THREE.Group();
+  const bladeMat = new THREE.MeshLambertMaterial({ color: m.blade, emissive: m.emissive });
+  const edgeMat = new THREE.MeshLambertMaterial({ color: m.edge, emissive: m.emissive });
+  const fullerMat = new THREE.MeshLambertMaterial({ color: m.fuller, emissive: m.emissive });
+  // blade: 3 stacked sections tapering to a 4-sided point
+  const sections = [[0.115, 0.30, 0.30], [0.100, 0.28, 0.585], [0.082, 0.24, 0.845]];
+  for (const [w, h, y] of sections) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.034), bladeMat);
+    b.position.set(0, y, 0); g.add(b);
+    for (const sx of [-1, 1]) { // bright cutting edges
+      const e = new THREE.Mesh(new THREE.BoxGeometry(0.016, h, 0.040), edgeMat);
+      e.position.set(sx * (w / 2 - 0.008), y, 0); g.add(e);
+    }
+    for (const sz of [-1, 1]) { // fuller groove, both faces
+      const f = new THREE.Mesh(new THREE.BoxGeometry(0.026, h * 0.94, 0.006), fullerMat);
+      f.position.set(0, y, sz * 0.019); g.add(f);
+    }
+  }
+  const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.058, 0.17, 4), edgeMat);
+  tip.position.set(0, 1.045, 0); tip.rotation.y = Math.PI / 4; tip.scale.z = 0.42; g.add(tip);
+  // crossguard: bar, angled quillon tips, centre gem both faces
+  g.add(box(0.34, 0.055, 0.075, m.guard, 0, 0.135, 0));
+  for (const sx of [-1, 1]) {
+    const q = box(0.07, 0.10, 0.07, m.guard, sx * 0.185, 0.165, 0);
+    q.rotation.z = -sx * 0.5; g.add(q);
+  }
+  for (const sz of [-1, 1]) {
+    const gem = box(0.055, 0.055, 0.02, m.gem, 0, 0.135, sz * 0.045);
+    gem.rotation.z = Math.PI / 4; g.add(gem);
+  }
+  // wrapped grip + pommel (grip centre = origin, fist wraps here)
+  g.add(box(0.062, 0.24, 0.062, m.grip, 0, -0.01, 0));
+  [-0.09, -0.03, 0.03, 0.09].forEach((y, i) => {
+    const wrap = box(0.074, 0.032, 0.074, i % 2 ? m.guard : m.fuller, 0, y, 0);
+    wrap.rotation.y = i % 2 ? 0.4 : -0.4; g.add(wrap);
+  });
+  const pommel = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.045, 8),
+    new THREE.MeshLambertMaterial({ color: m.guard, emissive: m.emissive }));
+  pommel.position.set(0, -0.155, 0); g.add(pommel);
+  const pgem = box(0.04, 0.04, 0.04, m.gem, 0, -0.19, 0);
+  pgem.rotation.set(0.6, 0.6, 0); g.add(pgem);
+  return g;
+}
 function makeCharacter(skinId, toolTier, appearance='default') {
   const base = Object.hasOwn(SKINS,skinId)?SKINS[skinId]:SKINS.default;
   const s = {...base,skin:L.APPEARANCES[L.cleanAppearance(appearance)]||base.skin};
@@ -2184,10 +2238,9 @@ function buildHeld() {
     if(camp().weapon==='Iron axe')g.add(box(.3,.26,.05,0xc6deec,.12,.44,-.11));
     else g.add(box(.22,.3,.04,0xc6deec,0,.58,-.11));
   }else if(camp().weapon){
-    g.add(box(.06,.27,.06,0x85451f,0,0,-.11));
-    g.add(box(.34,.055,.08,0xffcf4d,0,.12,-.11));
-    g.add(box(.11,.55,.055,{'Crystal sword':0x5fffea,'Iron sword':0xc6deec}[camp().weapon]||0x999799,0,.42,-.11));
-    g.add(box(.06,.08,.04,0xffffff,0,.73,-.11));
+    const sw=makeSword(camp().weapon); // sword-visual-v2 detailed FP blade
+    sw.scale.setScalar(.78);sw.position.set(.02,-.04,-.11);sw.rotation.set(-.18,.28,.62);
+    g.add(sw);
   }else if (S.tool !== 'hand') {
     const pick = makePickaxe(S.tool);
     pick.scale.setScalar(0.60);
@@ -2407,35 +2460,49 @@ function crackMaterial(stage) {
   if (!_crackMats) {
     _crackMats = [];
     for (let st = 0; st < 10; st++) {
-      // stuck-fix-v1: bright halo + dark core, readable in a dark cave
-      // on dark stone (unlit material: darkness cannot dim it)
+      // crack-visual-v2: natural branching cracks on 128px canvas.
+      // Seeded rng: same crack network every stage, it grows outward
+      // (reach) and gains main cracks — never reshuffles.
       const style = L.crackStyle(st);
-      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const S = style.canvas;
+      const c = document.createElement('canvas'); c.width = c.height = S;
       const g = c.getContext('2d');
-      const paths = [];
-      const rng = L.mulberry32(777); // same sequence every stage: cracks accumulate
-      for (let i = 0; i < style.lines; i++) {
-        let x = 8 + rng() * 48, y = 8 + rng() * 48;
-        const pts = [[x, y]];
-        const segs = 3 + Math.floor(rng() * 3);
-        for (let j = 0; j < segs; j++) {
-          x += (rng() - 0.5) * 26; y += (rng() - 0.5) * 26;
-          pts.push([Math.max(1, Math.min(63, x)), Math.max(1, Math.min(63, y))]);
+      const rng = L.mulberry32(777);
+      const segs = []; // [x1,y1,x2,y2,widthScale]
+      function grow(x, y, ang, len, w, depth) {
+        let px = x, py = y, a = ang;
+        const steps = 3 + Math.floor(rng() * 3);
+        for (let i = 0; i < steps; i++) {
+          a += (rng() - 0.5) * 0.85;               // jagged wander
+          const stepLen = len / steps * (0.7 + rng() * 0.6);
+          const nx = Math.max(2, Math.min(S - 2, px + Math.cos(a) * stepLen));
+          const ny = Math.max(2, Math.min(S - 2, py + Math.sin(a) * stepLen));
+          segs.push([px, py, nx, ny, w * (1 - i / steps * 0.55)]); // taper
+          if (depth > 0 && rng() < 0.55)           // side branch
+            grow(nx, ny, a + (rng() < 0.5 ? -1 : 1) * (0.5 + rng() * 0.7),
+                 len * 0.45, w * style.taper, depth - 1);
+          px = nx; py = ny;
         }
-        paths.push(pts);
+      }
+      for (let i = 0; i < style.lines; i++) {
+        const cx = S * (0.32 + rng() * 0.36), cy = S * (0.32 + rng() * 0.36);
+        const arms = 3 + Math.floor(rng() * 3);
+        for (let k = 0; k < arms; k++)
+          grow(cx, cy, (k / arms) * Math.PI * 2 + rng() * 0.9,
+               S * style.reach * (0.65 + rng() * 0.5), 1, style.branchDepth);
       }
       g.lineCap = 'round'; g.lineJoin = 'round';
       for (const [color, width] of [[style.haloColor, style.haloWidth],
                                     [style.coreColor, style.coreWidth]]) {
-        g.strokeStyle = color; g.lineWidth = width;
-        for (const pts of paths) {
-          g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
-          for (let j = 1; j < pts.length; j++) g.lineTo(pts[j][0], pts[j][1]);
-          g.stroke();
+        g.strokeStyle = color;
+        for (const [x1, y1, x2, y2, w] of segs) {
+          g.lineWidth = Math.max(0.6, width * w);
+          g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
         }
       }
       const tex = new THREE.CanvasTexture(c);
-      tex.magFilter = THREE.NearestFilter;
+      tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.anisotropy = 4;
       _crackMats.push(new THREE.MeshBasicMaterial({ map: tex, transparent: true,
         opacity: style.opacity, depthWrite: false, polygonOffset: true,
         polygonOffsetFactor: style.polygonOffsetFactor }));

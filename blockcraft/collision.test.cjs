@@ -514,7 +514,9 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
   // crack style: readable in dark at every stage
   for (let st = 0; st < 10; st++) {
     const s = L.crackStyle(st);
-    ok(s.haloWidth > s.coreWidth && s.coreWidth >= 2.5, 'crack halo+core stage ' + st);
+    ok(s.canvas >= 128 && s.coreWidth <= 2.2 && s.haloWidth <= 3.6, 'crack fine lines no cartoon halo stage ' + st);
+    ok(s.reach > 0.3 && s.branchDepth >= 2 && s.taper < 1, 'crack branching/taper stage ' + st);
+    if (st > 0) ok(s.reach > L.crackStyle(st - 1).reach, 'crack reach grows stage ' + st);
     ok(s.opacity === 1 && s.polygonOffsetFactor <= -4 && s.boxScale > 1.01,
        'crack unlit/full opacity/no z-fight stage ' + st);
     if (st > 0) ok(s.lines > L.crackStyle(st - 1).lines, 'crack grows stage ' + st);

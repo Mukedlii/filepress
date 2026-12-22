@@ -1014,16 +1014,19 @@
     const p = Math.max(0, Math.min(1, Number(progress) || 0));
     return Math.min(9, Math.floor(p * 10));
   }
-  /* stuck-fix-v1 crack visibility (Mark: "nem láttam, hogy repedne a
-     blokk" underground): the old overlay was thin dark lines only —
-     invisible on dark stone in a dark cave. Every stage now draws a
-     bright halo under a dark core (readable on light AND dark blocks,
-     unlit MeshBasicMaterial so cave darkness cannot dim it), thicker
-     lines, more cracks per stage. game.js reads these params. */
+  /* crack-visual-v2 (Mark 2026-12-22: "repedés nagyon gagyi"):
+     stuck-fix-v1 solved dark-cave visibility with a thick cream halo
+     on a 64px canvas — readable but cartoonish, it ruined the block
+     look. Now: 128px canvas, natural branching cracks radiating from
+     impact points, tapered segments, dark core with only a whisper of
+     light edge (alpha 0.32) so it still reads on dark stone without
+     the halo look. Unlit material keeps cave darkness from dimming. */
   function crackStyle(stage) {
     const st = Math.max(0, Math.min(9, stage | 0));
-    return { lines: 3 + st * 3, haloColor: 'rgba(255,244,214,0.95)',
-             haloWidth: 5, coreColor: 'rgba(10,8,6,0.95)', coreWidth: 2.5,
+    return { lines: 2 + st, canvas: 128, reach: 0.34 + st * 0.07,
+             haloColor: 'rgba(255,250,235,0.32)', haloWidth: 3.4,
+             coreColor: 'rgba(12,9,7,0.88)', coreWidth: 1.9,
+             branchDepth: 2, taper: 0.62,
              opacity: 1, polygonOffsetFactor: -4, boxScale: 1.012,
              renderOrder: 3 };
   }
