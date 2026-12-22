@@ -374,13 +374,14 @@ $('game').appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87ceeb);
 scene.fog = new THREE.Fog(0x87ceeb, 42, 125); // view-distance fog for 112x112 world
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.06, 340) // collision-fix-v1 near plane;
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.03, 340) // fp-clip-fix-v1 near plane (eye clearance >=0.33, no face slicing);
 const sun = new THREE.DirectionalLight(0xffffff, 2.6);
 scene.add(sun); scene.add(sun.target);
 const amb = new THREE.AmbientLight(0xffffff, 0.75); scene.add(amb);
 const hemi = new THREE.HemisphereLight(0xbfe3ff, 0x6a8f5a, 0.5); scene.add(hemi);
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  if (typeof heldCamera !== 'undefined') { heldCamera.aspect = camera.aspect; heldCamera.updateProjectionMatrix(); }
   renderer.setSize(innerWidth, innerHeight);
 });
 
@@ -2030,8 +2031,19 @@ let swingT = 1, swingAmt = 0;
 function triggerSwing(force) {
   if (force || swingT >= 0.5) swingT = 0.12;
 }
+/* fp-clip-fix-v1: the held item is a VIEWMODEL in its own scene/camera,
+   rendered after clearing depth. Before, it sat 0.72-0.84 in front of the
+   eye in world space: pressed against a wall (eye 0.46 from the face) the
+   arm/pickaxe were INSIDE the block and the near plane sliced them into
+   giant polygons filling the screen (Mark's 2026-12-22 video). A separate
+   pass can never clip into world geometry. */
+const heldScene = new THREE.Scene();
+heldScene.add(new THREE.AmbientLight(0xffffff, 1.15));
+const heldSun = new THREE.DirectionalLight(0xffffff, 1.6);
+heldSun.position.set(0.6, 1.2, 0.4); heldScene.add(heldSun);
+const heldCamera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.01, 8);
 const heldGroup = new THREE.Group();
-scene.add(heldGroup);
+heldScene.add(heldGroup);
 let heldMesh = null, heldKey = '';
 const TOOL_COLOR = { hand: 0xf2c79b, wood: 0xa9834f, stone: 0x8d8d8d, iron: 0xd8d8d8, gold: 0xffd93b, diamond: 0x5ff2e0 };
 function buildHeld() {
@@ -2080,7 +2092,7 @@ function updateHeldItem(dt, now) {
     hero = heroModel();
     heroTool = S.tool; hero.visible = vis; scene.add(hero);
   }
-  heldGroup.visible = !thirdPerson; heldGroup.scale.setScalar(0.6);
+  heldGroup.visible = !thirdPerson; heldGroup.scale.setScalar(0.62); // fp-clip-fix-v1
   // swing-fix-v1: advance phase even in third person (hero arm uses swingAmt);
   // holding MINE loops the chop against blocks, mobs or air alike
   if (swingT < 1) swingT = Math.min(1, swingT + dt / 0.3);
@@ -2090,22 +2102,20 @@ function updateHeldItem(dt, now) {
   const swing = swingAmt;
   const bobY = (moving => moving)(Math.hypot(joyVec.x, joyVec.y) > 0.15) && player.onGround
     ? Math.sin(walkCycle * 2) * 0.018 : 0;
-  const fwd = lookDir();
-  const right = new THREE.Vector3(-fwd.z, 0, fwd.x).normalize();
-  const eye = eyePos();
-  heldGroup.position.copy(eye)
-    .add(right.multiplyScalar(0.16 - swing * 0.05))
-    .add(fwd.clone().multiplyScalar(0.72 + swing * 0.12)); // thrust into the hit
-  heldGroup.position.y += -0.27 + bobY - swing * 0.04;
+  // fp-clip-fix-v1: fixed viewmodel offset in camera space (lower right),
+  // swing chops down-forward; pitch only tilts it slightly. No world
+  // position, so walls can never swallow or slice it.
+  heldGroup.position.set(0.30 - swing * 0.06, -0.30 + bobY - swing * 0.05, -0.78 - swing * 0.10);
   heldGroup.rotation.set(0, 0, 0);
-  heldGroup.rotateY(player.yaw);
-  // swing-fix-v1: was -1.25 rad, pickaxe left the frame mid-chop; -0.85 stays visible
-  heldGroup.rotateX(player.pitch * 0.85 - swing * 0.85);
-  heldGroup.rotateZ(-swing * 0.35 + (moving => moving)(Math.hypot(joyVec.x, joyVec.y) > 0.15)
-    ? Math.sin(walkCycle) * 0.03 : Math.sin(now * 0.0016) * 0.015);
-  // enchantment sparkle on diamond tools
-  if (S.tool === 'diamond' && Math.random() < dt * 3.5)
-    burst(heldGroup.position.x, heldGroup.position.y + 0.15, heldGroup.position.z, 0xb388ff, 1, 0.2, 0.12);
+  heldGroup.rotateY(-0.12);
+  heldGroup.rotateX(player.pitch * 0.18 - swing * 0.85);
+  heldGroup.rotateZ(-swing * 0.35 + ((moving => moving)(Math.hypot(joyVec.x, joyVec.y) > 0.15)
+    ? Math.sin(walkCycle) * 0.03 : Math.sin(now * 0.0016) * 0.015));
+  // enchantment sparkle on diamond tools (world particles at the eye)
+  if (S.tool === 'diamond' && Math.random() < dt * 3.5) {
+    const e = eyePos(), f = lookDir();
+    burst(e.x + f.x * 0.7, e.y - 0.2, e.z + f.z * 0.7, 0xb388ff, 1, 0.2, 0.12);
+  }
 }
 
 // ---- HUD / hotbar -----------------------------------------------------------
@@ -2255,7 +2265,7 @@ function checkQuests() {
 // ---- mining / placing --------------------------------------------------------
 const highlight = new THREE.LineSegments(
   new THREE.EdgesGeometry(new THREE.BoxGeometry(1.002, 1.002, 1.002)),
-  new THREE.LineBasicMaterial({ color: 0xffffff }));
+  new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 })); // fp-clip-fix-v1
 highlight.visible = false; scene.add(highlight);
 let breaking = null, breakProgress = 0, breakHeld = false;
 function lookDir() {
@@ -4108,6 +4118,16 @@ function step(now) {
     step._landDip = Math.max(0, (step._landDip || 0) - dt * 0.55);
     step._jumpDip = Math.max(0, (step._jumpDip || 0) - dt * 0.4);
     camera.position.set(eye.x, eye.y + bob - step._landDip + step._jumpDip, eye.z);
+    /* fp-clip-fix-v1: eye-clearance guard. Normal play keeps >=0.33 to any
+       face (box r=0.46, ceiling 0.33); if a teleport/wedge/NPC push ever
+       puts the eye closer than 0.16 to a solid face, pull the camera back
+       along the view axis until clear, so the near plane (0.03) can never
+       slice a block open on screen. */
+    if (L.eyeClearance(getB, camera.position) < 0.16) {
+      const back = lookDir().multiplyScalar(-1);
+      for (let i = 0; i < 8 && L.eyeClearance(getB, camera.position) < 0.16; i++)
+        camera.position.addScaledVector(back, 0.05);
+    }
   }
   camera.lookAt(camera.position.clone().add(lookDir()));
   /* water-fix-v1: unmistakable underwater state */
@@ -4316,6 +4336,12 @@ function step(now) {
   updateNPCs(Math.min(0.12, physDt), now);   // NPCs keep real-time pace at low fps
   updateWinter(now);updateHeldItem(dt, now);
   renderer.render(scene, camera);
+  if (heldGroup.visible) { // fp-clip-fix-v1: viewmodel pass, depth cleared
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(heldScene, heldCamera);
+    renderer.autoClear = true;
+  }
 }
 
 // ---- boot ---------------------------------------------------------------------

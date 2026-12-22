@@ -740,6 +740,26 @@
     }
     return best;
   }
+  /* fp-clip-fix-v1: exact distance from a point (the eye) to the nearest
+     solid cell in the surrounding 3x3x3. 0 = inside a block. The player
+     box (r=0.46) already keeps the eye >=0.46 from side faces and >=0.33
+     from a ceiling; this guards bob/dips/teleports so the near plane can
+     never slice a face open. */
+  function eyeClearance(get, p) {
+    let best = Infinity;
+    const cx = Math.floor(p.x), cy = Math.floor(p.y), cz = Math.floor(p.z);
+    for (let x = cx - 1; x <= cx + 1; x++)
+      for (let y = cy - 1; y <= cy + 1; y++)
+        for (let z = cz - 1; z <= cz + 1; z++) {
+          if (!isSolidId(get(x, y, z))) continue;
+          const dx = Math.max(x - p.x, 0, p.x - (x + 1));
+          const dy = Math.max(y - p.y, 0, p.y - (y + 1));
+          const dz = Math.max(z - p.z, 0, p.z - (z + 1));
+          const d = Math.hypot(dx, dy, dz);
+          if (d < best) best = d;
+        }
+    return best;
+  }
 
   // Local progression: no cash value. UTC date keys prevent duplicate daily claims
   // within the same save; this is intentionally not an authoritative economy.
@@ -849,6 +869,6 @@
            nextQuest, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
            raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,
-           sweepAxis, raycastSolid, cameraBoom, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
+           sweepAxis, raycastSolid, cameraBoom, eyeClearance, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
 

@@ -191,4 +191,47 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
   }
 }
 
+// fp-clip-fix-v1: first-person eye clearance. Eye = pos.y+1.62 (+bob 0.045,
+// land dip -0.16). Walking into walls/corners/low ceilings at every angle,
+// the eye must stay far beyond the 0.03 near plane from every solid face,
+// and the guard threshold (0.16) must never trigger in normal play.
+{
+  const NEAR = 0.03;
+  // 1-wide, 2-high mining tunnel (Mark's video): walk its length + strafe
+  const tunnel = world([...floor, ...box(10, 30, 10, 13, 9, 9), ...box(10, 30, 10, 13, 11, 11),
+                        ...box(10, 30, 12, 13, 10, 10), ...box(30, 30, 10, 11, 10, 10)]);
+  for (const strafe of [-1, 0, 1]) {
+    const pos = { x: 11.5, y: 10, z: 10.5 };
+    for (let i = 0; i < 400; i++) {
+      L.sweepAxis(tunnel, pos, 'x', 0.09);
+      L.sweepAxis(tunnel, pos, 'z', strafe * 0.09);
+      for (const dy of [1.62, 1.62 + 0.045, 1.62 - 0.16, 1.35]) {
+        const c = L.eyeClearance(tunnel, { x: pos.x, y: pos.y + dy, z: pos.z });
+        ok(c > 0.16 && c > NEAR * 5, `tunnel eye clearance strafe=${strafe} dy=${dy} c=${c}`);
+      }
+    }
+    near(pos.x, 30 - L.PLAYER_R - 0.001, 0.002, 'tunnel end wall flush');
+  }
+  // diagonal into a corner + low ceiling, all approach angles
+  const corner = world([...floor, ...box(15, 20, 10, 14, 10, 20), ...box(10, 20, 10, 14, 15, 20),
+                        ...box(10, 20, 12, 14, 10, 20)]);
+  for (let deg = 0; deg < 360; deg += 15) {
+    const a = deg * Math.PI / 180, pos = { x: 12.5, y: 10, z: 12.5 };
+    for (let i = 0; i < 200; i++) {
+      L.sweepAxis(corner, pos, 'x', Math.cos(a) * 0.09);
+      L.sweepAxis(corner, pos, 'z', Math.sin(a) * 0.09);
+      const c = L.eyeClearance(corner, { x: pos.x, y: pos.y + 1.665, z: pos.z });
+      ok(c > 0.16, `corner angle=${deg} step=${i} c=${c}`);
+    }
+  }
+  // clearance math itself: inside solid = 0, face distance exact
+  const wall = world(box(15, 15, 10, 14, 0, 20));
+  ok(L.eyeClearance(wall, { x: 15.5, y: 11.5, z: 10.5 }) === 0, 'eye in solid -> 0');
+  near(L.eyeClearance(wall, { x: 14.54, y: 11.62, z: 10.5 }), 0.46, 0.001, 'pressed eye = box radius');
+  // viewmodel regression: old world-space offset (0.72..0.84 fwd) exceeded
+  // the pressed eye-to-face distance (0.46) -> inside the wall. The fix
+  // renders it in a separate scene; assert the geometry fact it relies on.
+  ok(0.72 > L.PLAYER_R, 'old viewmodel offset was beyond wall face when pressed');
+}
+
 console.log(`collision.test.cjs: ${n} assertions passed`);
