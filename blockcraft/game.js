@@ -1227,6 +1227,14 @@ function setB(x, y, z, id, record) {
     if (!mpApplying) mpSendEdit(x, y, z, id);
   }
   rebuildChunkAt(x, z);
+  /* stuck-fix-v1: a solid appearing ON the player (NPC/multiplayer edit,
+     chest respawn, world regen) must never embed the body — push out
+     immediately; the per-frame rescue is the backstop. */
+  try {
+    if (L.isSolidId(id) && typeof player !== 'undefined' && collides(player.pos) &&
+        L.depenetrate(getB, player.pos) < 0)
+      L.rescuePosition(getB, player.pos);
+  } catch (e) { /* player not initialised yet during world load */ }
 }
 const FACES = [
   { d: [1, 0, 0], c: [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]], shade: 0.8 },
@@ -1921,8 +1929,8 @@ function updateNPCs(dt, now) {
           const toolSpeed = { wood: 1.6, stone: 2.6, iron: 4, gold: 6.5, diamond: 9 }[n.def.tool] || 2;
           n.crack += dt * toolSpeed / (L.BLOCKS[mt.id].hard || 1);
           if (!n.crackMesh) {
-            n.crackMesh = new THREE.Mesh(new THREE.BoxGeometry(1.004, 1.004, 1.004), crackMaterial(0));
-            n.crackMesh.renderOrder = 2;
+            n.crackMesh = new THREE.Mesh(new THREE.BoxGeometry(1.012, 1.012, 1.012), crackMaterial(0));
+            n.crackMesh.renderOrder = 3;
             scene.add(n.crackMesh);
           }
           n.crackMesh.visible = true;
@@ -2315,34 +2323,48 @@ function crackMaterial(stage) {
   if (!_crackMats) {
     _crackMats = [];
     for (let st = 0; st < 10; st++) {
+      // stuck-fix-v1: bright halo + dark core, readable in a dark cave
+      // on dark stone (unlit material: darkness cannot dim it)
+      const style = L.crackStyle(st);
       const c = document.createElement('canvas'); c.width = c.height = 64;
       const g = c.getContext('2d');
+      const paths = [];
       const rng = L.mulberry32(777); // same sequence every stage: cracks accumulate
-      g.strokeStyle = 'rgba(18,14,10,0.88)'; g.lineWidth = 2; g.lineCap = 'round';
-      const lines = 2 + st * 2;
-      for (let i = 0; i < lines; i++) {
+      for (let i = 0; i < style.lines; i++) {
         let x = 8 + rng() * 48, y = 8 + rng() * 48;
-        g.beginPath(); g.moveTo(x, y);
+        const pts = [[x, y]];
         const segs = 3 + Math.floor(rng() * 3);
         for (let j = 0; j < segs; j++) {
           x += (rng() - 0.5) * 26; y += (rng() - 0.5) * 26;
-          g.lineTo(Math.max(1, Math.min(63, x)), Math.max(1, Math.min(63, y)));
+          pts.push([Math.max(1, Math.min(63, x)), Math.max(1, Math.min(63, y))]);
         }
-        g.stroke();
+        paths.push(pts);
+      }
+      g.lineCap = 'round'; g.lineJoin = 'round';
+      for (const [color, width] of [[style.haloColor, style.haloWidth],
+                                    [style.coreColor, style.coreWidth]]) {
+        g.strokeStyle = color; g.lineWidth = width;
+        for (const pts of paths) {
+          g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+          for (let j = 1; j < pts.length; j++) g.lineTo(pts[j][0], pts[j][1]);
+          g.stroke();
+        }
       }
       const tex = new THREE.CanvasTexture(c);
       tex.magFilter = THREE.NearestFilter;
       _crackMats.push(new THREE.MeshBasicMaterial({ map: tex, transparent: true,
-        depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+        opacity: style.opacity, depthWrite: false, polygonOffset: true,
+        polygonOffsetFactor: style.polygonOffsetFactor }));
     }
   }
   return _crackMats[Math.max(0, Math.min(9, stage | 0))];
 }
-const crackMesh = new THREE.Mesh(new THREE.BoxGeometry(1.004, 1.004, 1.004), crackMaterial(0));
-crackMesh.renderOrder = 2; crackMesh.visible = false; scene.add(crackMesh);
+const crackMesh = new THREE.Mesh(new THREE.BoxGeometry(1.012, 1.012, 1.012), crackMaterial(0));
+crackMesh.renderOrder = 3; crackMesh.visible = false; scene.add(crackMesh);
 const highlight = new THREE.LineSegments(
   new THREE.EdgesGeometry(new THREE.BoxGeometry(1.002, 1.002, 1.002)),
-  new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 })); // fp-clip-fix-v1
+  // stuck-fix-v1: target outline readable in the dark
+  new THREE.LineBasicMaterial({ color: 0xfff176, transparent: true, opacity: 0.95 }));
 highlight.visible = false; scene.add(highlight);
 let breaking = null, breakProgress = 0, breakHeld = false;
 function lookDir() {
@@ -4138,28 +4160,23 @@ function step(now) {
     hungerT += dt * (sprint > 1 ? 2.2 : 1);
   }
   } // end physics substeps
-  /* move-fix-v1: wedged rescue = smallest push-out (logic depenetrate);
-     the old teleport-up-to-3.2 popped the player on top of canopies.
-     Only if no nearby spot is free do we fall back to the big rescue. */
-  if (collides(player.pos) && L.depenetrate(getB, player.pos) < 0) {
-    let freed = false;
-    for (let dy = 0.1; dy <= 3.2 && !freed; dy += 0.1) {
-      const test = player.pos.clone(); test.y += dy;
-      if (!collides(test)) { player.pos.y = test.y; freed = true; }
-    }
-    if (!freed) {
-      outer: for (const r of [0.6, 1.2, 2]) {
-        for (let a = 0; a < 8; a++) {
-          const test = player.pos.clone();
-          test.x += Math.cos(a * Math.PI / 4) * r;
-          test.z += Math.sin(a * Math.PI / 4) * r;
-          test.y += 1;
-          if (!collides(test)) { player.pos.copy(test); freed = true; break outer; }
-        }
+  /* stuck-fix-v1: hard invariant — the body is NEVER left inside solid.
+     Every frame: smallest push-out first (depenetrate, gentle); if the
+     body is fully embedded (depenetrate finds nothing — Mark's
+     underground stuck case) for >0.5 s, rescuePosition lifts it to the
+     nearest air pocket/surface. Fly uses the same swept moveBody, so
+     UP/DOWN can never push into blocks either. */
+  if (collides(player.pos)) {
+    if (L.depenetrate(getB, player.pos) < 0) {
+      step._embeddedT = (step._embeddedT || 0) + dt;
+      if (step._embeddedT > 0.5 && L.rescuePosition(getB, player.pos) >= 0) {
+        player.vel.set(0, 0, 0); player.knock = null;
+        step._embeddedT = 0;
+        toast('🛟 Rescued from inside a block!');
       }
-    }
-    if (freed && player.vel.y < 0) player.vel.y = 0;
-  }
+    } else step._embeddedT = 0;
+    if (player.vel.y < 0 && !collides(player.pos)) player.vel.y = 0;
+  } else step._embeddedT = 0;
   for (const n of npcs) {
     const dx = player.pos.x - n.g.position.x, dz = player.pos.z - n.g.position.z;
     const d = Math.hypot(dx, dz);

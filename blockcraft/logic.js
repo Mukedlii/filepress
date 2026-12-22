@@ -866,6 +866,42 @@
     pos.x = best.x; pos.y = best.y; pos.z = best.z;
     return bestD;
   }
+  /* stuck-fix-v1 (Mark 2026-12-22 22:54: fell into a block underground,
+     FLY ON, could not move either way): depenetrate only searches
+     ring<=0.65 / up<=1.05, so a body FULLY embedded in solid (world
+     edit by NPC/multiplayer/chest respawn on the player, teleport or
+     load into regenerated terrain) never finds a free spot and every
+     swept move stays blocked by the surrounding faces — stuck forever.
+     rescuePosition is the guaranteed exit: nearest free body position
+     searching expanding rings at every height, preferring UP (nearest
+     air pocket / surface) over sideways/down. Returns distance moved,
+     0 if already free, -1 only if the whole searched volume is solid. */
+  function rescuePosition(get, pos, r, h) {
+    r = r === undefined ? PLAYER_R : r; h = h === undefined ? PLAYER_H : h;
+    if (!aabbCollides(get, pos, r, h)) return 0;
+    let best = null, bestScore = Infinity;
+    const tryAt = (x, y, z) => {
+      // score: distance, with a bonus for ending higher (surface air)
+      const score = Math.hypot(x - pos.x, z - pos.z) +
+                    Math.abs(y - pos.y) * 0.6 - Math.max(0, y - pos.y) * 0.25 +
+                    Math.max(0, pos.y - y) * 2; // never dump the player below
+      if (score >= bestScore) return;
+      if (!aabbCollides(get, { x, y, z }, r, h)) { best = { x, y, z }; bestScore = score; }
+    };
+    // straight up first: lift through solid to the first air pocket
+    for (let up = 0.25; up <= 40; up += 0.25) tryAt(pos.x, pos.y + up, pos.z);
+    // expanding rings at heights around the body (caves beside/below)
+    for (let ring = 0.5; ring <= 8; ring += 0.5)
+      for (let a = 0; a < 16; a++) {
+        const x = pos.x + Math.cos(a * Math.PI / 8) * ring;
+        const z = pos.z + Math.sin(a * Math.PI / 8) * ring;
+        for (let dy = -4; dy <= 12; dy += 0.5) tryAt(x, pos.y + dy, z);
+      }
+    if (!best) return -1;
+    const d = Math.hypot(best.x - pos.x, best.y - pos.y, best.z - pos.z);
+    pos.x = best.x; pos.y = best.y; pos.z = best.z;
+    return d;
+  }
   /* mech-fix-v1 (Mark 2026-12-22, vanilla-mechanics pattern, original
      art only): player constants matched to the reference pattern —
      box 0.6x1.8 (above), eye 1.62 (sneak 1.5 tall / eye 1.27),
@@ -977,6 +1013,19 @@
   function crackStage(progress) {
     const p = Math.max(0, Math.min(1, Number(progress) || 0));
     return Math.min(9, Math.floor(p * 10));
+  }
+  /* stuck-fix-v1 crack visibility (Mark: "nem láttam, hogy repedne a
+     blokk" underground): the old overlay was thin dark lines only —
+     invisible on dark stone in a dark cave. Every stage now draws a
+     bright halo under a dark core (readable on light AND dark blocks,
+     unlit MeshBasicMaterial so cave darkness cannot dim it), thicker
+     lines, more cracks per stage. game.js reads these params. */
+  function crackStyle(stage) {
+    const st = Math.max(0, Math.min(9, stage | 0));
+    return { lines: 3 + st * 3, haloColor: 'rgba(255,244,214,0.95)',
+             haloWidth: 5, coreColor: 'rgba(10,8,6,0.95)', coreWidth: 2.5,
+             opacity: 1, polygonOffsetFactor: -4, boxScale: 1.012,
+             renderOrder: 3 };
   }
   function heldPlacement(aspect) {
     const a = Math.min(2.4, Math.max(0.3, Number(aspect) || 0.46));
@@ -1097,8 +1146,8 @@
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
            raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,
-           sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate,
-           swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, heldPlacement, toolHandleDir,
+           sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate, rescuePosition,
+           swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir,
            EYE_H, SNEAK_H, SNEAK_EYE_H, STEP_H, REACH, FOV_DEG, NEAR_PLANE, TP_CAM_DIST, WALK_SPEED, SPRINT_SPEED, SNEAK_SPEED, GRAVITY, JUMP_APEX, JUMP_VEL, fovForAspect, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
 

@@ -475,4 +475,49 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
     near(pos.x, 30 - L.PLAYER_R - 0.001, 0.01, 'tunnel end wall flush at walk speed');
   }
 }
+// stuck-fix-v1: fully embedded body always rescued to air
+{
+  // solid stone mass y10..19, air above y20; body embedded mid-mass
+  const mass = world(box(0, 20, 10, 19, 0, 20));
+  for (const start of [{ x: 10.5, y: 12, z: 10.5 }, { x: 10.2, y: 15.7, z: 9.8 },
+                       { x: 3.5, y: 10.1, z: 17.5 }, { x: 18.5, y: 17.5, z: 2.5 }]) {
+    const pos = { ...start };
+    ok(L.aabbCollides(mass, pos), 'embedded start collides');
+    ok(L.depenetrate(mass, { ...pos }) < 0, 'old depenetrate cannot free fully embedded (the bug)');
+    const d = L.rescuePosition(mass, pos);
+    ok(d > 0 && !L.aabbCollides(mass, pos), `rescued to air d=${d.toFixed(2)}`);
+    ok(pos.y >= 20 - 0.001, 'rescued up to surface air, y=' + pos.y);
+  }
+  // cave pocket beside embedded body is found too
+  const caveCells = box(0, 20, 10, 19, 0, 20).filter(c =>
+    !(c[0] >= 14 && c[0] <= 15 && c[1] >= 12 && c[1] <= 13 && c[2] === 10));
+  const cave = world(caveCells);
+  const pos = { x: 10.5, y: 12, z: 10.5 };
+  ok(L.rescuePosition(cave, pos) > 0 && !L.aabbCollides(cave, pos), 'rescued to cave pocket or surface');
+  // already free = no-op
+  const free = { x: 10.5, y: 25, z: 10.5 };
+  ok(L.rescuePosition(mass, free) === 0 && free.y === 25, 'free body untouched');
+  // fly UP/DOWN/horizontal into solid: swept, never inside (fly speed 11, vy 7.5)
+  const room = world([...box(0, 20, 0, 9, 0, 20), ...box(0, 20, 16, 20, 0, 20),
+                      ...box(15, 20, 10, 15, 0, 20)]);
+  const fp = { x: 10.5, y: 10, z: 10.5 };
+  for (let i = 0; i < 300; i++) {
+    L.moveBody(room, fp, 11 / 60, 7.5 / 60, 0, {});
+    ok(!L.aabbCollides(room, fp), 'fly up+forward never inside ' + i);
+  }
+  ok(fp.y + L.PLAYER_H <= 16.001 && fp.x <= 15 - L.PLAYER_R, 'fly stopped at ceiling+wall');
+  for (let i = 0; i < 80; i++) {
+    L.moveBody(room, fp, -11 / 60, -7.5 / 60, 0, {});
+    ok(!L.aabbCollides(room, fp), 'fly down+back never inside ' + i);
+  }
+  ok(fp.y >= 9.999, 'fly DOWN stopped on floor');
+  // crack style: readable in dark at every stage
+  for (let st = 0; st < 10; st++) {
+    const s = L.crackStyle(st);
+    ok(s.haloWidth > s.coreWidth && s.coreWidth >= 2.5, 'crack halo+core stage ' + st);
+    ok(s.opacity === 1 && s.polygonOffsetFactor <= -4 && s.boxScale > 1.01,
+       'crack unlit/full opacity/no z-fight stage ' + st);
+    if (st > 0) ok(s.lines > L.crackStyle(st - 1).lines, 'crack grows stage ' + st);
+  }
+}
 console.log(`collision.test.cjs: ${n} assertions passed`);
