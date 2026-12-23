@@ -707,4 +707,83 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
     ok(s.y === 10, 'boss spawn on the surface, y=' + s.y);
   }
 }
+// tree-fix-v1: the Christmas tree is SOLID (Mark 2026-12-23: walked
+// through it and fell into the ground under it). Colliders live in an
+// overlay map over the raw voxel getter — physics only.
+{
+  const bx = 20, by = 10, bz = 20; // floor top y=10, tree base by=10
+  const base = world(floor);
+  const cells = new Map();
+  for (const [x, y, z, id] of L.treeCells(bx, by, bz)) cells.set(x + ',' + y + ',' + z, id);
+  const get = L.overlayGet(base, cells);
+  ok(cells.get('20,10,20') === 5 && cells.get('20,11,20') === 5, 'trunk is log cells');
+  ok(cells.get('20,12,20') === 6 && cells.get('20,16,20') === 6, 'canopy + star are leaves cells');
+  ok(base(20, 10, 20) === 0, 'raw world still has air at the trunk (decor not written)');
+
+  // walk into the trunk: swept move stops flush, never inside
+  const pos = { x: 16.5, y: 10, z: 20.5 };
+  for (let i = 0; i < 200; i++) {
+    L.sweepAxis(get, pos, 'x', 0.14);
+    ok(!L.aabbCollides(get, pos), 'trunk walk step ' + i);
+  }
+  near(pos.x, 20 - L.PLAYER_R - 0.001, 0.002, 'flush at trunk face');
+
+  // stand under the canopy: free at ground level on both sides
+  ok(!L.aabbCollides(get, { x: 21.5, y: 10, z: 20.5 }), 'stands under canopy fringe (east)');
+  ok(!L.aabbCollides(get, { x: 18.5, y: 10, z: 20.5 }), 'stands under canopy fringe (west)');
+  ok(!L.aabbCollides(get, { x: 20.5, y: 10, z: 22.5 }), 'stands under canopy fringe (south)');
+
+  // fly up beside the trunk into the canopy: blocked, never inside
+  const fly = { x: 22.5, y: 10, z: 20.5 };
+  for (let i = 0; i < 100; i++) {
+    L.sweepAxis(get, fly, 'y', 0.14);
+    ok(!L.aabbCollides(get, fly), 'canopy rise step ' + i);
+  }
+  near(fly.y, 12 - L.PLAYER_H - 0.001, 0.002, 'head stops under canopy row');
+
+  // fall onto the tree: lands on the star cell top, never falls through
+  const fall = { x: 20.5, y: 24, z: 20.5 };
+  let landed = false;
+  for (let i = 0; i < 60 && !landed; i++) {
+    landed = L.sweepAxis(get, fall, 'y', -0.6).hit;
+    ok(!L.aabbCollides(get, fall), 'tree fall step ' + i);
+  }
+  ok(landed, 'landed on the tree');
+  near(fall.y, 17.001, 0.002, 'stands on star cell top');
+
+  // a present is solid too: walk stops flush at its face
+  const pc = L.presentCell(24.5, 10, 20.5);
+  cells.set(pc[0] + ',' + pc[1] + ',' + pc[2], pc[3]);
+  const pp = { x: 22.5, y: 10, z: 20.5 };
+  for (let i = 0; i < 100; i++) {
+    L.sweepAxis(get, pp, 'x', 0.14);
+    ok(!L.aabbCollides(get, pp), 'present walk step ' + i);
+  }
+  near(pp.x, 24 - L.PLAYER_R - 0.001, 0.002, 'flush at present face');
+}
+// tree-fix-v1 ground seal: holes under the footprint are filled up to
+// the tree's ground level — no fall-through at ANY footprint cell.
+{
+  const bx = 20, bz = 20, topY = 9; // floor cells 0..9
+  const carved = new Set(floor.map(c => c.join(',')));
+  for (let y = 6; y <= 9; y++) carved.delete('20,' + y + ',20'); // open pit at the trunk column
+  for (let y = 3; y <= 8; y++) carved.delete('18,' + y + ',18'); // cave pocket under a corner
+  const raw = (x, y, z) => carved.has(x + ',' + y + ',' + z) ? 3 : 0;
+  const fills = L.groundSealCells(raw, bx, bz, 2, topY);
+  const filled = new Set(fills.map(c => c.join(',')));
+  ok(filled.has('20,9,20') && filled.has('20,6,20'), 'seal refills the open pit to ground level');
+  ok(filled.has('18,3,18') && filled.has('18,8,18'), 'seal fills the cave pocket under the corner');
+  ok(fills.length === 4 + 6, 'seal fills exactly the missing cells, got ' + fills.length);
+  const get = (x, y, z) => filled.has(x + ',' + y + ',' + z) ? 2 : raw(x, y, z);
+  for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+    const p = { x: bx + dx + 0.5, y: 15, z: bz + dz + 0.5 };
+    let landed = false;
+    for (let i = 0; i < 40 && !landed; i++) {
+      landed = L.sweepAxis(get, p, 'y', -0.6).hit;
+      ok(!L.aabbCollides(get, p), 'seal drop ' + dx + ',' + dz + ' step ' + i);
+    }
+    ok(landed && p.y >= 10 - 0.002, 'no fall-through at footprint ' + dx + ',' + dz + ' (y=' + p.y + ')');
+  }
+  ok(L.groundSealCells(world(floor), bx, bz, 2, topY).length === 0, 'seal is a no-op on intact ground');
+}
 console.log(`collision.test.cjs: ${n} assertions passed`);

@@ -1339,13 +1339,66 @@
     return { coins: 150 + 40 * saved, crystals: Math.floor(saved / 2), glow: saved * 2 };
   }
   function grinchOutcome(stolen, total) { return stolen >= total ? 'lost' : stolen > 0 ? 'partial' : 'safe'; }
+  /* tree-fix-v1 (Mark 2026-12-23 12:18: "a karácsony fán lehet át
+     menni és ott esik le a földbe föld alá" — he walked THROUGH the
+     Christmas tree and fell into the ground under it). Root cause:
+     the holiday tree and the winter/Grinch presents are decoration
+     MESHES only — the voxel world has air where the trunk stands,
+     so physics never sees them; and nothing guaranteed the columns
+     under the tree, so a dug/blown hole in a saved world (or a thin
+     surface over a cave) dropped the player straight into the dark
+     at the tree. Three pure pieces here; game.js wires them in:
+       1. treeCells(): collider cells mirroring the mesh — log trunk
+          (2 high) and a leaves canopy. The canopy starts at +2 so a
+          1.8-tall player still walks under the lowest fringe (and
+          can reach the presents), while flying into it, standing on
+          it and the star cell on top are all solid.
+       2. presentCell(): one collider cell per present mesh.
+       3. groundSealCells(): every non-solid cell at or below the
+          tree's ground level inside the footprint (radius 2 = the
+          canopy footprint). game.js fills them in world data on
+          every winter build/load (session-only, record=false
+          design: decor never writes player edits), which patches
+          saved worlds on load — no hole, pit or cave can open
+          under the tree again.
+     overlayGet() layers collider cells over the raw voxel getter
+     for PHYSICS only: rendering and mining keep the raw world, so
+     the decor stays out of players' builds. */
+  const TREE_CANOPY = [[2, 2], [3, 1], [4, 1], [5, 0]]; // [dy, half-width]
+  function treeCells(bx, by, bz) {
+    const cells = [[bx, by, bz, 5], [bx, by + 1, bz, 5]];
+    for (const [dy, hw] of TREE_CANOPY)
+      for (let dx = -hw; dx <= hw; dx++) for (let dz = -hw; dz <= hw; dz++)
+        cells.push([bx + dx, by + dy, bz + dz, 6]);
+    cells.push([bx, by + 6, bz, 6]); // star
+    return cells;
+  }
+  function presentCell(px, py, pz) {
+    return [Math.floor(px), Math.floor(py), Math.floor(pz), 24];
+  }
+  function overlayGet(get, cells) {
+    return (x, y, z) => {
+      const id = cells.get(x + ',' + y + ',' + z);
+      return id === undefined ? get(x, y, z) : id;
+    };
+  }
+  function groundSealCells(get, bx, bz, radius, baseTopY) {
+    const out = [];
+    const r = radius === undefined ? 2 : radius;
+    for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+      const x = bx + dx, z = bz + dz;
+      for (let y = 0; y <= baseTopY; y++)
+        if (!isSolidId(get(x, y, z))) out.push([x, y, z]);
+    }
+    return out;
+  }
   function cleanMode(m) { return m === 'place' ? 'place' : 'mine'; }
   function modeVisibility(m) {
     return cleanMode(m) === 'place'
       ? { ghost: true, pickaxe: false, heldBlock: true, crack: false, outline: false }
       : { ghost: false, pickaxe: true, heldBlock: false, crack: true, outline: true };
   }
-  return { GEAR, gearSpeedMul, gearDamage, armourReduction, GRINCH, grinchEnraged, grinchSpeedMul, grinchCdMul, grinchReward, grinchOutcome, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
+  return { GEAR, gearSpeedMul, gearDamage, armourReduction, GRINCH, grinchEnraged, grinchSpeedMul, grinchCdMul, grinchReward, grinchOutcome, TREE_CANOPY, treeCells, presentCell, overlayGet, groundSealCells, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,

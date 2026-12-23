@@ -522,7 +522,7 @@ function nearWater(){
  return false;
 }
 // Winter lights live outside the voxel data. Nothing is written to players' builds.
-let winterRoot=null,winterBoxes=[],winterDate=0,winterTick=0,treeLights=null,treePos=null;
+let winterRoot=null,winterBoxes=[],winterDate=0,winterTick=0,treeLights=null,treePos=null,winterPhysKeys=[];
 function winterSpot(x,z,tree=false){
  const cx=Math.max(5,Math.min(L.W-6,Math.floor(x))),cz=Math.max(5,Math.min(L.D-6,Math.floor(z)));
  for(let r=0;r<=10;r++)for(let dx=-r;dx<=r;dx++)for(let dz=-r;dz<=r;dz++){
@@ -554,6 +554,11 @@ function holidayTree(){
  const g=new THREE.Group(),s=world.spawn;
  g.position.copy(winterSpot(s.x+6,s.z+5,true));
  treePos=g.position.clone();
+ /* tree-fix-v1: the mesh tree gets real physics — solid trunk and
+    canopy via the phys overlay, and the ground under the footprint
+    is sealed so nobody falls into the earth at the tree again. */
+ winterPhysKeys.push(...physAdd(L.treeCells(Math.floor(treePos.x),Math.floor(treePos.y),Math.floor(treePos.z))));
+ sealTreeGround(Math.floor(treePos.x),Math.floor(treePos.y)-1,Math.floor(treePos.z));
  g.add(box(.66,2,.66,0x71412e,0,1,0));
  for(let i=0;i<5;i++){
   const w=4.4-i*.78,y=1.6+i*.91;
@@ -592,7 +597,9 @@ function winterParcel(i,point){
  g.add(box(.16,.81,1,0xffda62,0,.026,0),box(1,.81,.16,0xffda62,0,.026,0));
  const light=new THREE.Mesh(new THREE.BoxGeometry(.095,6,.095),new THREE.MeshBasicMaterial({color:0xffe491,transparent:true,opacity:.65,depthWrite:false}));
  light.position.y=3.62;g.add(light);
- packWinter(g);winterRoot.add(g);winterBoxes.push({g,i,point});
+ packWinter(g);winterRoot.add(g);
+ const entry={g,i,point,keys:physAdd([L.presentCell(point.x,point.y,point.z)])};
+ winterPhysKeys.push(...entry.keys);winterBoxes.push(entry);
 }
 function rebuildWinter(){
  if(winterRoot){
@@ -600,6 +607,7 @@ function rebuildWinter(){
   winterRoot.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();if(o.isInstancedMesh)o.dispose()}});
  }
  winterRoot=null;winterBoxes=[];treeLights=null;
+ physRemove(winterPhysKeys);winterPhysKeys=[];
  const p=L.winterProgress(S);winterDate=p?.day||0;
  $('btn-quests').classList.toggle('yuletide',!!p);
  if(!p||S.worldKind!=='meadow'||room)return;
@@ -642,7 +650,7 @@ function updateWinter(now){
   if(dist>1.85||Math.abs(player.pos.y-point.y)>2.35)continue;
   const reward=L.winterReward(S,winterDate,i);
   if(!reward)continue;
-  g.visible=false;winterBoxes.splice(winterBoxes.indexOf(entry),1);
+  g.visible=false;physRemove(entry.keys);winterBoxes.splice(winterBoxes.indexOf(entry),1);
   saveNow();refreshHUD();sfx.chest();
   burst(point.x,point.y+1,point.z,0xffd15a,28,4);
   banner('🎁 '+reward.count+'/5 · +'+reward.coins+' 🪙');
@@ -1244,9 +1252,44 @@ function setB(x, y, z, id, record) {
      immediately; the per-frame rescue is the backstop. */
   try {
     if (L.isSolidId(id) && typeof player !== 'undefined' && collides(player.pos) &&
-        L.depenetrate(getB, player.pos) < 0)
-      L.rescuePosition(getB, player.pos);
+        L.depenetrate(getPhys, player.pos) < 0)
+      L.rescuePosition(getPhys, player.pos);
   } catch (e) { /* player not initialised yet during world load */ }
+}
+/* tree-fix-v1: physics-only collider overlay. The winter decor
+   (holiday tree, parcels, Grinch presents) is meshes, invisible to
+   voxel physics — getPhys layers their collider cells over getB.
+   Player physics (collides/moveBody/depenetrate/rescue, boss spawn
+   check) uses getPhys; rendering and mining keep getB, so nothing
+   is ever written into players' builds. */
+const physCells = new Map();
+const getPhys = L.overlayGet(getB, physCells);
+function physAdd(cells) {
+  const keys = [];
+  for (const [x, y, z, id] of cells) {
+    const k = x + ',' + y + ',' + z;
+    physCells.set(k, id); keys.push(k);
+  }
+  return keys;
+}
+function physRemove(keys) { for (const k of keys || []) physCells.delete(k); }
+/* tree-fix-v1: seal the ground under the tree footprint in world
+   data (dirt, session-only — NOT a recorded edit, never synced).
+   Runs on every winter build, i.e. on every load while the event
+   is active, so holes dug or blown under the tree in a saved world
+   are patched on load and nobody falls into the earth there. */
+function sealTreeGround(bx, baseTopY, bz) {
+  const cells = L.groundSealCells(getB, bx, bz, 2, baseTopY);
+  if (!cells.length) return;
+  const chunks = new Set();
+  for (const [x, y, z] of cells) {
+    if (L.inBounds(x, y, z)) world.data[L.idx(x, y, z)] = 2;
+    chunks.add(Math.floor(x / CHUNK) + ',' + Math.floor(z / CHUNK));
+  }
+  for (const k of chunks) {
+    const [cx, cz] = k.split(',').map(Number);
+    rebuildChunk(cx, cz);
+  }
 }
 const FACES = [
   { d: [1, 0, 0], c: [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]], shade: 0.8 },
@@ -1376,14 +1419,14 @@ function solidAt(x, y, z) {
   return id && id !== 17 && !(L.BLOCKS[id] && L.BLOCKS[id].passable);
 }
 function collides(p) {  // collision-fix-v2: box covers the visible model
-  return L.aabbCollides(getB, p);
+  return L.aabbCollides(getPhys, p);
 }
 function moveAxis(axis, amt) {
   /* collision-fix-v2: analytic swept AABB vs voxel grid (logic.js) —
      exact contact with a 1mm skin, no tunneling at walk/sprint/fly/fall
      speed, axis-separated so walls slide and corners never clip. */
   if (!amt) return true;
-  const res = L.sweepAxis(getB, player.pos, axis, amt);
+  const res = L.sweepAxis(getPhys, player.pos, axis, amt);
   if (res.hit && axis === 'y') { if (amt < 0) player.onGround = true; player.vel.y = 0; }
   return !res.hit;
 }
@@ -3420,7 +3463,7 @@ function grinchPresentMesh(i, home) {
   g.add(box(.11, .52, .68, 0xffda62, 0, .26, 0), box(.68, .52, .11, 0xffda62, 0, .26, 0));
   g.position.copy(home);
   scene.add(g);
-  return { g, home: home.clone(), state: 'tree' };
+  return { g, home: home.clone(), state: 'tree', keys: physAdd([L.presentCell(home.x, home.y, home.z)]) };
 }
 function spawnGrinch() {
   if (!treePos) return;
@@ -3447,7 +3490,7 @@ function spawnGrinch() {
      free surface cell (logic pickBossSpawn); the old fixed ring could
      drop him on top of the player / into terrain. Fallbacks keep the
      >=6 rule: far side of the tree ring, then world spawn column. */
-  let spot = L.pickBossSpawn(getB, treePos, player.pos);
+  let spot = L.pickBossSpawn(getPhys, treePos, player.pos);
   if (!spot) {
     const away = Math.atan2(treePos.x - player.pos.x, treePos.z - player.pos.z);
     for (const rad of [18, 22, 10]) {
@@ -3486,7 +3529,7 @@ function endGrinch(won) {
   burst(b.g.position.x, b.g.position.y + 2, b.g.position.z, 0x69f0ae, 60, 6);
   burst(b.g.position.x, b.g.position.y + 2.4, b.g.position.z, 0xffd740, 36, 4.5);
   scene.remove(b.g);
-  for (const p of b.presents) if (p.state !== 'stolen') scene.remove(p.g);
+  for (const p of b.presents) { if (p.state !== 'stolen') scene.remove(p.g); if (p.state === 'tree') { physRemove(p.keys); p.keys = []; } }
   if (b.carrying) scene.remove(b.carrying.g);
   if (grinchBar) grinchBar.style.display = 'none';
   grinch = null; grinchCooldown = won ? 180 : 240;
@@ -3587,7 +3630,7 @@ function updateGrinch(dt, now, night) {
       if (b.grabT >= G.stealTime) {
         b.grabT = 0;
         const p = b.presents.find(p => p.state === 'tree');
-        if (p) { p.state = 'carried'; b.carrying = p; b.mode = 'carry'; toast('🎁 The Grinch grabbed a present!', 1800); sfx.pop(); }
+        if (p) { p.state = 'carried'; physRemove(p.keys); p.keys = []; b.carrying = p; b.mode = 'carry'; toast('🎁 The Grinch grabbed a present!', 1800); sfx.pop(); }
       }
     } else b.grabT = 0;
   }
@@ -3620,6 +3663,7 @@ function updateGrinch(dt, now, night) {
       if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
       if (b.carrying && Math.random() < .25) {
         const p = b.carrying; b.carrying = null; p.state = 'tree';
+        p.keys = physAdd([L.presentCell(p.home.x, p.home.y, p.home.z)]);
         p.g.position.copy(p.home); b.mode = 'steal';
         toast('🎁 He dropped the present!', 1800);
       }
@@ -4467,11 +4511,11 @@ let last = performance.now(), walkCycle = 0, hintShown = false;
 function doUnstuck(manual) {
   let d = -1;
   if (collides(player.pos)) {
-    d = L.depenetrate(getB, player.pos);
-    if (d < 0) d = L.rescuePosition(getB, player.pos);
+    d = L.depenetrate(getPhys, player.pos);
+    if (d < 0) d = L.rescuePosition(getPhys, player.pos);
   }
   if (d < 0.4) {
-    const d2 = L.rescuePosition(getB, player.pos, undefined, undefined, { surface: true });
+    const d2 = L.rescuePosition(getPhys, player.pos, undefined, undefined, { surface: true });
     if (d2 > d) d = d2;
   }
   if (d >= 0.4) {
@@ -4597,7 +4641,7 @@ function step(now) {
     if (mdz && !safeStep('z', mdz)) mdz = 0;
   }
   const vyBefore = player.vel.y;
-  const mv = L.moveBody(getB, player.pos, mdx, player.vel.y * dt, mdz, {
+  const mv = L.moveBody(getPhys, player.pos, mdx, player.vel.y * dt, mdz, {
     grounded: wasGround || swim,
     // mech-fix-v1 step height 0.6 on land (slab auto-step; a full
     // 1-block ledge still needs a jump), water climb-out keeps 1.02
@@ -4638,9 +4682,9 @@ function step(now) {
      nearest air pocket/surface. Fly uses the same swept moveBody, so
      UP/DOWN can never push into blocks either. */
   if (collides(player.pos)) {
-    if (L.depenetrate(getB, player.pos) < 0) {
+    if (L.depenetrate(getPhys, player.pos) < 0) {
       step._embeddedT = (step._embeddedT || 0) + dt;
-      if (step._embeddedT > 0.5 && L.rescuePosition(getB, player.pos) >= 0) {
+      if (step._embeddedT > 0.5 && L.rescuePosition(getPhys, player.pos) >= 0) {
         player.vel.set(0, 0, 0); player.knock = null;
         step._embeddedT = 0;
         toast('🛟 Rescued from inside a block!');
@@ -4679,8 +4723,8 @@ function step(now) {
     if (d > 0.001 && d < 0.62 && Math.abs(player.pos.y - n.g.position.y) < 1.8) { // move-fix-v1: 0.6 bodies
       // swept shove toward the ring, never a teleport through blocks
       const tx = n.g.position.x + dx / d * 0.62, tz = n.g.position.z + dz / d * 0.62;
-      L.sweepAxis(getB, player.pos, 'x', tx - player.pos.x);
-      L.sweepAxis(getB, player.pos, 'z', tz - player.pos.z);
+      L.sweepAxis(getPhys, player.pos, 'x', tx - player.pos.x);
+      L.sweepAxis(getPhys, player.pos, 'z', tz - player.pos.z);
     }
   }
   if (player.pos.y < -6) { // fell off sky island
