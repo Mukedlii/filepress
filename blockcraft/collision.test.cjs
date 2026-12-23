@@ -614,4 +614,97 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
     ok(v.crack === v.pickaxe && v.ghost === v.heldBlock, 'crack follows pickaxe, ghost follows block');
   }
 }
+// stuck-fix-v2 (Mark 2026-12-23: Grinch arrived, he ended up inside the
+// ground in the dark, FLY ON, no direction moved him)
+{
+  // a) deep embed: body at the centre of a solid 5x5x5 cube on a floor.
+  //    depenetrate cannot free it; rescue must land on the cube's top
+  //    surface (surface preferred over pockets), body fully free.
+  const deep = world([...box(-20, 40, 0, 9, -20, 40), ...box(8, 12, 10, 14, 8, 12)]);
+  const dp = { x: 10.5, y: 10, z: 10.5 };
+  ok(L.aabbCollides(deep, dp), 'deep-embed start collides');
+  ok(L.depenetrate(deep, { ...dp }) < 0, 'deep embed: depenetrate still cannot free');
+  const dd = L.rescuePosition(deep, dp);
+  ok(dd > 0 && !L.aabbCollides(deep, dp), 'deep embed rescued free, d=' + dd.toFixed(2));
+  ok(dp.y >= 15 - 0.001, 'deep embed rescued to surface top, y=' + dp.y);
+
+  // b) wedged pocket, NOT embedded: cave with a ceiling slab, body in
+  //    the pocket overlaps nothing. Default rescue is a no-op; the
+  //    surface rescue lifts him above the slab, into the open.
+  const caveCells = [...box(-20, 40, 0, 9, -20, 40), ...box(6, 14, 14, 15, 6, 14)];
+  const caveW = world(caveCells);
+  const wp = { x: 10.5, y: 10, z: 10.5 };
+  ok(!L.aabbCollides(caveW, wp), 'pocket start not embedded');
+  ok(L.rescuePosition(caveW, { ...wp }) === 0, 'default rescue leaves free body alone');
+  const wd = L.rescuePosition(caveW, wp, undefined, undefined, { surface: true });
+  ok(wd > 0 && wp.y >= 16 - 0.001 && !L.aabbCollides(caveW, wp),
+     'surface rescue out of the capped pocket, y=' + wp.y);
+  // on open ground the surface rescue is a no-op (wall-pushing is safe)
+  const op = { x: 30.5, y: 10, z: 30.5 };
+  ok(L.rescuePosition(caveW, op, undefined, undefined, { surface: true }) === 0 && op.y === 10,
+     'surface rescue no-op on open ground');
+
+  // c) no-progress tracker: intent + zero travel for 0.8 s fires;
+  //    suspect at 0.4 s; real movement, jumping in place (path) and
+  //    no intent never fire.
+  const tr = L.makeStuckTracker();
+  const still = { x: 5, y: 10, z: 5 };
+  let fired = false, suspected = false;
+  for (let i = 0; i < 90; i++) { const s = tr.update(1 / 60, true, still); if (s.stuck) fired = true; if (s.suspect) suspected = true; }
+  ok(suspected, 'tracker suspects at 0.4 s');
+  ok(fired, 'tracker fires after 0.8 s of zero progress');
+  const tr2 = L.makeStuckTracker();
+  let fired2 = false; const mv = { x: 5, y: 10, z: 5 };
+  for (let i = 0; i < 300; i++) { mv.x += 0.09; if (tr2.update(1 / 60, true, mv).stuck) fired2 = true; }
+  ok(!fired2, 'walking never triggers the tracker');
+  const tr3 = L.makeStuckTracker();
+  let fired3 = false; const jp = { x: 5, y: 10, z: 5 };
+  for (let i = 0; i < 300; i++) { jp.y = 10 + Math.abs(Math.sin(i * 0.3)) * 1.2; if (tr3.update(1 / 60, true, jp).stuck) fired3 = true; }
+  ok(!fired3, 'jumping in place (path accumulates) never triggers');
+  const tr4 = L.makeStuckTracker();
+  let fired4 = false;
+  for (let i = 0; i < 300; i++) { if (tr4.update(1 / 60, false, still).stuck) fired4 = true; }
+  ok(!fired4, 'no intent never triggers');
+
+  // d) knockback into a wall (the damage() path): velocity integrated
+  //    through swept moveBody exactly like game.js does — the body
+  //    stops at the wall face, never inside it, at several frame times.
+  for (const dt of [1 / 60, 0.05, 0.12]) {
+    const get = world([...floor, ...box(15, 15, 10, 16, -5, 25)]);
+    const pos = { x: 13.5, y: 10, z: 10.5 };
+    const knock = { x: 5.5, z: 0 };
+    for (let i = 0; i < 240; i++) {
+      L.moveBody(get, pos, knock.x * dt, 0, knock.z * dt, { grounded: true, stepHeight: 0, snapDown: 0 });
+      const decay = Math.exp(-6 * dt); knock.x *= decay; knock.z *= decay;
+      ok(!L.aabbCollides(get, pos), `knockback dt=${dt} step=${i} never inside wall`);
+    }
+    ok(pos.x <= 15 - L.PLAYER_R + 0.002 && pos.x > 14, 'knockback stopped at the wall face, x=' + pos.x.toFixed(3));
+  }
+  // knockback straight UP into a ceiling (damage() vertical pop):
+  // swept on Y too, head stops at the ceiling, body never inside.
+  {
+    const get = world([...floor, ...box(5, 15, 13, 20, 5, 15)]);
+    const pos = { x: 10.5, y: 10, z: 10.5 };
+    let vy = 3.2;
+    for (let i = 0; i < 120; i++) {
+      const res = L.moveBody(get, pos, 0, vy * (1 / 60), 0, {});
+      if (res.hitY) vy = 0; else vy = Math.max(-42, vy - L.GRAVITY / 60);
+      ok(!L.aabbCollides(get, pos), 'upward pop step ' + i + ' never inside ceiling');
+    }
+    ok(pos.y + L.PLAYER_H <= 13.001, 'pop stopped under the ceiling, y=' + pos.y.toFixed(2));
+  }
+
+  // e) boss spawn picker: >=6 from the player, AABB-free, on the
+  //    surface — even when the player camps the classic spawn ring.
+  const flat = world(floor);
+  const tree = { x: 30.5, z: 30.5 };
+  for (const pp of [{ x: 30.5, y: 10, z: 30.5 }, { x: 44.5, y: 10, z: 30.5 },
+                    { x: 30.5, y: 10, z: 16.5 }, { x: 16.5, y: 10, z: 44.5 }]) {
+    const s = L.pickBossSpawn(flat, tree, pp);
+    ok(s !== null, 'boss spawn found');
+    ok(Math.hypot(s.x - pp.x, s.z - pp.z) >= 6 - 1e-9, 'boss spawn >=6 from player, d=' + Math.hypot(s.x - pp.x, s.z - pp.z).toFixed(2));
+    ok(!L.aabbCollides(flat, { x: s.x, y: s.y, z: s.z }), 'boss spawn cell free');
+    ok(s.y === 10, 'boss spawn on the surface, y=' + s.y);
+  }
+}
 console.log(`collision.test.cjs: ${n} assertions passed`);

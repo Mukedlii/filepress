@@ -876,31 +876,110 @@
      searching expanding rings at every height, preferring UP (nearest
      air pocket / surface) over sideways/down. Returns distance moved,
      0 if already free, -1 only if the whole searched volume is solid. */
-  function rescuePosition(get, pos, r, h) {
+  /* stuck-fix-v2 (Mark 2026-12-23 11:45: Grinch arrived, he ended up
+     inside the ground in the dark, FLY ON, no direction moved him):
+     v1 only fired when the AABB actually overlapped solid, and its
+     rescue only probed fixed heights around the body. A body wedged
+     in a tight pocket/crack (no overlap, every swept move blocked)
+     never triggered it. v2 candidates come from a SPIRAL of columns
+     (radius <= 6): each column offers its SURFACE spot (standing
+     point above the highest solid in that column, up to world
+     height) and — when embedded — the first air pocket scanning up.
+     Surface spots score better than pockets, so the player lands in
+     the open, not in another cave. opts.surface=true runs the search
+     even when NOT embedded (the no-progress path): then only a spot
+     clearly ABOVE the player (>0.4 higher) counts, so standing on
+     open ground pushing a wall is a no-op, never a teleport. */
+  function columnTopY(get, x, z, maxY) {
+    const cx = Math.floor(x), cz = Math.floor(z);
+    for (let y = (maxY || H) - 1; y >= 0; y--)
+      if (isSolidId(get(cx, y, cz))) return y + 1;
+    return null;
+  }
+  function rescuePosition(get, pos, r, h, opts) {
     r = r === undefined ? PLAYER_R : r; h = h === undefined ? PLAYER_H : h;
-    if (!aabbCollides(get, pos, r, h)) return 0;
+    const surfaceMode = !!(opts && opts.surface);
+    const embedded = aabbCollides(get, pos, r, h);
+    if (!embedded && !surfaceMode) return 0;
+    const maxY = H;
     let best = null, bestScore = Infinity;
-    const tryAt = (x, y, z) => {
-      // score: distance, with a bonus for ending higher (surface air)
-      const score = Math.hypot(x - pos.x, z - pos.z) +
-                    Math.abs(y - pos.y) * 0.6 - Math.max(0, y - pos.y) * 0.25 +
-                    Math.max(0, pos.y - y) * 2; // never dump the player below
-      if (score >= bestScore) return;
-      if (!aabbCollides(get, { x, y, z }, r, h)) { best = { x, y, z }; bestScore = score; }
+    const consider = (x, y, z, kind) => {
+      if (y < 0 || y > maxY + 2) return;
+      if (surfaceMode && !embedded && kind !== 'surface') return;
+      if (surfaceMode && !embedded && y <= pos.y + 0.4) return; // must end clearly higher
+      if (aabbCollides(get, { x, y, z }, r, h)) return;
+      const hd = Math.hypot(x - pos.x, z - pos.z), dy = y - pos.y;
+      const score = kind === 'surface' ? hd + Math.abs(dy) * 0.3
+                                       : hd + Math.abs(dy) * 0.6 + 2;
+      if (score < bestScore) { bestScore = score; best = { x, y, z }; }
     };
-    // straight up first: lift through solid to the first air pocket
-    for (let up = 0.25; up <= 40; up += 0.25) tryAt(pos.x, pos.y + up, pos.z);
-    // expanding rings at heights around the body (caves beside/below)
-    for (let ring = 0.5; ring <= 8; ring += 0.5)
-      for (let a = 0; a < 16; a++) {
-        const x = pos.x + Math.cos(a * Math.PI / 8) * ring;
-        const z = pos.z + Math.sin(a * Math.PI / 8) * ring;
-        for (let dy = -4; dy <= 12; dy += 0.5) tryAt(x, pos.y + dy, z);
+    for (let ring = 0; ring <= 6.001; ring += 0.5) {
+      const steps = ring === 0 ? 1 : 16;
+      for (let i = 0; i < steps; i++) {
+        const a = i / steps * Math.PI * 2;
+        const x = pos.x + Math.cos(a) * ring, z = pos.z + Math.sin(a) * ring;
+        const sy = columnTopY(get, x, z, maxY);
+        if (sy !== null) consider(x, sy, z, 'surface');
+        if (embedded) // first air pocket straight up this column
+          for (let y = Math.ceil(pos.y * 2) / 2; y <= maxY; y += 0.5)
+            if (!aabbCollides(get, { x, y, z }, r, h)) { consider(x, y, z, 'pocket'); break; }
       }
-    if (!best) return -1;
+    }
+    if (!best) return surfaceMode && !embedded ? 0 : -1;
     const d = Math.hypot(best.x - pos.x, best.y - pos.y, best.z - pos.z);
+    if (d < 0.001) return 0;
     pos.x = best.x; pos.y = best.y; pos.z = best.z;
     return d;
+  }
+  /* stuck-fix-v2 no-progress tracker: while movement intent is held
+     (joystick/keys/fly up-down/jump), accumulate the PATH LENGTH the
+     body actually travelled. A full window (0.8 s) with <0.15 blocks
+     of travel means every direction is blocked — wedged, capped or
+     embedded — even when the AABB itself overlaps nothing. Jumping
+     in place accumulates path, so hopping never false-fires;
+     suspect at 0.4 s lets the game show the Unstuck button early. */
+  function makeStuckTracker(opts) {
+    const o = Object.assign({ window: 0.8, suspect: 0.4, pathEps: 0.15 }, opts || {});
+    let t = 0, path = 0, last = null, sus = false;
+    return {
+      update(dt, intent, pos) {
+        if (!intent || !pos) { t = 0; path = 0; last = null; sus = false; return { stuck: false, suspect: false, t: 0, path: 0 }; }
+        if (last) path += Math.hypot(pos.x - last.x, pos.y - last.y, pos.z - last.z);
+        last = { x: pos.x, y: pos.y, z: pos.z };
+        t += dt;
+        sus = t >= o.suspect && path < o.pathEps;
+        let stuck = false;
+        if (t >= o.window) { stuck = path < o.pathEps; t = 0; path = 0; sus = false; }
+        return { stuck, suspect: sus, t, path };
+      },
+      reset() { t = 0; path = 0; last = null; sus = false; }
+    };
+  }
+  /* stuck-fix-v2: boss spawn picker — the Grinch used to appear at a
+     fixed 14-block ring around the tree with NO distance check from
+     the player and NO free-space verification (it could materialise
+     on top of the player / inside terrain and its first knockback
+     shoved him into the ground). Now: candidate columns on rings
+     around the tree, each verified AABB-free at its surface spot,
+     horizontal distance from the player >= minDist (default 6).
+     Prefers the classic ~14 ring. Returns null when nothing fits. */
+  function pickBossSpawn(get, tree, player, opts) {
+    const o = Object.assign({ minDist: 6, radii: [14, 11, 17, 8, 20, 5], angles: 16 }, opts || {});
+    let best = null, bestScore = Infinity;
+    for (const rad of o.radii)
+      for (let i = 0; i < o.angles; i++) {
+        const a = i / o.angles * Math.PI * 2 + rad * 0.7;
+        const x = tree.x + Math.sin(a) * rad, z = tree.z + Math.cos(a) * rad;
+        if (x < 3 || z < 3 || x > W - 3 || z > D - 3) continue;
+        const pd = Math.hypot(x - player.x, z - player.z);
+        if (pd < o.minDist) continue;
+        const sy = columnTopY(get, x, z, H);
+        if (sy === null || sy + PLAYER_H > H + 2) continue;
+        if (aabbCollides(get, { x, y: sy, z })) continue;
+        const score = Math.abs(rad - 14) + Math.max(0, o.minDist + 4 - pd);
+        if (score < bestScore) { bestScore = score; best = { x, y: sy, z, dist: pd }; }
+      }
+    return best;
   }
   /* mech-fix-v1 (Mark 2026-12-22, vanilla-mechanics pattern, original
      art only): player constants matched to the reference pattern —
@@ -1271,7 +1350,7 @@
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
            raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,
-           sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate, rescuePosition,
+           sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate, rescuePosition, columnTopY, makeStuckTracker, pickBossSpawn,
            swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir,
            EYE_H, SNEAK_H, SNEAK_EYE_H, STEP_H, REACH, FOV_DEG, NEAR_PLANE, TP_CAM_DIST, WALK_SPEED, SPRINT_SPEED, SNEAK_SPEED, GRAVITY, JUMP_APEX, JUMP_VEL, fovForAspect, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });

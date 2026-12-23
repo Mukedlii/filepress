@@ -2835,6 +2835,10 @@ function pressBtn(id, down, up, onDrag, holdMs) {   // combat-fix-v1: long holds
    the tap vanished. Buffer is now 800 ms as backstop, coyote 250 ms,
    plus a standing-probe so slopes/leaves/shallow water still jump. */
 let jumpHeld = false, jumpBufferUntil = 0, flyUpHeld = false, flyDownHeld = false;
+/* stuck-fix-v2: no-progress tracker + manual unstuck state */
+const stuckTracker = L.makeStuckTracker();
+let unstuckCooldownUntil = 0, unstuckBtnShown = false;
+let flyUpLatch = null; // {since, y} for the long-press-UP rescue
 let lastGroundAt = 0, jumpPressCount = 0;
 function standingProbe() {
   const p = player.pos, r = 0.24;
@@ -2881,6 +2885,7 @@ pressBtn('btn-place',
   (dx, dy) => rotateLook(dx, dy), 20000);   // slide to turn while building
 setActionMode(actionMode); // mode-fix-v1: HUD active state on load
 pressBtn('btn-fly-up', () => flyUpHeld = true, () => flyUpHeld = false, null, 20000);
+pressBtn('btn-unstuck', () => { doUnstuck(true); }, null, null, 20000);
 pressBtn('btn-fly-down', () => flyDownHeld = true, () => flyDownHeld = false, null, 20000);
 function toggleFly() {
   player.fly = !player.fly;setCareful(false);
@@ -3438,10 +3443,21 @@ function spawnGrinch() {
   const hat = box(.62, .8, .62, 0xc62828, .12, 4.3, 0); hat.rotation.z = .28; g.add(hat);
   g.add(box(.26, .26, .26, 0xffffff, .5, 4.62, 0));          // pompom
   const sack = box(1.05, 1.25, .6, 0x8d6e63, 0, 2.2, -.78); g.add(sack); // loot sack on his back
-  const a = Math.random() * Math.PI * 2;
-  const x = Math.max(4, Math.min(L.W - 4, treePos.x + Math.sin(a) * 14));
-  const z = Math.max(4, Math.min(L.D - 4, treePos.z + Math.cos(a) * 14));
-  g.position.set(x, surfaceY(x, z), z);
+  /* stuck-fix-v2: verified spawn — >=6 blocks from the player, on a
+     free surface cell (logic pickBossSpawn); the old fixed ring could
+     drop him on top of the player / into terrain. Fallbacks keep the
+     >=6 rule: far side of the tree ring, then world spawn column. */
+  let spot = L.pickBossSpawn(getB, treePos, player.pos);
+  if (!spot) {
+    const away = Math.atan2(treePos.x - player.pos.x, treePos.z - player.pos.z);
+    for (const rad of [18, 22, 10]) {
+      const x = Math.max(4, Math.min(L.W - 4, treePos.x + Math.sin(away) * rad));
+      const z = Math.max(4, Math.min(L.D - 4, treePos.z + Math.cos(away) * rad));
+      if (Math.hypot(x - player.pos.x, z - player.pos.z) >= 6 && !collides({ x, y: surfaceY(x, z), z })) { spot = { x, y: surfaceY(x, z), z }; break; }
+    }
+  }
+  if (!spot) spot = { x: world.spawn.x, y: world.spawn.y, z: world.spawn.z };
+  g.position.set(spot.x, spot.y, spot.z);
   scene.add(g);
   const presents = [];
   for (let i = 0; i < G.presents; i++) {
@@ -4443,6 +4459,36 @@ function renderFreeShopChest(lucky){
 
 // ---- main loop -------------------------------------------------------------------
 let last = performance.now(), walkCycle = 0, hintShown = false;
+/* stuck-fix-v2: the one guaranteed exit. Embedded body: smallest
+   push-out, then the spiral rescue. Not embedded (wedged in a pocket
+   where every swept move is blocked — Mark's Grinch case): surface
+   rescue, spiral columns radius <=6, preferring the open surface.
+   Returns true when the body actually moved to open ground. */
+function doUnstuck(manual) {
+  let d = -1;
+  if (collides(player.pos)) {
+    d = L.depenetrate(getB, player.pos);
+    if (d < 0) d = L.rescuePosition(getB, player.pos);
+  }
+  if (d < 0.4) {
+    const d2 = L.rescuePosition(getB, player.pos, undefined, undefined, { surface: true });
+    if (d2 > d) d = d2;
+  }
+  if (d >= 0.4) {
+    player.vel.set(0, 0, 0); player.knock = null;
+    stuckTracker.reset();
+    toast('🛟 Unstuck — back in the open!');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+    return true;
+  }
+  if (manual) toast('🛟 Not stuck — open ground right here');
+  return false;
+}
+function setUnstuckBtn(show) {
+  if (show === unstuckBtnShown) return;
+  unstuckBtnShown = show;
+  const b = $('btn-unstuck'); if (b) b.classList.toggle('show', show);
+}
 function step(now) {
   requestAnimationFrame(step);
   if(fishTimer&&!document.hidden)fishTimer();
@@ -4602,6 +4648,31 @@ function step(now) {
     } else step._embeddedT = 0;
     if (player.vel.y < 0 && !collides(player.pos)) player.vel.y = 0;
   } else step._embeddedT = 0;
+  /* stuck-fix-v2: no-progress rescue. Intent held (move / fly up-down /
+     jump) but the body travelled <0.15 blocks in 0.8 s = wedged in a
+     pocket or capped shaft where the AABB overlaps nothing, so the
+     embed rescue above never fires. Surface rescue lifts him out;
+     the Unstuck button appears at 0.4 s (suspect) and a long-press
+     UP in fly mode (>0.6 s, no rise) triggers the same exit. */
+  {
+    const intentNow = !room && (moving || flyUpHeld || flyDownHeld || jumpHeld || !!keys.Space);
+    const st = stuckTracker.update(physDt, intentNow, player.pos);
+    setUnstuckBtn(st.suspect || collides(player.pos));
+    if (st.stuck && now > unstuckCooldownUntil) {
+      unstuckCooldownUntil = now + 4000;
+      doUnstuck(false);
+    }
+    const upHeld = player.fly && (flyUpHeld || keys.Space);
+    if (upHeld) {
+      if (!flyUpLatch) flyUpLatch = { since: now, y: player.pos.y };
+      else if (now - flyUpLatch.since > 600 && player.pos.y - flyUpLatch.y < 0.1 &&
+               now > unstuckCooldownUntil) {
+        unstuckCooldownUntil = now + 4000;
+        flyUpLatch = { since: now, y: player.pos.y };
+        doUnstuck(false);
+      }
+    } else flyUpLatch = null;
+  }
   for (const n of npcs) {
     const dx = player.pos.x - n.g.position.x, dz = player.pos.z - n.g.position.z;
     const d = Math.hypot(dx, dz);

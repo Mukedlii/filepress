@@ -167,6 +167,8 @@ canvas{display:block;touch-action:none}
 </style>
 <style>
 #btn-careful{position:fixed;left:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 234px);z-index:29;min-width:94px;min-height:44px;background:#10282de6;color:white;font:800 12px system-ui;letter-spacing:1px;border:1px solid #96c8c0;border-radius:16px;touch-action:none}
+#btn-unstuck{display:none;position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 300px);z-index:30;min-width:110px;min-height:48px;background:#b71c1ce6;color:#fff;font:800 13px system-ui;letter-spacing:1px;border:2px solid #ffcdd2;border-radius:16px;touch-action:none;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+#btn-unstuck.show{display:block}
 #btn-careful[aria-pressed=true]{background:#d7ffa2;color:#123629}
 @media(max-height:540px){#btn-careful{bottom:calc(env(safe-area-inset-bottom,0px) + 180px)}}
 </style>
@@ -225,6 +227,7 @@ canvas{display:block;touch-action:none}
   <div class="trow"><button id="tut-skip">Skip</button><button id="tut-next">Next ▶</button></div>
 </div>
 <button type="button" id="btn-careful" aria-pressed="false">SNEAK</button>
+<button type="button" id="btn-unstuck">🛟 UNSTUCK</button>
 <div id="joy"><div id="joyknob"></div></div>
 <div class="controls">
   <div class="flybtns" id="flybtns">
@@ -270,8 +273,8 @@ canvas{display:block;touch-action:none}
   <div class="sub" id="winter-hint" style="font-size:12px">Hammer → Fishing · Craft a rod and catch fish by the shore</div>
 </div>
 <audio id="soundtrack-player" preload="none" hidden></audio>
-<script src="./logic.js?v=grinch1"></script>
+<script src="./logic.js?v=stuck2"></script>
 <script src="./music.js"></script>
-<script src="./game.js?v=grinch1"></script>
+<script src="./game.js?v=stuck2"></script>
 </body>
 </html>
