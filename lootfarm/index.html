@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>LootFarm — Farm. Drop. Trade.</title>
+<meta name="description" content="LootFarm — a phone-first loot farming game. Farm, drop, trade. Items are worth gold inside the game only.">
+<meta name="theme-color" content="#12141c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="LootFarm">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="hero-line">
+      <span id="hLevel" class="badge">Lv 1</span>
+      <span class="gold">🪙 <b id="hGold">0</b></span>
+      <span class="kills">☠️ <b id="hKills">0</b></span>
+    </div>
+    <div class="xpbar"><div id="xpFill"></div><span id="xpText"></span></div>
+    <div id="boostLine" class="boost-line"></div>
+  </header>
+
+  <div id="installBar" class="hidden">
+    <span id="installText">Install LootFarm on your home screen — full-screen, works offline.</span>
+    <button id="installBtn">Install</button>
+    <button id="installClose" aria-label="Dismiss install bar">✕</button>
+  </div>
+
+  <nav id="zones"></nav>
+
+  <section id="combat">
+    <div id="enemyBox">
+      <div id="enemyArt">👹</div>
+      <div id="enemyName">Slime</div>
+      <div class="hpbar"><div id="hpFill"></div><span id="hpText"></span></div>
+      <div id="waveLine"></div>
+    </div>
+    <button id="attackBtn">⚔️ TAP TO ATTACK</button>
+    <div id="dropBanner" class="hidden"></div>
+    <div id="log"></div>
+  </section>
+
+  <nav id="tabs">
+    <button data-tab="inventory" class="tab active">🎒 Inventory <span id="invCount"></span></button>
+    <button data-tab="market" class="tab">🏪 Market</button>
+    <button data-tab="shop" class="tab">✨ Boosters</button>
+  </nav>
+
+  <section id="tab-inventory" class="tabpage">
+    <div id="equipped"></div>
+    <div id="detail"></div>
+    <div id="invGrid"></div>
+  </section>
+
+  <section id="tab-market" class="tabpage hidden">
+    <p class="note">Player-to-player market comes later. In this prototype all pre-loaded listings are sold by the <b>System</b> and are labelled as such. A 10% market fee is burned on every purchase — that gold leaves the economy for good.</p>
+    <div id="marketList"></div>
+  </section>
+
+  <section id="tab-shop" class="tabpage hidden">
+    <p class="note">Boosters can be bought with gold here to test the loop. Star prices shown are for a later round — <b>no real payment is connected.</b></p>
+    <div id="shopList"></div>
+    <div class="danger-zone">
+      <button id="resetBtn">Reset save</button>
+    </div>
+  </section>
+
+  <footer>Items are worth gold inside the game only. No tokens, no wallet, no cash-out.</footer>
+</div>
+<script src="loot.js"></script>
+<script src="game.js"></script>
+<script src="pwa.js"></script>
+</body>
+</html>
