@@ -522,7 +522,7 @@ function nearWater(){
  return false;
 }
 // Winter lights live outside the voxel data. Nothing is written to players' builds.
-let winterRoot=null,winterBoxes=[],winterDate=0,winterTick=0,treeLights=null;
+let winterRoot=null,winterBoxes=[],winterDate=0,winterTick=0,treeLights=null,treePos=null;
 function winterSpot(x,z,tree=false){
  const cx=Math.max(5,Math.min(L.W-6,Math.floor(x))),cz=Math.max(5,Math.min(L.D-6,Math.floor(z)));
  for(let r=0;r<=10;r++)for(let dx=-r;dx<=r;dx++)for(let dz=-r;dz<=r;dz++){
@@ -553,6 +553,7 @@ function packWinter(group){
 function holidayTree(){
  const g=new THREE.Group(),s=world.spawn;
  g.position.copy(winterSpot(s.x+6,s.z+5,true));
+ treePos=g.position.clone();
  g.add(box(.66,2,.66,0x71412e,0,1,0));
  for(let i=0;i<5;i++){
   const w=4.4-i*.78,y=1.6+i*.91;
@@ -3395,6 +3396,228 @@ function despawnKing(reward) {
     sfx.kingDown(); refreshAll(); save(); checkQuests();
   }
 }
+// grinch-raid-v1: giant Grinch boss steals the presents under the tree.
+let grinch = null, grinchCooldown = 25, snowballs = [], grinchBar = null;
+function grinchBarEl() {
+  if (grinchBar) return grinchBar;
+  const d = document.createElement('div');
+  d.id = 'grinchbar';
+  d.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%);width:min(430px,86vw);z-index:40;background:rgba(20,12,16,.72);border:2px solid #7bc47f;border-radius:12px;padding:6px 10px;color:#fff;font:600 13px system-ui;text-align:center;display:none';
+  d.innerHTML = '<div>🎄 THE GRINCH <span class="gb-count"></span></div><div style="height:9px;background:#3a2b2b;border-radius:5px;margin-top:4px;overflow:hidden"><div class="gb-fill" style="height:100%;width:100%;background:linear-gradient(90deg,#69f0ae,#c62828);transition:width .15s"></div></div>';
+  document.body.appendChild(d);
+  grinchBar = d; return d;
+}
+function grinchPresentMesh(i, home) {
+  const g = new THREE.Group();
+  const colour = [0xcc183f, 0x066dbb, 0x00875c, 0x953ac3, 0xe74828, 0xffb300, 0x00acc1, 0xec407a][i % 8];
+  g.add(box(.62, .5, .62, colour, 0, .25, 0));
+  g.add(box(.66, .1, .66, colour, 0, .5, 0));
+  g.add(box(.11, .52, .68, 0xffda62, 0, .26, 0), box(.68, .52, .11, 0xffda62, 0, .26, 0));
+  g.position.copy(home);
+  scene.add(g);
+  return { g, home: home.clone(), state: 'tree' };
+}
+function spawnGrinch() {
+  if (!treePos) return;
+  const G = L.GRINCH, g = new THREE.Group();
+  const green = 0x43a047, dark = 0x2e7d32;
+  g.add(box(.52, 1.15, .52, dark, -.42, .58, 0));            // legs
+  g.add(box(.52, 1.15, .52, dark, .42, .58, 0));
+  g.add(box(1.5, 1.7, .85, 0xc62828, 0, 1.95, 0));           // red coat torso
+  g.add(box(1.54, .22, .89, 0xffffff, 0, 1.18, 0));          // coat trim
+  g.add(box(.18, 1.6, .9, 0xffffff, 0, 1.98, 0));            // chest trim
+  const armL = box(.4, 1.5, .4, 0xc62828, -1.0, 2.1, 0); g.add(armL);
+  const armR = box(.4, 1.5, .4, 0xc62828, 1.0, 2.1, 0); g.add(armR);
+  g.add(box(.34, .34, .34, green, -1.0, 1.28, 0));           // hands
+  g.add(box(.34, .34, .34, green, 1.0, 1.28, 0));
+  g.add(box(.95, .95, .95, green, 0, 3.35, 0));              // head
+  g.add(box(.16, .16, .05, 0xffeb3b, -.22, 3.45, .49));      // eyes
+  g.add(box(.16, .16, .05, 0xffeb3b, .22, 3.45, .49));
+  g.add(box(.5, .1, .05, 0x1b5e20, 0, 3.12, .49));           // grin
+  g.add(box(1.0, .22, 1.0, 0xffffff, 0, 3.86, 0));           // hat trim
+  const hat = box(.62, .8, .62, 0xc62828, .12, 4.3, 0); hat.rotation.z = .28; g.add(hat);
+  g.add(box(.26, .26, .26, 0xffffff, .5, 4.62, 0));          // pompom
+  const sack = box(1.05, 1.25, .6, 0x8d6e63, 0, 2.2, -.78); g.add(sack); // loot sack on his back
+  const a = Math.random() * Math.PI * 2;
+  const x = Math.max(4, Math.min(L.W - 4, treePos.x + Math.sin(a) * 14));
+  const z = Math.max(4, Math.min(L.D - 4, treePos.z + Math.cos(a) * 14));
+  g.position.set(x, surfaceY(x, z), z);
+  scene.add(g);
+  const presents = [];
+  for (let i = 0; i < G.presents; i++) {
+    const pa = i / G.presents * Math.PI * 2 + .4, pr = 2.4 + (i % 2) * .8;
+    presents.push(grinchPresentMesh(i, new THREE.Vector3(treePos.x + Math.sin(pa) * pr, surfaceY(treePos.x + Math.sin(pa) * pr, treePos.z + Math.cos(pa) * pr), treePos.z + Math.cos(pa) * pr)));
+  }
+  let ex = treePos.x - world.spawn.x, ez = treePos.z - world.spawn.z;
+  const el = Math.hypot(ex, ez) || 1; ex /= el; ez /= el;
+  const exit = new THREE.Vector3(
+    Math.max(3, Math.min(L.W - 3, treePos.x + ex * 20)), 0,
+    Math.max(3, Math.min(L.D - 3, treePos.z + ez * 20)));
+  exit.y = surfaceY(exit.x, exit.z);
+  grinch = { g, armL, armR, sack, hp: G.hp, maxHp: G.hp, presents, exit, stolen: 0,
+    mode: 'steal', carrying: null, grabT: 0, meleeCd: 0, snowCd: 1.5, chargeCd: 3,
+    teleT: 0, chargeT: 0, chargeDir: 0, chargeHit: false, hitCd: 0, flashT: 0,
+    aggroT: 0, atkT: 0, enraged: false, barHp: -1, barTxt: '' };
+  grinchBarEl().style.display = 'block';
+  banner('🎄 THE GRINCH is here to steal Christmas!');
+  toast('Stop him before he steals all ' + G.presents + ' presents under the tree! ⚔️🎁', 4600);
+  sfx.kingDown();
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('warning');
+}
+function endGrinch(won) {
+  if (!grinch) return;
+  const b = grinch;
+  burst(b.g.position.x, b.g.position.y + 2, b.g.position.z, 0x69f0ae, 60, 6);
+  burst(b.g.position.x, b.g.position.y + 2.4, b.g.position.z, 0xffd740, 36, 4.5);
+  scene.remove(b.g);
+  for (const p of b.presents) if (p.state !== 'stolen') scene.remove(p.g);
+  if (b.carrying) scene.remove(b.carrying.g);
+  if (grinchBar) grinchBar.style.display = 'none';
+  grinch = null; grinchCooldown = won ? 180 : 240;
+  if (won) {
+    const saved = L.GRINCH.presents - b.stolen;
+    const r = L.grinchReward(saved, L.GRINCH.presents);
+    S.coins += r.coins; S.stats.grinch = (S.stats.grinch || 0) + 1;
+    if (r.crystals) addInv(20, r.crystals, true);
+    if (r.glow) addInv(14, r.glow, true);
+    banner('🎄 GRINCH DEFEATED! Christmas saved · +' + r.coins + ' 🪙');
+    toast('Presents saved: ' + saved + '/' + L.GRINCH.presents + ' · outcome: ' + L.grinchOutcome(b.stolen, L.GRINCH.presents), 4200);
+    sfx.kingDown(); refreshAll(); save(); checkQuests();
+  } else {
+    banner('💨 The Grinch stole Christmas… the presents are gone!');
+    toast('He will be back another night — be ready! ⚔️', 4200);
+    sfx.pop();
+  }
+}
+function grinchMove(b, tx, tz, speed, dt) {
+  const dx = tx - b.g.position.x, dz = tz - b.g.position.z, d = Math.hypot(dx, dz);
+  if (d > .05) {
+    b.g.position.x += dx / d * Math.min(d, speed * dt);
+    b.g.position.z += dz / d * Math.min(d, speed * dt);
+    b.g.rotation.y = Math.atan2(dx, dz);
+  }
+  b.g.position.y = surfaceY(b.g.position.x, b.g.position.z);
+  return d;
+}
+function updateGrinch(dt, now, night) {
+  const G = L.GRINCH;
+  grinchCooldown -= dt;
+  if (!grinch) {
+    if (winterRoot && treePos && night && grinchCooldown <= 0 && Math.random() < dt / 18) spawnGrinch();
+  }
+  // snowballs fly even while the boss is being resolved
+  for (let i = snowballs.length - 1; i >= 0; i--) {
+    const s = snowballs[i];
+    s.life -= dt; s.vel.y -= 6 * dt;
+    s.g.position.addScaledVector(s.vel, dt);
+    const pd = Math.hypot(player.pos.x - s.g.position.x, (player.pos.y + 1) - s.g.position.y, player.pos.z - s.g.position.z);
+    if (pd < 1.15) { damage(G.snowDmg, 'grinch', grinch ? grinch.g.position : s.g.position); burst(s.g.position.x, s.g.position.y, s.g.position.z, 0xffffff, 8, 1.6); scene.remove(s.g); snowballs.splice(i, 1); }
+    else if (s.life <= 0 || s.g.position.y < surfaceY(s.g.position.x, s.g.position.z)) { burst(s.g.position.x, s.g.position.y, s.g.position.z, 0xe1f5fe, 5, 1.1); scene.remove(s.g); snowballs.splice(i, 1); }
+  }
+  if (!grinch) return;
+  const b = grinch, bp = b.g.position;
+  const dxp = player.pos.x - bp.x, dzp = player.pos.z - bp.z;
+  const distP = Math.hypot(dxp, dzp);
+  b.meleeCd -= dt; b.snowCd -= dt; b.chargeCd -= dt; b.hitCd -= dt; b.aggroT -= dt;
+  if (b.flashT > 0) { b.flashT -= dt; if (b.flashT <= 0) b.g.traverse(o => { if (o.isMesh && o.material.emissive) o.material.emissive.setHex(0x000000); }); }
+  if (!b.enraged && L.grinchEnraged(b.hp, b.maxHp)) {
+    b.enraged = true;
+    banner('😤 THE GRINCH IS FURIOUS!');
+    toast('He is faster now — finish him! ⚔️', 3000); sfx.kingHit();
+  }
+  const cdMul = L.grinchCdMul(b.hp, b.maxHp), spMul = L.grinchSpeedMul(b.hp, b.maxHp);
+  // carried present rides on the sack
+  if (b.carrying) b.carrying.g.position.set(bp.x, bp.y + 3.1, bp.z);
+  let target = null, speed = G.speed * spMul;
+  if (b.mode === 'telegraph') {
+    b.teleT -= dt;
+    bp.x += (Math.random() - .5) * .09; bp.z += (Math.random() - .5) * .09; // charging up, shaking
+    if (b.teleT <= 0) { b.mode = 'charge'; b.chargeT = .55; b.chargeHit = false; sfx.pop(); }
+  } else if (b.mode === 'charge') {
+    b.chargeT -= dt;
+    bp.x += Math.sin(b.chargeDir) * 13 * dt; bp.z += Math.cos(b.chargeDir) * 13 * dt;
+    bp.x = Math.max(2, Math.min(L.W - 2, bp.x)); bp.z = Math.max(2, Math.min(L.D - 2, bp.z));
+    bp.y = surfaceY(bp.x, bp.z); b.g.rotation.y = b.chargeDir;
+    if (!b.chargeHit && distP < 2.3) { b.chargeHit = true; damage(G.chargeDmg, 'grinch', bp); }
+    if (b.chargeT <= 0) { b.mode = b.carrying ? 'carry' : 'steal'; b.chargeCd = G.chargeCd * cdMul; }
+  } else if (b.carrying) {
+    b.mode = 'carry';
+    const d = grinchMove(b, b.exit.x, b.exit.z, G.carrySpeed * spMul, dt);
+    if (d < 2) {
+      b.carrying.state = 'stolen'; scene.remove(b.carrying.g); b.carrying = null; b.stolen++;
+      burst(bp.x, bp.y + 2, bp.z, 0xb0bec5, 14, 2.5); sfx.pop();
+      toast('🎁 Stolen: ' + b.stolen + '/' + G.presents + ' presents!', 2200);
+      if (b.stolen >= G.presents) { endGrinch(false); return; }
+      b.mode = 'steal';
+    }
+  } else if (distP < 7 || b.aggroT > 0) {
+    // chase + fight the player
+    if (distP > G.meleeRange) grinchMove(b, player.pos.x, player.pos.z, speed, dt);
+    else b.g.rotation.y = Math.atan2(dxp, dzp);
+    if (distP <= G.meleeRange && b.meleeCd <= 0) {
+      b.meleeCd = G.meleeCd * cdMul; b.atkT = .3;
+      damage(G.meleeDmg, 'grinch', bp); sfx.pop();
+    }
+    if (distP >= G.chargeMin && distP <= G.chargeMax && b.chargeCd <= 0) {
+      b.mode = 'telegraph'; b.teleT = G.telegraph; b.chargeDir = Math.atan2(dxp, dzp);
+      toast('⚠️ The Grinch is about to CHARGE — move!', 1600); sfx.hurt();
+    }
+  } else {
+    // steal: head to the tree, grab the nearest remaining present
+    const dTree = grinchMove(b, treePos.x, treePos.z, speed, dt);
+    if (dTree < G.grabRange + 1.4) {
+      b.g.rotation.y = Math.atan2(treePos.x - bp.x, treePos.z - bp.z);
+      b.grabT += dt;
+      if (b.grabT >= G.stealTime) {
+        b.grabT = 0;
+        const p = b.presents.find(p => p.state === 'tree');
+        if (p) { p.state = 'carried'; b.carrying = p; b.mode = 'carry'; toast('🎁 The Grinch grabbed a present!', 1800); sfx.pop(); }
+      }
+    } else b.grabT = 0;
+  }
+  if (b.mode !== 'telegraph' && b.mode !== 'charge') {
+    if (distP >= G.snowMin && distP <= G.snowMax && b.snowCd <= 0) {
+      b.snowCd = G.snowCd * cdMul;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(.34, .34, .34), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      m.position.set(bp.x, bp.y + 3.2, bp.z); scene.add(m);
+      const tv = new THREE.Vector3(player.pos.x - bp.x, 0, player.pos.z - bp.z);
+      const td = tv.length() || 1; tv.multiplyScalar(16 / td); tv.y = 4.5;
+      snowballs.push({ g: m, vel: tv, life: 2.6 });
+      sfx.jump();
+    }
+    if (b.atkT > 0) { b.atkT -= dt; b.armR.rotation.x = -2.2 * Math.sin(Math.min(1, b.atkT / .3) * Math.PI); }
+    else b.armR.rotation.x = Math.sin(now * .003) * .12;
+    b.armL.rotation.x = -Math.sin(now * .003) * .12;
+    b.g.position.y += Math.abs(Math.sin(now * .006)) * .06; // stompy bob
+  }
+  // player hits the boss: MINE held, aimed, in reach (sword/bow via strikePower)
+  if ((breakHeld || keys.KeyX) && distP < reach() + 1.2 && b.hitCd <= 0) {
+    const d = lookDir();
+    const toBoss = Math.atan2(dxp, dzp);
+    let diff = Math.abs(((Math.atan2(-d.x, -d.z) - toBoss) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+    if (diff < 0.8 && clearShot(bp)) {
+      b.hp = Math.max(0, b.hp - strikePower(distP)); b.hitCd = 0.42; b.aggroT = 6;
+      sfx.kingHit(); triggerSwing(true, 0.42);
+      b.flashT = .12;
+      b.g.traverse(o => { if (o.isMesh && o.material.emissive) o.material.emissive.setHex(0x661111); });
+      burst(bp.x, bp.y + 2.2, bp.z, 0x69f0ae, 14, 3.2);
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+      if (b.carrying && Math.random() < .25) {
+        const p = b.carrying; b.carrying = null; p.state = 'tree';
+        p.g.position.copy(p.home); b.mode = 'steal';
+        toast('🎁 He dropped the present!', 1800);
+      }
+      if (b.hp <= 0) { endGrinch(true); return; }
+    }
+  }
+  // boss bar (DOM writes only on change)
+  if (grinchBar) {
+    const pct = Math.round(b.hp / b.maxHp * 100);
+    if (pct !== b.barHp) { b.barHp = pct; grinchBar.querySelector('.gb-fill').style.width = pct + '%'; }
+    const txt = '🎁 ' + (G.presents - b.stolen) + '/' + G.presents + ' safe';
+    if (txt !== b.barTxt) { b.barTxt = txt; grinchBar.querySelector('.gb-count').textContent = '· HP ' + b.hp + ' · ' + txt; }
+  }
+}
 // falling star event
 let fallStar = null, starCooldown = 35;
 function spawnStar() {
@@ -3569,6 +3792,7 @@ function updateEvents(dt, sunH, now) {
       }
     }
   }
+  updateGrinch(dt, now, night);
   // falling star
   starCooldown -= dt;
   if (!fallStar && night && starCooldown <= 0 && Math.random() < dt / 30) spawnStar();

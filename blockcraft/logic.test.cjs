@@ -56,3 +56,16 @@ console.log('PASS gameplay-v1 first60/magnet/daily-escalation');
   assert.equal(L.gearSpeedMul('Iron shovel',2),3); assert.equal(L.gearSpeedMul('Iron shovel',5),1);
   assert.equal(L.armourReduction(3),0.48); assert.equal(L.armourReduction(9),0.48); }
 console.log('PASS craft-items-v1 gear');
+// grinch-raid-v1 boss rules
+{ const G=L.GRINCH;
+  assert.equal(G.hp,60); assert.equal(G.presents,8);
+  assert.equal(L.grinchEnraged(60,60),false); assert.equal(L.grinchEnraged(19,60),false);
+  assert.equal(L.grinchEnraged(18,60),true); assert.equal(L.grinchEnraged(0,60),false);
+  assert.equal(L.grinchSpeedMul(60,60),1); assert.ok(L.grinchSpeedMul(10,60)>1.3);
+  assert.equal(L.grinchCdMul(60,60),1); assert.equal(L.grinchCdMul(10,60),0.7);
+  assert.deepEqual(L.grinchReward(8,8),{coins:470,crystals:4,glow:16});
+  assert.deepEqual(L.grinchReward(0,8),{coins:150,crystals:0,glow:0});
+  assert.equal(L.grinchReward(99,8).coins,470); // clamped
+  assert.equal(L.grinchOutcome(8,8),'lost'); assert.equal(L.grinchOutcome(3,8),'partial'); assert.equal(L.grinchOutcome(0,8),'safe');
+  assert.ok(G.meleeDmg>0&&G.snowDmg>0&&G.chargeDmg>G.meleeDmg); assert.ok(G.telegraph>=0.5); }
+console.log('PASS grinch-raid-v1 boss rules');

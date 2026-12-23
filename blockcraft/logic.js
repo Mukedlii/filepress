@@ -1247,13 +1247,26 @@
   }
   function gearDamage(weapon) { const g = GEAR.find(x => x.id === weapon); return g && g.damage ? g.damage : 1; }
   function armourReduction(tier) { return Math.min(3, Math.max(0, tier || 0)) * 0.16; }
+  // grinch-raid-v1: giant Grinch boss steals Christmas presents from the tree.
+  const GRINCH = { hp: 60, presents: 8, meleeDmg: 3, snowDmg: 2, chargeDmg: 4,
+    speed: 2.6, carrySpeed: 3.1, enrageSpeed: 1.35, meleeCd: 1.1, snowCd: 2.4,
+    chargeCd: 5, telegraph: 0.8, stealTime: 1.2, grabRange: 2.6, meleeRange: 3.4,
+    snowMin: 6, snowMax: 16, chargeMin: 5, chargeMax: 12 };
+  function grinchEnraged(hp, maxHp) { return hp > 0 && hp <= maxHp * 0.3; }
+  function grinchSpeedMul(hp, maxHp) { return grinchEnraged(hp, maxHp) ? GRINCH.enrageSpeed : 1; }
+  function grinchCdMul(hp, maxHp) { return grinchEnraged(hp, maxHp) ? 0.7 : 1; }
+  function grinchReward(saved, total) {
+    saved = Math.max(0, Math.min(total, saved));
+    return { coins: 150 + 40 * saved, crystals: Math.floor(saved / 2), glow: saved * 2 };
+  }
+  function grinchOutcome(stolen, total) { return stolen >= total ? 'lost' : stolen > 0 ? 'partial' : 'safe'; }
   function cleanMode(m) { return m === 'place' ? 'place' : 'mine'; }
   function modeVisibility(m) {
     return cleanMode(m) === 'place'
       ? { ghost: true, pickaxe: false, heldBlock: true, crack: false, outline: false }
       : { ghost: false, pickaxe: true, heldBlock: false, crack: true, outline: true };
   }
-  return { GEAR, gearSpeedMul, gearDamage, armourReduction, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
+  return { GEAR, gearSpeedMul, gearDamage, armourReduction, GRINCH, grinchEnraged, grinchSpeedMul, grinchCdMul, grinchReward, grinchOutcome, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
