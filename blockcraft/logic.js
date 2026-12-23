@@ -981,6 +981,90 @@
       }
     return best;
   }
+  /* mobmove-v1 (Mark 2026-12-23 12:37, video: "Geincsnek a mozgása
+     elég érdekes meg a szornyeknek is"): the Grinch and every mob used
+     to move by writing position.x/z toward the target and snapping
+     position.y = surfaceY(x,z) — the HIGHEST block top in the column.
+     That is why the Grinch "flew" across treetops and rooftops (the
+     column top IS the canopy), turned instantly, started/stopped at
+     full speed in one frame and stacked into other mobs. Now all of
+     them walk through the SAME swept-AABB physics as the player
+     (moveBody), driven by this pure locomotion state:
+       - gravity + ground snap (snapDown while grounded), falls are
+         real falls with a capped terminal velocity — no hovering,
+         no vertical teleports: per-tick horizontal displacement is
+         bounded by maxSpeed*dt, vertical by maxFall*dt;
+       - stepHeight 1.02 while grounded: a 1-block ledge is stepped
+         up (with a hop flag for the visual bob), anything higher
+         BLOCKS — walls/trees are never climbed, axis-separated
+         sweeps slide along them instead;
+       - heading turns at a limited rate and speed accelerates /
+         decelerates at a limited rate — no instant direction snaps;
+       - `blocked` is reported so the caller can steer around the
+         obstacle (steer offset + slide), and separationForce keeps
+         mobs from stacking into each other.
+     The body box is the mob's own (r/h), so the giant Grinch uses a
+     giant box through the identical code path. */
+  const MOB_LOCO = { turnRate: 3.6, accel: 9, maxFall: 20, stepH: 1.02, snap: 0.5 };
+  function angDiffTo(a, b) {
+    let d = (a - b) % (Math.PI * 2);
+    if (d > Math.PI) d -= Math.PI * 2;
+    if (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+  function makeMobBody(x, y, z, opts) {
+    const o = opts || {};
+    return { pos: { x, y, z }, vy: 0, heading: o.heading || 0,
+             speed: 0, grounded: true, hopT: 0,
+             r: o.r === undefined ? 0.32 : o.r, h: o.h === undefined ? 0.9 : o.h };
+  }
+  function mobStep(get, st, e) {
+    const dt = Math.max(0, Math.min(e.dt || 0, 0.05));
+    const turnRate = e.turnRate === undefined ? MOB_LOCO.turnRate : e.turnRate;
+    const accel = e.accel === undefined ? MOB_LOCO.accel : e.accel;
+    const maxSpeed = Math.max(0, e.maxSpeed || 0);
+    const want = Math.max(0, Math.min(e.wantSpeed || 0, maxSpeed));
+    if (dt > 0 && (want > 0 || e.turnInPlace) && e.wantDir !== null && e.wantDir !== undefined) {
+      const diff = angDiffTo(e.wantDir, st.heading);
+      const maxTurn = turnRate * dt;
+      st.heading += Math.max(-maxTurn, Math.min(maxTurn, diff));
+    }
+    if (dt > 0) {
+      const dv = want - st.speed, maxDv = accel * dt;
+      st.speed += Math.max(-maxDv, Math.min(maxDv, dv));
+    }
+    if (st.speed > maxSpeed) st.speed = maxSpeed; // hard clamp: per-tick bound
+    st.vy = Math.max(st.vy - GRAVITY * dt, -MOB_LOCO.maxFall);
+    const ox = st.pos.x, oz = st.pos.z;
+    const dx = Math.sin(st.heading) * st.speed * dt;
+    const dz = Math.cos(st.heading) * st.speed * dt;
+    const res = moveBody(get, st.pos, dx, st.vy * dt, dz,
+      { r: st.r, h: st.h, stepHeight: st.grounded ? MOB_LOCO.stepH : 0,
+        grounded: st.grounded, snapDown: st.grounded ? MOB_LOCO.snap : 0 });
+    if (res.onGround) { st.vy = 0; st.grounded = true; } else st.grounded = false;
+    if (res.stepped) st.hopT = 0.26; else st.hopT = Math.max(0, st.hopT - dt);
+    const moved = Math.hypot(st.pos.x - ox, st.pos.z - oz);
+    const wantH = Math.hypot(dx, dz);
+    return { moved, want: wantH, blocked: wantH > 0.001 && moved < wantH * 0.45,
+             stepped: res.stepped, onGround: res.onGround, hitX: res.hitX, hitZ: res.hitZ };
+  }
+  /* Repulsion between mobs: sum of push-away vectors from every
+     neighbour closer than minD, strongest when closest. Caller blends
+     it into the desired heading (or follows it outright when strong)
+     so mobs keep personal space instead of stacking into one cell. */
+  function separationForce(x, z, others, minD) {
+    let fx = 0, fz = 0;
+    for (const o of others) {
+      let dx = x - o.x, dz = z - o.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= minD * minD) continue;
+      if (d2 < 0.0001) { dx = 0.01; dz = 0; }
+      const d = Math.sqrt(dx * dx + dz * dz);
+      const w = (minD - d) / minD / d;
+      fx += dx * w; fz += dz * w;
+    }
+    return { x: fx, z: fz, mag: Math.hypot(fx, fz) };
+  }
   /* mech-fix-v1 (Mark 2026-12-22, vanilla-mechanics pattern, original
      art only): player constants matched to the reference pattern —
      box 0.6x1.8 (above), eye 1.62 (sneak 1.5 tall / eye 1.27),
@@ -1404,6 +1488,7 @@
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
            raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,
            sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate, rescuePosition, columnTopY, makeStuckTracker, pickBossSpawn,
+           MOB_LOCO, angDiffTo, makeMobBody, mobStep, separationForce,
            swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir,
            EYE_H, SNEAK_H, SNEAK_EYE_H, STEP_H, REACH, FOV_DEG, NEAR_PLANE, TP_CAM_DIST, WALK_SPEED, SPRINT_SPEED, SNEAK_SPEED, GRAVITY, JUMP_APEX, JUMP_VEL, fovForAspect, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });

@@ -786,4 +786,112 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
   }
   ok(L.groundSealCells(world(floor), bx, bz, 2, topY).length === 0, 'seal is a no-op on intact ground');
 }
+// ---- mobmove-v1: ground-bound mob/Grinch locomotion ----------------
+// 1) a 3-high wall is NEVER climbed, teleported or hovered over:
+//    the mob pushes against it (blocked reported), stays at floor
+//    level and outside the wall for the whole simulation.
+{
+  const get = world([...floor, ...box(15, 15, 10, 12, -5, 25)]); // 3-high wall, top y=13
+  const st = L.makeMobBody(10.5, 10, 10.5, { r: 0.32, h: 0.9 });
+  let blockedSeen = false;
+  for (let i = 0; i < 400; i++) {
+    const r = L.mobStep(get, st, { dt: 1 / 60, wantDir: Math.PI / 2, wantSpeed: 2.6, maxSpeed: 2.6 });
+    if (r.blocked) blockedSeen = true;
+    ok(!L.aabbCollides(get, st.pos, st.r, st.h), 'wall3: never inside solid, step ' + i);
+    ok(st.pos.x < 15 - st.r, 'wall3: never crossed, step ' + i + ' x=' + st.pos.x);
+    near(st.pos.y, 10, 0.01, 'wall3: stays on the floor (no climb/hover)');
+  }
+  ok(blockedSeen, 'wall3: blocked reported so the caller can steer');
+  near(st.pos.x, 15 - st.r - 0.001, 0.01, 'wall3: ends flush at the wall face');
+}
+// 2) a 1-block ledge IS stepped up (with the hop flag for the visual
+//    bob), and the mob ends up standing on top of it.
+{
+  const get = world([...floor, ...box(15, 25, 10, 10, -5, 25)]); // 1-high step, top y=11
+  const st = L.makeMobBody(10.5, 10, 10.5, { r: 0.32, h: 0.9 });
+  let hopped = false, yOnPlateau = null;
+  for (let i = 0; i < 400; i++) {
+    const r = L.mobStep(get, st, { dt: 1 / 60, wantDir: Math.PI / 2, wantSpeed: 2.6, maxSpeed: 2.6 });
+    if (r.stepped) hopped = true;
+    if (yOnPlateau === null && st.pos.x > 20) yOnPlateau = st.pos.y;
+    ok(!L.aabbCollides(get, st.pos, st.r, st.h), 'step1: never inside solid, step ' + i);
+  }
+  ok(hopped, 'step1: the 1-block step fired (hop visual)');
+  ok(yOnPlateau !== null, 'step1: walked across the ledge');
+  near(yOnPlateau, 11, 0.01, 'step1: stands on the ledge top while crossing');
+  near(st.pos.y, 10, 0.05, 'step1: drops back to the floor past the ledge (real fall, no hover)');
+}
+// 3) per-tick displacement is bounded: horizontal <= maxSpeed*dt and
+//    vertical fall <= maxFall*dt, even with a huge frame time and a
+//    cliff (no teleporting to the valley floor in one tick).
+{
+  const get = world([...box(-20, 15, 0, 9, -20, 40), ...box(16, 200, 0, 4, -20, 40)]); // plateau top y=10, cliff at x=16, lowland top y=5
+  const st = L.makeMobBody(10.5, 10, 10.5, { r: 0.32, h: 0.9 });
+  st.heading = Math.PI / 2; // already facing +x: pure translation bound
+  let px = st.pos.x, pz = st.pos.z, py = st.pos.y, fell = false;
+  for (let i = 0; i < 300; i++) {
+    const dt = i % 7 === 0 ? 0.12 : 1 / 60; // dt clamps to 0.05 inside
+    const effDt = Math.min(dt, 0.05);
+    L.mobStep(get, st, { dt, wantDir: Math.PI / 2, wantSpeed: 3, maxSpeed: 3 });
+    const dh = Math.hypot(st.pos.x - px, st.pos.z - pz);
+    ok(dh <= 3 * effDt + 1e-6, 'bound: horizontal per tick ' + dh + ' <= ' + 3 * effDt);
+    // fall speed is capped; the only extra is the <=0.5 ground-glue
+    // snap, which fires solely when ground is already within 0.5
+    // below (the same snapDown the player body uses) — never a
+    // teleport down a cliff face.
+    ok(py - st.pos.y <= L.MOB_LOCO.maxFall * effDt + L.MOB_LOCO.snap + 1e-6, 'bound: fall per tick bounded');
+    if (st.pos.y < 9.9) fell = true;
+    px = st.pos.x; pz = st.pos.z; py = st.pos.y;
+  }
+  ok(fell, 'cliff: the mob really falls (gravity), it does not hover');
+  near(st.pos.y, 5, 0.05, 'cliff: lands on the lowland floor');
+}
+// 4) no instant direction snap / instant full speed: heading turns at
+//    the capped rate and speed ramps at the capped acceleration.
+{
+  const get = world(floor);
+  const st = L.makeMobBody(10.5, 10, 10.5, {});
+  st.heading = 0;
+  const r = L.mobStep(get, st, { dt: 1 / 60, wantDir: Math.PI, wantSpeed: 3, maxSpeed: 3 });
+  ok(Math.abs(st.heading) <= L.MOB_LOCO.turnRate / 60 + 1e-9, 'turn capped per tick, heading=' + st.heading);
+  ok(st.speed <= L.MOB_LOCO.accel / 60 + 1e-9, 'accel capped per tick, speed=' + st.speed);
+  ok(r.moved <= 3 / 60 + 1e-9, 'first tick barely moves (ramps up)');
+}
+// 5) steering around a wall: with the caller's steer offset applied
+//    while blocked, the mob slides along and gets PAST the wall end
+//    without ever climbing or crossing it.
+{
+  const get = world([...floor, ...box(15, 15, 10, 12, -5, 14)]); // wall ends at z=14
+  const st = L.makeMobBody(10.5, 10, 10.5, { r: 0.32, h: 0.9 });
+  let steer = 0, steerT = 0, rounded = false;
+  for (let i = 0; i < 1500 && !rounded; i++) {
+    const r = L.mobStep(get, st, { dt: 1 / 60, wantDir: Math.PI / 2 + steer, wantSpeed: 2.6, maxSpeed: 2.6 });
+    if (r.blocked) { steer = 1.8; steerT = 0.9; }
+    if (steerT > 0) { steerT -= 1 / 60; if (steerT <= 0) steer = 0; }
+    ok(!L.aabbCollides(get, st.pos, st.r, st.h), 'steer: never inside solid, step ' + i);
+    near(st.pos.y, 10, 0.01, 'steer: stays grounded the whole way round');
+    if (st.pos.x > 17) rounded = true;
+  }
+  ok(rounded, 'steer: rounded the wall end and kept going, x=' + st.pos.x);
+}
+// 6) separation: two mobs in the same cell push apart; distant mobs
+//    feel nothing.
+{
+  const f = L.separationForce(10, 10, [{ x: 10.4, z: 10 }], 1.2);
+  ok(f.mag > 0.5 && f.x < 0, 'separation pushes away from a close neighbour');
+  const f2 = L.separationForce(10, 10, [{ x: 20, z: 20 }], 1.2);
+  ok(f2.mag === 0, 'separation is zero beyond minD');
+}
+// 7) the giant Grinch body (r=0.75, h=3.6) obeys the same rules:
+//    a 3-high wall blocks him too — big legs do not climb walls.
+{
+  const get = world([...floor, ...box(15, 15, 10, 12, -5, 25)]);
+  const st = L.makeMobBody(10.5, 10, 10.5, { r: 0.75, h: 3.6 });
+  for (let i = 0; i < 400; i++) {
+    L.mobStep(get, st, { dt: 1 / 60, wantDir: Math.PI / 2, wantSpeed: 3.1, maxSpeed: 3.1 });
+    ok(!L.aabbCollides(get, st.pos, st.r, st.h), 'grinch wall: never inside solid, step ' + i);
+    near(st.pos.y, 10, 0.01, 'grinch wall: stays grounded');
+  }
+  ok(st.pos.x < 15 - st.r, 'grinch wall: never crossed');
+}
 console.log(`collision.test.cjs: ${n} assertions passed`);

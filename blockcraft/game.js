@@ -438,7 +438,7 @@ function settlements(w){
  keep(0,1,4,24);
 }
 function enemy(kind){
- const g=new THREE.Group(),part=(...a)=>g.add(box(...a));
+ const g=new THREE.Group(),part=(...a)=>{const m=box(...a);g.add(m);return m;};
  if(kind==='Spider'){
   part(.69,.33,.79,0x382744,0,.4,0);
   for(const s of [-1,1]){
@@ -449,10 +449,12 @@ function enemy(kind){
   const c=kind==='Zombie'?0x7d9961:0xefdec0;
   part(.44,.45,.44,c,0,1.43,0);
   part(.45,.57,.28,kind==='Zombie'?0x512d55:0xb1a497,0,.94,0);
+  const legs=[]; // mobmove-v1: tagged for the speed-synced leg swing
   for(const s of [-1,1]){
    part(.09,.07,.04,0x391038,s*.1,1.45,.23);
-   part(.15,.64,.16,c,s*.14,.33,0);part(.14,.14,.56,c,s*.29,1.13,.22);
+   legs.push(part(.15,.64,.16,c,s*.14,.33,0));part(.14,.14,.56,c,s*.29,1.13,.22);
   }
+  g.userData.legs=legs;
   if(kind==='Skeleton')part(.08,.72,.08,0x9fe5ee,.29,1.38,.49);
  }
  return g;
@@ -1675,8 +1677,12 @@ function makeSheep() {
   const g = new THREE.Group();
   g.add(box(0.9, 0.6, 0.55, 0xf5f5f5, 0, 0.65, 0));
   g.add(box(0.4, 0.4, 0.4, 0x8d6e63, 0.6, 0.8, 0));
-  [[-0.3, -0.18], [0.3, -0.18], [-0.3, 0.18], [0.3, 0.18]].forEach(p =>
-    g.add(box(0.14, 0.4, 0.14, 0x6d4c41, p[0], 0.2, p[1])));
+  const legs = []; // mobmove-v1: tagged for the speed-synced leg swing
+  [[-0.3, -0.18], [0.3, -0.18], [-0.3, 0.18], [0.3, 0.18]].forEach(p => {
+    const leg = box(0.14, 0.4, 0.14, 0x6d4c41, p[0], 0.2, p[1]);
+    legs.push(leg); g.add(leg);
+  });
+  g.userData.legs = legs;
   return g;
 }
 function makePig() {
@@ -1684,8 +1690,12 @@ function makePig() {
   g.add(box(0.9, 0.55, 0.55, 0xf48fb1, 0, 0.6, 0));
   g.add(box(0.42, 0.42, 0.42, 0xf48fb1, 0.62, 0.72, 0));
   g.add(box(0.16, 0.14, 0.24, 0xec407a, 0.88, 0.68, 0));
-  [[-0.3, -0.18], [0.3, -0.18], [-0.3, 0.18], [0.3, 0.18]].forEach(p =>
-    g.add(box(0.14, 0.38, 0.14, 0xe5738f, p[0], 0.19, p[1])));
+  const legs = []; // mobmove-v1
+  [[-0.3, -0.18], [0.3, -0.18], [-0.3, 0.18], [0.3, 0.18]].forEach(p => {
+    const leg = box(0.14, 0.38, 0.14, 0xe5738f, p[0], 0.19, p[1]);
+    legs.push(leg); g.add(leg);
+  });
+  g.userData.legs = legs;
   return g;
 }
 function makeSlime() {
@@ -1727,7 +1737,9 @@ function spawnMobs() {
     g.position.set(x, surfaceY(x, z), z);
     if(kind==='wolf'){const wx=world.spawn.x+4,wz=world.spawn.z;g.position.set(wx,surfaceY(wx,wz),wz)}
     scene.add(g);
-    mobs.push({ g, kind, dir: rng() * Math.PI * 2, t: rng() * 4, hop: 0 });
+    const dir0 = rng() * Math.PI * 2; // mobmove-v1: physics body from spawn on
+    mobs.push({ g, kind, dir: dir0, t: rng() * 4, hop: 0, faceOff: -Math.PI / 2, steer: 0, steerT: 0,
+      body: L.makeMobBody(g.position.x, g.position.y, g.position.z, { r: 0.34, h: 0.8, heading: dir0 }) });
   }
   for (let i = 0; i < 5; i++) {
     const species=['Slime','Zombie','Spider','Slime','Skeleton'][i];
@@ -1738,8 +1750,53 @@ function spawnMobs() {
     g.position.set(x, surfaceY(x, z), z);
     g.visible = false; scene.add(g);
     const hp=species==='Zombie'?6:species==='Skeleton'?4:3;
-    mobs.push({ g, kind: 'slime', dir: 0, t: rng() * 2, hop: 0, hp, maxHp:hp, hitCd: 0, flashT: 0, respawnT: 0 }); // combat-fix-v1
+    const dims = species==='Slime' ? { r: 0.36, h: 0.6 } : species==='Spider' ? { r: 0.45, h: 0.7 } : { r: 0.34, h: 1.8 }; // mobmove-v1
+    mobs.push({ g, kind: 'slime', dir: 0, t: rng() * 2, hop: 0, hp, maxHp:hp, hitCd: 0, flashT: 0, respawnT: 0, faceOff: 0, steer: 0, steerT: 0,
+      body: L.makeMobBody(g.position.x, g.position.y, g.position.z, dims) }); // combat-fix-v1 + mobmove-v1
   }
+}
+/* mobmove-v1 (Mark 2026-12-23 video): mobs used to be positioned by
+   hand — x/z written toward the target, y snapped to surfaceY (the
+   column TOP), so they teleported onto treetops/roofs, turned in one
+   frame and stacked into each other. Now every mob is driven through
+   L.mobStep (the player's swept physics): ground-bound, gravity,
+   max 1-block step with a hop bob, turn/accel limits, obstacle
+   steering (a held side-offset while blocked, so it slides along the
+   wall and rounds the end) and separation from other mobs. The mesh
+   is a pure render of the body: position + heading + speed-synced
+   leg swing. */
+function driveMob(m, baseDir, wantSpeed, maxSpeed, dt, opts) {
+  opts = opts || {};
+  const b = m.body;
+  let dir = baseDir;
+  if (dir !== null && dir !== undefined && !opts.noSep) {
+    const others = [];
+    for (const o of mobs) if (o !== m && o.body && o.g.visible) others.push(o.body.pos);
+    if (grinch && grinch.body) others.push(grinch.body.pos);
+    const f = L.separationForce(b.pos.x, b.pos.z, others, opts.sepD || 1.1);
+    if (f.mag > 0.45) dir = Math.atan2(f.x, f.z);
+    else if (f.mag > 0.05) dir = Math.atan2(Math.sin(dir) + f.x * 1.6, Math.cos(dir) + f.z * 1.6);
+  }
+  if (m.steerT > 0) { m.steerT -= dt; if (m.steerT <= 0) m.steer = 0; }
+  const effDir = (dir === null || dir === undefined) ? dir : dir + (m.steer || 0);
+  const res = L.mobStep(getPhys, b, { dt, wantDir: effDir, wantSpeed, maxSpeed,
+    turnRate: opts.turnRate, accel: opts.accel, turnInPlace: opts.turnInPlace });
+  if (res.blocked) {
+    if (!m.steer) { m.steerSide = ((Math.floor(b.pos.x) + Math.floor(b.pos.z)) % 2 === 0) ? 1 : -1; m.steer = m.steerSide * 1.8; }
+    m.steerT = 0.9;
+    if (opts.onBlocked) opts.onBlocked(res);
+  }
+  m.walkPhase = (m.walkPhase || 0) + b.speed * dt * 3.6;
+  const hop = b.hopT > 0 ? Math.sin((0.26 - b.hopT) / 0.26 * Math.PI) * (opts.hopH === undefined ? 0.16 : opts.hopH) : 0;
+  m.g.position.set(b.pos.x, b.pos.y + hop, b.pos.z);
+  m.g.rotation.y = b.heading + (m.faceOff || 0);
+  const legs = m.g.userData.legs;
+  if (legs) {
+    const sw = Math.min(1, b.speed / Math.max(0.1, maxSpeed)) * 0.55;
+    const s = Math.sin(m.walkPhase) * sw;
+    for (let i = 0; i < legs.length; i++) if (legs[i]) legs[i].rotation.x = (i % 2 === 0 ? s : -s);
+  }
+  return res;
 }
 let petMesh = null, petKind = null;
 function refreshPet() {
@@ -3424,7 +3481,8 @@ function spawnKing(warden=false) {
   const z = Math.max(4, Math.min(L.D - 4, player.pos.z + Math.cos(a) * 15));
   g.position.set(x, surfaceY(x, z), z);
   scene.add(g);
-  king = { g, hp: 12, maxHp: 12, t: 0, hop: 0, dir: 0, hitCd: 0 };
+  king = { g, hp: 12, maxHp: 12, t: 0, hop: 0, dir: 0, hitCd: 0, steer: 0, steerT: 0, // mobmove-v1: physics body like every mob
+    body: L.makeMobBody(g.position.x, g.position.y, g.position.z, { r: 1.0, h: 1.9 }) };
   if(warden){king.warden=true;king.hp=king.maxHp=32;body.material.color.setHex(0x9d302a);for(const x of [-.8,.8])g.add(box(.25,1,.25,0xff8844,x,1.9,0));}
   banner(warden?'Ember Warden · 32 HP':'👑 KING SLIME appeared!');
   toast('Hold ⛏️ MINE while aiming at him to bonk him — big reward!', 4200);
@@ -3486,6 +3544,7 @@ function spawnGrinch() {
   const hat = box(.62, .8, .62, 0xc62828, .12, 4.3, 0); hat.rotation.z = .28; g.add(hat);
   g.add(box(.26, .26, .26, 0xffffff, .5, 4.62, 0));          // pompom
   const sack = box(1.05, 1.25, .6, 0x8d6e63, 0, 2.2, -.78); g.add(sack); // loot sack on his back
+  const legL = g.children[0], legR = g.children[1]; // mobmove-v1: first two boxes are the legs
   /* stuck-fix-v2: verified spawn — >=6 blocks from the player, on a
      free surface cell (logic pickBossSpawn); the old fixed ring could
      drop him on top of the player / into terrain. Fallbacks keep the
@@ -3513,10 +3572,13 @@ function spawnGrinch() {
     Math.max(3, Math.min(L.W - 3, treePos.x + ex * 20)), 0,
     Math.max(3, Math.min(L.D - 3, treePos.z + ez * 20)));
   exit.y = surfaceY(exit.x, exit.z);
-  grinch = { g, armL, armR, sack, hp: G.hp, maxHp: G.hp, presents, exit, stolen: 0,
+  grinch = { g, armL, armR, sack, legL, legR, hp: G.hp, maxHp: G.hp, presents, exit, stolen: 0,
     mode: 'steal', carrying: null, grabT: 0, meleeCd: 0, snowCd: 1.5, chargeCd: 3,
     teleT: 0, chargeT: 0, chargeDir: 0, chargeHit: false, hitCd: 0, flashT: 0,
-    aggroT: 0, atkT: 0, enraged: false, barHp: -1, barTxt: '' };
+    aggroT: 0, atkT: 0, enraged: false, barHp: -1, barTxt: '', steer: 0, steerT: 0, walkPhase: 0,
+    // mobmove-v1: giant body (r=0.75, h=3.6) through the same physics
+    body: L.makeMobBody(spot.x, spot.y, spot.z, { r: 0.75, h: 3.6, heading: Math.atan2(treePos.x - spot.x, treePos.z - spot.z) }) };
+  g.rotation.y = grinch.body.heading;
   grinchBarEl().style.display = 'block';
   banner('🎄 THE GRINCH is here to steal Christmas!');
   toast('Stop him before he steals all ' + G.presents + ' presents under the tree! ⚔️🎁', 4600);
@@ -3548,15 +3610,43 @@ function endGrinch(won) {
     sfx.pop();
   }
 }
-function grinchMove(b, tx, tz, speed, dt) {
-  const dx = tx - b.g.position.x, dz = tz - b.g.position.z, d = Math.hypot(dx, dz);
-  if (d > .05) {
-    b.g.position.x += dx / d * Math.min(d, speed * dt);
-    b.g.position.z += dz / d * Math.min(d, speed * dt);
-    b.g.rotation.y = Math.atan2(dx, dz);
+/* mobmove-v1: the Grinch walks through the same swept physics as
+   every mob (L.mobStep on his giant body) — gravity, max 1-block
+   step, no treetop/roof teleports (his old grinchMove snapped
+   y = surfaceY, the column top, which is exactly why Mark's video
+   showed him hopping across the canopy). Steering offset while
+   blocked slides him along walls; the steal route and the charge
+   are ground-bound through this same path. Returns the REMAINING
+   distance to the target after the step. */
+function syncGrinchMesh(b) {
+  const hop = b.body.hopT > 0 ? Math.sin((0.26 - b.body.hopT) / 0.26 * Math.PI) * 0.12 : 0;
+  b.g.position.set(b.body.pos.x, b.body.pos.y + hop, b.body.pos.z);
+  b.g.rotation.y = b.body.heading;
+  if (b.legL) { // leg swing synced to distance travelled, amplitude to speed
+    const s = Math.sin(b.walkPhase || 0) * Math.min(1, b.body.speed / 3) * 0.5;
+    b.legL.rotation.x = s; b.legR.rotation.x = -s;
   }
-  b.g.position.y = surfaceY(b.g.position.x, b.g.position.z);
-  return d;
+}
+function grinchMove(b, tx, tz, speed, dt) {
+  const dx = tx - b.body.pos.x, dz = tz - b.body.pos.z, d = Math.hypot(dx, dz);
+  let dir = d > .05 ? Math.atan2(dx, dz) : null;
+  if (dir !== null) { // separation from the mob crowd, same rule as mobs
+    const others = [];
+    for (const o of mobs) if (o.body && o.g.visible) others.push(o.body.pos);
+    const f = L.separationForce(b.body.pos.x, b.body.pos.z, others, 1.6);
+    if (f.mag > 0.05) dir = Math.atan2(Math.sin(dir) + f.x * 1.2, Math.cos(dir) + f.z * 1.2);
+  }
+  if (b.steerT > 0) { b.steerT -= dt; if (b.steerT <= 0) b.steer = 0; }
+  const want = d > 0.35 ? Math.min(speed, Math.max(0.7, d / Math.max(dt, 0.001))) : 0;
+  const res = L.mobStep(getPhys, b.body, { dt, wantDir: dir === null ? null : dir + (b.steer || 0),
+    wantSpeed: want, maxSpeed: speed });
+  if (res.blocked) {
+    if (!b.steer) { b.steerSide = ((Math.floor(b.body.pos.x) + Math.floor(b.body.pos.z)) % 2 === 0) ? 1 : -1; b.steer = b.steerSide * 1.8; }
+    b.steerT = 0.9;
+  }
+  b.walkPhase = (b.walkPhase || 0) + b.body.speed * dt * 2.0;
+  syncGrinchMesh(b);
+  return Math.hypot(tx - b.body.pos.x, tz - b.body.pos.z);
 }
 function updateGrinch(dt, now, night) {
   const G = L.GRINCH;
@@ -3590,15 +3680,18 @@ function updateGrinch(dt, now, night) {
   let target = null, speed = G.speed * spMul;
   if (b.mode === 'telegraph') {
     b.teleT -= dt;
+    syncGrinchMesh(b); // shake is a mesh-only jitter; the body stays put
     bp.x += (Math.random() - .5) * .09; bp.z += (Math.random() - .5) * .09; // charging up, shaking
     if (b.teleT <= 0) { b.mode = 'charge'; b.chargeT = .55; b.chargeHit = false; sfx.pop(); }
   } else if (b.mode === 'charge') {
     b.chargeT -= dt;
-    bp.x += Math.sin(b.chargeDir) * 13 * dt; bp.z += Math.cos(b.chargeDir) * 13 * dt;
-    bp.x = Math.max(2, Math.min(L.W - 2, bp.x)); bp.z = Math.max(2, Math.min(L.D - 2, bp.z));
-    bp.y = surfaceY(bp.x, bp.z); b.g.rotation.y = b.chargeDir;
+    // mobmove-v1: the charge is ground-bound too — same swept body,
+    // heading locked, high accel; a >1-block wall stops it dead.
+    const cres = L.mobStep(getPhys, b.body, { dt, wantDir: b.chargeDir, wantSpeed: 13, maxSpeed: 13, turnRate: 0.05, accel: 30 });
+    b.walkPhase = (b.walkPhase || 0) + b.body.speed * dt * 2.0;
+    syncGrinchMesh(b);
     if (!b.chargeHit && distP < 2.3) { b.chargeHit = true; damage(G.chargeDmg, 'grinch', bp); }
-    if (b.chargeT <= 0) { b.mode = b.carrying ? 'carry' : 'steal'; b.chargeCd = G.chargeCd * cdMul; }
+    if (b.chargeT <= 0 || cres.blocked) { b.mode = b.carrying ? 'carry' : 'steal'; b.chargeCd = G.chargeCd * cdMul; }
   } else if (b.carrying) {
     b.mode = 'carry';
     const d = grinchMove(b, b.exit.x, b.exit.z, G.carrySpeed * spMul, dt);
@@ -3612,7 +3705,10 @@ function updateGrinch(dt, now, night) {
   } else if (distP < 7 || b.aggroT > 0) {
     // chase + fight the player
     if (distP > G.meleeRange) grinchMove(b, player.pos.x, player.pos.z, speed, dt);
-    else b.g.rotation.y = Math.atan2(dxp, dzp);
+    else { // mobmove-v1: face the player with a capped turn, feet planted
+      L.mobStep(getPhys, b.body, { dt, wantDir: Math.atan2(dxp, dzp), wantSpeed: 0, maxSpeed: speed, turnInPlace: true });
+      syncGrinchMesh(b);
+    }
     if (distP <= G.meleeRange && b.meleeCd <= 0) {
       b.meleeCd = G.meleeCd * cdMul; b.atkT = .3;
       damage(G.meleeDmg, 'grinch', bp); sfx.pop();
@@ -3647,7 +3743,8 @@ function updateGrinch(dt, now, night) {
     if (b.atkT > 0) { b.atkT -= dt; b.armR.rotation.x = -2.2 * Math.sin(Math.min(1, b.atkT / .3) * Math.PI); }
     else b.armR.rotation.x = Math.sin(now * .003) * .12;
     b.armL.rotation.x = -Math.sin(now * .003) * .12;
-    b.g.position.y += Math.abs(Math.sin(now * .006)) * .06; // stompy bob
+    syncGrinchMesh(b); // mobmove-v1: mesh is a render of the body…
+    b.g.position.y += Math.abs(Math.sin(now * .006)) * .06 * Math.min(1, b.body.speed / 2); // …plus a stompy bob only while actually walking
   }
   // player hits the boss: MINE held, aimed, in reach (sword/bow via strikePower)
   if ((breakHeld || keys.KeyX) && distP < reach() + 1.2 && b.hitCd <= 0) {
@@ -3817,15 +3914,17 @@ function updateEvents(dt, sunH, now) {
       const dist = Math.hypot(dx, dz);
       k.t -= dt; k.hitCd -= dt;
       if (k.t <= 0) { k.t = k.warden&&k.hp<=16?.52:.95; k.hop = 1; k.dir = Math.atan2(dx, dz); }
+      if (k.hop <= 0) { // mobmove-v1: keep the body grounded between hops
+        L.mobStep(getPhys, k.body, { dt, wantDir: null, wantSpeed: 0, maxSpeed: 3.1 });
+        k.g.position.set(k.body.pos.x, k.body.pos.y, k.body.pos.z);
+      }
       if (k.hop > 0) {
         k.hop -= dt * 2.1;
         const jumpH = Math.sin(Math.max(0, k.hop) * Math.PI) * 1.5;
-        if (dist > 2.0) {
-          k.g.position.x += Math.sin(k.dir) * dt * 3.1;
-          k.g.position.z += Math.cos(k.dir) * dt * 3.1;
-        }
-        k.g.position.y = surfaceY(k.g.position.x, k.g.position.z) + jumpH;
-        k.g.rotation.y = k.dir;
+        // mobmove-v1: the hop is visual only — the body walks on the
+        // ground through swept physics, never y = surfaceY (treetops).
+        driveMob(k, k.dir, dist > 2.0 ? 3.1 : 0, 3.1, dt, { hopH: 0, noSep: true });
+        k.g.position.y = k.body.pos.y + jumpH;
         const squash = 1 + Math.sin(Math.max(0, k.hop) * Math.PI) * 0.12;
         k.g.scale.set(squash, 2 - squash, squash);
         if (dist < (k.warden?2.45:1.9) && jumpH < 0.3 && k.hitCd <= 0) {
@@ -3843,8 +3942,9 @@ function updateEvents(dt, sunH, now) {
           k.hp=Math.max(0,k.hp-strikePower(dist)); k.hitCd = 0.42;
           sfx.kingHit(); triggerSwing(true, 0.42); // swing-sync-v1
           burst(k.g.position.x, k.g.position.y + 1.6, k.g.position.z, 0x69f0ae, 16, 3.6);
-          k.g.position.x -= Math.sin(k.dir) * 0.7;
-          k.g.position.z -= Math.cos(k.dir) * 0.7;
+          L.moveBody(getPhys, k.body.pos, -Math.sin(k.dir) * 0.7, 0, -Math.cos(k.dir) * 0.7, { r: k.body.r, h: k.body.h }); // mobmove-v1: swept knockback
+          k.body.speed = 0;
+          k.g.position.set(k.body.pos.x, k.g.position.y, k.body.pos.z);
           toast((k.warden?'Ember Warden HP ':'👑 King Slime HP ') + k.hp + ' / ' + k.maxHp, 900);
           if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
           if (k.hp <= 0) despawnKing(true);
@@ -4890,8 +4990,11 @@ function step(now) {
         m.respawnT -= dt; m.g.visible = false;
         if (m.respawnT <= 0) {
           m.hp = m.maxHp;
-          m.g.position.set(8 + Math.random() * (L.W - 16), 0, 8 + Math.random() * (L.D - 16));
-          m.g.position.y = surfaceY(m.g.position.x, m.g.position.z);
+          const rx = 8 + Math.random() * (L.W - 16), rz = 8 + Math.random() * (L.D - 16);
+          const ry = L.columnTopY(getPhys, rx, rz, L.H); // mobmove-v1: body is the truth
+          m.body.pos.set(rx, ry === null ? surfaceY(rx, rz) : ry, rz);
+          m.body.vy = 0; m.body.speed = 0;
+          m.g.position.copy(m.body.pos);
         }
         continue;
       }
@@ -4903,8 +5006,11 @@ function step(now) {
         sfx.kingHit(); triggerSwing(true, 0.42); // swing-sync-v1: chop = hit cooldown
         burst(m.g.position.x, m.g.position.y + 0.5, m.g.position.z, 0x69f0ae, 14, 3.2);
         const kb = Math.max(0.4, dist);
-        m.g.position.x -= (dx / kb) * 0.55; m.g.position.z -= (dz / kb) * 0.55;
-        m.g.position.y = surfaceY(m.g.position.x, m.g.position.z);
+        // mobmove-v1: knockback is a swept push of the body — it can
+        // never shove the mob into a wall or onto a treetop.
+        L.moveBody(getPhys, m.body.pos, -(dx / kb) * 0.55, 0, -(dz / kb) * 0.55, { r: m.body.r, h: m.body.h });
+        m.body.speed = 0;
+        m.g.position.copy(m.body.pos);
         if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
         if (m.hp <= 0) {
           burst(m.g.position.x, m.g.position.y + 0.5, m.g.position.z, 0x69f0ae, 34, 4.5);
@@ -4920,21 +5026,26 @@ function step(now) {
         }
         continue;
       }
-      if (m.t <= 0) { m.t = species==='Spider'?.5:.85; m.hop = 1; m.dir = Math.atan2(dx, dz); }
-      if (m.hop > 0) {
-        m.hop -= dt * (species==='Spider'?3:2.4);
-        const jumpH = Math.sin(Math.max(0, m.hop) * Math.PI) * (species==='Slime'?.85:.13);
-        if (dist > 1.1) {
-          m.g.position.x += Math.sin(m.dir) * dt * 2.6;
-          m.g.position.z += Math.cos(m.dir) * dt * 2.6;
-        }
-        m.g.position.y = surfaceY(m.g.position.x, m.g.position.z) + jumpH;
-        m.g.rotation.y = m.dir;
-        if (dist < 1.15 && jumpH < 0.25 && Math.abs(player.pos.y-m.g.position.y)<1.5) { // bounce the player, friendly
-          if(species!=='Slime'||m.g.userData.thorn){damage(species==='Zombie'?4:3,species,m.g.position);combatUntil=performance.now()+8000;}
-          if(species==='Slime'){player.vel.y=7;sfx.pop();toast('🟢 Slime bounce!')}
-          m.g.position.x -= Math.sin(m.dir) * 2; m.g.position.z -= Math.cos(m.dir) * 2;
-        }
+      // mobmove-v1: the chase runs on the ground through real
+      // physics — gravity, max 1-block step, steering around walls.
+      // The old hop cycle wrote y = surfaceY (column top), which is
+      // what teleported mobs onto canopies and rooftops.
+      const chaseSpeed = species === 'Spider' ? 3.1 : 2.6;
+      driveMob(m, Math.atan2(dx, dz), dist > 1.1 ? chaseSpeed : 0, chaseSpeed, dt,
+        { hopH: species === 'Slime' ? 0.3 : 0.14, turnInPlace: true });
+      if (species === 'Slime' && m.flashT <= 0) { // squash synced to the travel phase
+        const sq = Math.abs(Math.sin(m.walkPhase || 0));
+        m.g.scale.set(1 + sq * 0.12, 1 - sq * 0.18, 1 + sq * 0.12);
+      }
+      const ndx = player.pos.x - m.body.pos.x, ndz = player.pos.z - m.body.pos.z;
+      const ndist = Math.hypot(ndx, ndz);
+      if (ndist < 1.15 && m.body.grounded && Math.abs(player.pos.y - m.body.pos.y) < 1.5) { // bounce the player, friendly
+        if(species!=='Slime'||m.g.userData.thorn){damage(species==='Zombie'?4:3,species,m.g.position);combatUntil=performance.now()+8000;}
+        if(species==='Slime'){player.vel.y=7;sfx.pop();toast('🟢 Slime bounce!')}
+        const kb2 = Math.max(0.4, ndist); // swept bounce-off, never into a wall
+        L.moveBody(getPhys, m.body.pos, -(ndx / kb2) * 1.2, 0, -(ndz / kb2) * 1.2, { r: m.body.r, h: m.body.h });
+        m.body.speed = 0;
+        m.g.position.copy(m.body.pos);
       }
     } else {
       // combat-fix-v1: friendly animals are protected, clearly
@@ -4951,15 +5062,14 @@ function step(now) {
       }
       m.t -= dt;
       if (m.t <= 0) { m.t = 2 + Math.random() * 3; m.dir = Math.random() * Math.PI * 2; m.walk = Math.random() < 0.75; }
-      if (m.walk) {
-        const nx = m.g.position.x + Math.sin(m.dir) * dt * 1.15;
-        const nz = m.g.position.z + Math.cos(m.dir) * dt * 1.15;
-        if (nx > 2 && nx < L.W - 2 && nz > 2 && nz < L.D - 2) {
-          m.g.position.x = nx; m.g.position.z = nz;
-          m.g.position.y = surfaceY(nx, nz) + Math.abs(Math.sin(now * 0.008 + m.dir)) * 0.06;
-        } else m.dir += Math.PI;
-        m.g.rotation.y = m.dir - Math.PI / 2;
-      }
+      // mobmove-v1: wander on the ground through real physics (the
+      // old code snapped y to the column top — animals crossed the
+      // world over treetops and roofs). Bounds still turn it around,
+      // the heading now turns at a capped rate instead of snapping.
+      const aheadX = m.body.pos.x + Math.sin(m.dir) * 1.2, aheadZ = m.body.pos.z + Math.cos(m.dir) * 1.2;
+      if (aheadX < 2 || aheadX > L.W - 2 || aheadZ < 2 || aheadZ > L.D - 2) m.dir += Math.PI;
+      driveMob(m, m.dir, m.walk ? 1.15 : 0, 1.15, dt, { hopH: 0.05,
+        onBlocked: () => { if (Math.random() < 0.02) m.dir += Math.PI * (0.6 + Math.random() * 0.6); } });
     }
   }
   // pet follows
@@ -5122,6 +5232,7 @@ if (shotMode === 'king') {
   if (king) {
     king.g.position.set(player.pos.x - Math.sin(player.yaw) * 5, 0, player.pos.z - Math.cos(player.yaw) * 5);
     king.g.position.y = surfaceY(king.g.position.x, king.g.position.z);
+    if (king.body) king.body.pos.set(king.g.position.x, king.g.position.y, king.g.position.z); // mobmove-v1: keep body in sync
     king.dir = Math.atan2(player.pos.x - king.g.position.x, player.pos.z - king.g.position.z);
     king.g.rotation.y = king.dir;
     king.t = 9999; king.hop = 0; // freeze for the screenshot
