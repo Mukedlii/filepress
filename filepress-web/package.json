@@ -1,0 +1,1 @@
+{"description":"FilePress Web — 100% client-side file converter PWA (images + PDF), Gumroad license unlock.","devDependencies":{"pdf-lib":"1.17.1","playwright-core":"^1.66.1"},"name":"filepress-web","private":true,"scripts":{"test":"node --test tests/*.test.js"},"version":"1.0.0"}
