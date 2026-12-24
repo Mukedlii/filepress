@@ -325,6 +325,7 @@ function pageHtml(p, i) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google-site-verification" content="xtQNSWxRQycvpgzCD8rIIANLw_yJxpXppKsrpI6epdU">
 <title>${meta.title}</title>
 <meta name="description" content="${meta.desc}">
 <link rel="canonical" href="${url}">
@@ -419,6 +420,7 @@ const hub = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google-site-verification" content="xtQNSWxRQycvpgzCD8rIIANLw_yJxpXppKsrpI6epdU">
 <title>All Tools — FilePress Web | Free Private Online Converters</title>
 <meta name="description" content="Every FilePress Web tool: image converters, compressors, resizers, images-to-PDF, PDF merge, split and PDF-to-image — all free and 100% in your browser.">
 <link rel="canonical" href="${BASE}/tools/">
