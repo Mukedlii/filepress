@@ -26,7 +26,7 @@
 ## Pricing
 
 - Free: 3 conversions every day, no payment details needed.
-- Day Pass: 100 Telegram Stars — unlimited conversions for 24 hours.
+- Day Pass: 50 Telegram Stars — unlimited conversions for 24 hours.
 - Power Pack: 300 Telegram Stars — 100 conversions, never expires.
 - Payment is made with Telegram Stars in Telegram's own payment sheet, inside the bot (/buy command). Passes activate instantly.
 

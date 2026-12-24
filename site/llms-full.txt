@@ -45,7 +45,7 @@
 ## Pricing and Telegram Stars payment
 
 - Free tier: 3 conversions every day, resetting daily. No payment details are ever requested for the free tier.
-- Day Pass — 100 Telegram Stars: unlimited conversions for 24 hours from purchase.
+- Day Pass — 50 Telegram Stars: unlimited conversions for 24 hours from purchase.
 - Power Pack — 300 Telegram Stars: a balance of 100 conversions that never expires.
 - How payment works: Telegram Stars are Telegram's built-in digital currency for bots. In the bot, send /buy, pick a pass, and confirm in Telegram's native payment sheet. The bot never sees or handles card details; Telegram processes the payment and the pass is credited instantly.
 - Check your remaining free conversions and pass status any time with /balance in the bot.
@@ -62,7 +62,7 @@
 ## Frequently asked questions
 
 Q: Is FilePress free?
-A: Yes — 3 conversions every day are free, with no sign-up and no payment details. Paid passes (Day Pass 100 Stars, Power Pack 300 Stars) exist for heavier use.
+A: Yes — 3 conversions every day are free, with no sign-up and no payment details. Paid passes (Day Pass 50 Stars, Power Pack 300 Stars) exist for heavier use.
 
 Q: How do I convert an iPhone HEIC photo to JPG?
 A: Open the bot, send the HEIC photo, and choose JPG. The converted JPG comes back in the chat.
