@@ -13,6 +13,16 @@ first visit (service worker caches the app shell and the vendored PDF libs).
   license key verified in-app against Gumroad's license API
   (`POST https://api.gumroad.com/v2/licenses/verify`, `increment_uses_count=false`)
 
+## SEO pages
+- `tools/generate-seo.mjs` + `tools/seo-pages.mjs` generate 46 static landing
+  pages (one per supported conversion, e.g. `/png-to-jpg/`, `/merge-pdf/`),
+  each embedding the working converter pre-set for that task, plus a
+  `/tools/` hub, `sitemap.xml` and `robots.txt`. Re-run the generator after
+  editing `index.html` or the page data; generated pages are committed.
+- Google Search Console: verify the domain property for
+  filepress-filepress-web.vercel.app and submit `sitemap.xml` (needs the
+  owner's Google login — not done automatically).
+
 ## Layout
 - `index.html`, `styles.css`, `app.js` — UI
 - `config.js` — Gumroad product permalink/id + buy URL + free quota

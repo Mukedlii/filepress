@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GIF to PDF Converter — Turn GIF Images Into a PDF</title>
+<meta name="description" content="Turn GIF images into a single PDF online for free — entirely in your browser. No uploads, no sign-up; your images never leave your device.">
+<link rel="canonical" href="https://filepress-filepress-web.vercel.app/gif-to-pdf/">
+<meta property="og:title" content="GIF to PDF Converter — Turn GIF Images Into a PDF">
+<meta property="og:description" content="Turn GIF images into a single PDF online for free — entirely in your browser. No uploads, no sign-up; your images never leave your device.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://filepress-filepress-web.vercel.app/gif-to-pdf/">
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0f6b4f">
+<link rel="icon" type="image/svg+xml" href="../icons/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/icon-192.png">
+<link rel="stylesheet" href="../styles.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"FilePress Web — Convert GIF to PDF — in your browser","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (browser)","url":"https://filepress-filepress-web.vercel.app/gif-to-pdf/","offers":{"@type":"Offer","price":"0","priceCurrency":"USD","description":"3 free conversions a day; $19 one-time lifetime unlock."}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"How are the PDF pages sized?","acceptedAnswer":{"@type":"Answer","text":"Each image becomes one page, sized to the image itself (at roughly 96 DPI), so nothing is cropped or stretched. A mix of portrait and landscape images is fine — every page keeps its own proportions."}},{"@type":"Question","name":"Do I need to install anything or create an account?","acceptedAnswer":{"@type":"Answer","text":"No installation and no sign-up. The page works in any modern browser, and you can optionally add it to your home screen so it behaves like an app — including offline."}},{"@type":"Question","name":"Is this converter really free?","acceptedAnswer":{"@type":"Answer","text":"Yes: 3 conversions a day are free, with no account, no watermark and no time limit on the files. A single one-time payment of $19 (no subscription) unlocks unlimited conversions forever."}}]}</script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="../icons/icon.svg" alt="" width="34" height="34">
+    <div>
+      <strong>FilePress Web</strong>
+      <span class="tagline">Convert files privately — in your browser</span>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span id="quotaBadge" class="badge" title="Free conversions left today"></span>
+    <button id="unlockBtn" class="btn btn-primary">Unlock lifetime — $19</button>
+  </div>
+</header>
+<main>
+  <section class="hero">
+    <h1>Convert GIF to PDF — in your browser</h1>
+    <p>Turning GIF images into a PDF is the standard way to send scans, receipts, signed forms and photo sets as one tidy document. This tool builds the PDF in your browser: every image becomes a page, in the order you list them, sized to the image so nothing is cropped.</p>
+  </section>
+<nav class="tabs" role="tablist">
+    <button class="tab active" data-tool="image">🖼️ Image convert</button>
+    <button class="tab" data-tool="img2pdf">🖼️➡️📄 Images → PDF</button>
+    <button class="tab" data-tool="merge">📄 Merge PDF</button>
+    <button class="tab" data-tool="split">✂️ Split PDF</button>
+    <button class="tab" data-tool="pdf2img">📄➡️🖼️ PDF → Images</button>
+  </nav>
+
+  <!-- IMAGE CONVERT -->
+  <section class="panel" id="tool-image">
+    <div class="drop" data-drop="image">
+      <p>Drop an image here or <label class="linklike">browse<input type="file" accept="image/*" hidden data-file="image"></label></p>
+      <p class="hint">JPG, PNG, WebP, GIF, BMP…</p>
+    </div>
+    <div class="controls">
+      <label>Convert to
+        <select id="imgFormat">
+          <option value="jpg">JPG</option>
+          <option value="png">PNG</option>
+          <option value="webp">WebP</option>
+        </select>
+      </label>
+      <label>Quality <input type="range" id="imgQuality" min="10" max="100" value="85"> <span id="imgQualityVal">85%</span></label>
+      <label>Max width (px, optional) <input type="number" id="imgMaxW" min="1" placeholder="—"></label>
+      <label>Max height (px, optional) <input type="number" id="imgMaxH" min="1" placeholder="—"></label>
+    </div>
+    <ul class="filelist" id="list-image"></ul>
+    <button class="btn btn-primary big" data-run="image">Convert image</button>
+  </section>
+
+  <!-- IMAGES TO PDF -->
+  <section class="panel hidden" id="tool-img2pdf">
+    <div class="drop" data-drop="img2pdf">
+      <p>Drop images here or <label class="linklike">browse<input type="file" accept="image/*" multiple hidden data-file="img2pdf"></label></p>
+      <p class="hint">They become pages of one PDF, in the order listed.</p>
+    </div>
+    <ul class="filelist" id="list-img2pdf"></ul>
+    <button class="btn btn-primary big" data-run="img2pdf">Make PDF</button>
+  </section>
+
+  <!-- MERGE PDF -->
+  <section class="panel hidden" id="tool-merge">
+    <div class="drop" data-drop="merge">
+      <p>Drop PDF files here or <label class="linklike">browse<input type="file" accept="application/pdf" multiple hidden data-file="merge"></label></p>
+      <p class="hint">Merged in the order listed.</p>
+    </div>
+    <ul class="filelist" id="list-merge"></ul>
+    <button class="btn btn-primary big" data-run="merge">Merge PDFs</button>
+  </section>
+
+  <!-- SPLIT PDF -->
+  <section class="panel hidden" id="tool-split">
+    <div class="drop" data-drop="split">
+      <p>Drop one PDF here or <label class="linklike">browse<input type="file" accept="application/pdf" hidden data-file="split"></label></p>
+    </div>
+    <ul class="filelist" id="list-split"></ul>
+    <div class="controls">
+      <label>Pages to extract <input type="text" id="splitRanges" placeholder="e.g. 1-3,5,8"></label>
+      <span class="hint" id="splitInfo"></span>
+    </div>
+    <button class="btn btn-primary big" data-run="split">Extract pages</button>
+  </section>
+
+  <!-- PDF TO IMAGES -->
+  <section class="panel hidden" id="tool-pdf2img">
+    <div class="drop" data-drop="pdf2img">
+      <p>Drop one PDF here or <label class="linklike">browse<input type="file" accept="application/pdf" hidden data-file="pdf2img"></label></p>
+    </div>
+    <ul class="filelist" id="list-pdf2img"></ul>
+    <div class="controls">
+      <label>Format
+        <select id="pdf2imgFormat">
+          <option value="png">PNG</option>
+          <option value="jpg">JPG</option>
+        </select>
+      </label>
+      <label>Scale <input type="number" id="pdf2imgScale" min="1" max="3" step="0.5" value="2"></label>
+    </div>
+    <button class="btn btn-primary big" data-run="pdf2img">Render pages as images</button>
+  </section>
+
+  <section id="results" class="results hidden">
+    <h2>Done ✅</h2>
+    <ul id="resultList"></ul>
+  </section>
+
+  <p id="status" class="status" role="status"></p>
+
+  
+
+  <section class="faq">
+    <h2>Why FilePress Web?</h2>
+    <ul>
+      <li><strong>Private by design:</strong> conversions run in your browser. Nothing is uploaded — check your network tab.</li>
+      <li><strong>Works offline:</strong> install it (Add to Home Screen) and convert on a plane.</li>
+      <li><strong>No subscription:</strong> free every day, or one $19 payment for unlimited lifetime use.</li>
+      <li><strong>From the FilePress family:</strong> also on Telegram as @FilePressConvert_bot.</li>
+    </ul>
+  </section>
+
+  <section class="faq">
+    <h2>How it works</h2>
+    <ol>
+      <li>Drop one or more images into the box above, or click “browse” to pick them.</li>
+      <li>Each image becomes one page of the PDF, in the order listed. Remove any file with the ✕ button.</li>
+      <li>Click “Make PDF” and save the finished document.</li>
+    </ol>
+    <p>The finished PDF downloads straight from this page. Because everything runs locally, even personal documents — contracts, ID scans, medical forms — never touch a server.</p>
+    <p>Privacy is the whole point of this tool. The file you drop in never leaves your device: there is no upload, no cloud processing and no account. Everything happens locally in your browser, which you can verify in your browser’s network tab — after the page loads, converting a file produces no network traffic at all.</p>
+    <h2>Frequently asked questions</h2>
+    <h3>How are the PDF pages sized?</h3>
+    <p>Each image becomes one page, sized to the image itself (at roughly 96 DPI), so nothing is cropped or stretched. A mix of portrait and landscape images is fine — every page keeps its own proportions.</p>
+    <h3>Do I need to install anything or create an account?</h3>
+    <p>No installation and no sign-up. The page works in any modern browser, and you can optionally add it to your home screen so it behaves like an app — including offline.</p>
+    <h3>Is this converter really free?</h3>
+    <p>Yes: 3 conversions a day are free, with no account, no watermark and no time limit on the files. A single one-time payment of $19 (no subscription) unlocks unlimited conversions forever.</p>
+    <h2>More free tools</h2>
+    <ul>
+      <li><a href="../images-to-pdf/">Images to PDF</a></li>
+      <li><a href="../image-to-pdf/">An image to PDF</a></li>
+      <li><a href="../jpg-to-pdf/">JPG to PDF</a></li>
+      <li><a href="../png-to-pdf/">PNG to PDF</a></li>
+      <li><a href="../webp-to-pdf/">WebP to PDF</a></li>
+      <li><a href="../bmp-to-pdf/">BMP to PDF</a></li>
+      <li><a href="../tools/">All FilePress Web tools</a></li>
+      <li><a href="../">FilePress Web — the full converter</a></li>
+    </ul>
+    <p>Free: 3 conversions a day. <a href="https://mukedliii.gumroad.com/l/eftqe" target="_blank" rel="noopener">Unlock unlimited conversions forever for a one-time $19 on Gumroad</a> — no subscription.</p>
+  </section>
+</main>
+<footer>
+  <p>FilePress Web — files are processed locally in your browser and are never sent anywhere.</p>
+</footer>
+<div id="unlockModal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <button class="modal-close" id="unlockClose" aria-label="Close">×</button>
+    <h2>Unlock FilePress Web — lifetime</h2>
+    <p id="unlockText">You've used today's 3 free conversions.</p>
+    <p>One payment of <strong>$19</strong> unlocks unlimited conversions forever — no subscription.</p>
+    <a id="buyLink" class="btn btn-primary big" href="#" target="_blank" rel="noopener">Buy on Gumroad — $19</a>
+    <hr>
+    <p>Already bought? Enter your Gumroad license key:</p>
+    <input type="text" id="licenseKey" placeholder="XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX" autocomplete="off">
+    <button id="activateBtn" class="btn">Activate</button>
+    <p id="licenseMsg" class="status"></p>
+  </div>
+</div>
+<script src="../config.js"></script>
+<script src="../vendor/pdf-lib.min.js"></script>
+<script src="../vendor/pdf.min.js"></script>
+<script src="../lib/quota.js"></script>
+<script src="../lib/license.js"></script>
+<script src="../lib/plan.js"></script>
+<script src="../lib/pdfops.js"></script>
+<script src="../lib/imgops.js"></script>
+<script src="../app.js"></script>
+<script>
+(function () {
+  var preset = {"tool":"img2pdf"};
+  var tab = document.querySelector('.tab[data-tool="' + preset.tool + '"]');
+  if (tab) tab.click();
+  if (preset.imgFormat) document.querySelector('#imgFormat').value = preset.imgFormat;
+  if (preset.quality) {
+    var q = document.querySelector('#imgQuality');
+    q.value = preset.quality;
+    q.dispatchEvent(new Event('input'));
+  }
+  if (preset.pdf2imgFormat) document.querySelector('#pdf2imgFormat').value = preset.pdf2imgFormat;
+  if (preset.focusSize) {
+    var w = document.querySelector('#imgMaxW');
+    if (w) w.placeholder = 'e.g. 800';
+    var h = document.querySelector('#imgMaxH');
+    if (h) h.placeholder = 'e.g. 600';
+  }
+})();
+</script>
+</body>
+</html>

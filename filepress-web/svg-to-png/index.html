@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SVG to PNG Converter — Free, Private, No Upload | FilePress Web</title>
+<meta name="description" content="Convert SVG to PNG online for free, 100% in your browser. Your file never leaves your device — no upload, no sign-up. Works offline.">
+<link rel="canonical" href="https://filepress-filepress-web.vercel.app/svg-to-png/">
+<meta property="og:title" content="SVG to PNG Converter — Free, Private, No Upload | FilePress Web">
+<meta property="og:description" content="Convert SVG to PNG online for free, 100% in your browser. Your file never leaves your device — no upload, no sign-up. Works offline.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://filepress-filepress-web.vercel.app/svg-to-png/">
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#0f6b4f">
+<link rel="icon" type="image/svg+xml" href="../icons/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/icon-192.png">
+<link rel="stylesheet" href="../styles.css">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"FilePress Web — Convert SVG to PNG — right in your browser","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (browser)","url":"https://filepress-filepress-web.vercel.app/svg-to-png/","offers":{"@type":"Offer","price":"0","priceCurrency":"USD","description":"3 free conversions a day; $19 one-time lifetime unlock."}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Does converting SVG to PNG lose quality?","acceptedAnswer":{"@type":"Answer","text":"No. PNG is lossless, so converting SVG to PNG keeps the decoded picture pixel-for-pixel. Note the file will usually get bigger, not smaller — PNG trades size for exactness. Because SVG is a vector format, the output is rendered at the SVG’s own pixel size; give the SVG a large width/height if you need a big raster image."}},{"@type":"Question","name":"Are my files uploaded to a server?","acceptedAnswer":{"@type":"Answer","text":"No. FilePress Web runs 100% in your browser. The file is read, converted and saved on your own device — nothing is uploaded, and the tool keeps working offline after the first load."}},{"@type":"Question","name":"Is there a file size limit?","acceptedAnswer":{"@type":"Answer","text":"There is no server limit, because there is no server. The only limit is your device’s memory — typical photos and documents convert in a second or two."}}]}</script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img src="../icons/icon.svg" alt="" width="34" height="34">
+    <div>
+      <strong>FilePress Web</strong>
+      <span class="tagline">Convert files privately — in your browser</span>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span id="quotaBadge" class="badge" title="Free conversions left today"></span>
+    <button id="unlockBtn" class="btn btn-primary">Unlock lifetime — $19</button>
+  </div>
+</header>
+<main>
+  <section class="hero">
+    <h1>Convert SVG to PNG — right in your browser</h1>
+    <p>This free SVG to PNG converter changes your file’s format right in your browser. SVG is a vector format that describes shapes with code instead of pixels, and it is commonly used for logos, icons, and illustrations that must stay sharp at any size. PNG, on the other hand, is a lossless format that keeps every pixel exact and supports transparency — the format people pick for screenshots, logos, and graphics with sharp edges or transparent backgrounds.</p>
+  </section>
+<nav class="tabs" role="tablist">
+    <button class="tab active" data-tool="image">🖼️ Image convert</button>
+    <button class="tab" data-tool="img2pdf">🖼️➡️📄 Images → PDF</button>
+    <button class="tab" data-tool="merge">📄 Merge PDF</button>
+    <button class="tab" data-tool="split">✂️ Split PDF</button>
+    <button class="tab" data-tool="pdf2img">📄➡️🖼️ PDF → Images</button>
+  </nav>
+
+  <!-- IMAGE CONVERT -->
+  <section class="panel" id="tool-image">
+    <div class="drop" data-drop="image">
+      <p>Drop an image here or <label class="linklike">browse<input type="file" accept="image/*" hidden data-file="image"></label></p>
+      <p class="hint">JPG, PNG, WebP, GIF, BMP…</p>
+    </div>
+    <div class="controls">
+      <label>Convert to
+        <select id="imgFormat">
+          <option value="jpg">JPG</option>
+          <option value="png">PNG</option>
+          <option value="webp">WebP</option>
+        </select>
+      </label>
+      <label>Quality <input type="range" id="imgQuality" min="10" max="100" value="85"> <span id="imgQualityVal">85%</span></label>
+      <label>Max width (px, optional) <input type="number" id="imgMaxW" min="1" placeholder="—"></label>
+      <label>Max height (px, optional) <input type="number" id="imgMaxH" min="1" placeholder="—"></label>
+    </div>
+    <ul class="filelist" id="list-image"></ul>
+    <button class="btn btn-primary big" data-run="image">Convert image</button>
+  </section>
+
+  <!-- IMAGES TO PDF -->
+  <section class="panel hidden" id="tool-img2pdf">
+    <div class="drop" data-drop="img2pdf">
+      <p>Drop images here or <label class="linklike">browse<input type="file" accept="image/*" multiple hidden data-file="img2pdf"></label></p>
+      <p class="hint">They become pages of one PDF, in the order listed.</p>
+    </div>
+    <ul class="filelist" id="list-img2pdf"></ul>
+    <button class="btn btn-primary big" data-run="img2pdf">Make PDF</button>
+  </section>
+
+  <!-- MERGE PDF -->
+  <section class="panel hidden" id="tool-merge">
+    <div class="drop" data-drop="merge">
+      <p>Drop PDF files here or <label class="linklike">browse<input type="file" accept="application/pdf" multiple hidden data-file="merge"></label></p>
+      <p class="hint">Merged in the order listed.</p>
+    </div>
+    <ul class="filelist" id="list-merge"></ul>
+    <button class="btn btn-primary big" data-run="merge">Merge PDFs</button>
+  </section>
+
+  <!-- SPLIT PDF -->
+  <section class="panel hidden" id="tool-split">
+    <div class="drop" data-drop="split">
+      <p>Drop one PDF here or <label class="linklike">browse<input type="file" accept="application/pdf" hidden data-file="split"></label></p>
+    </div>
+    <ul class="filelist" id="list-split"></ul>
+    <div class="controls">
+      <label>Pages to extract <input type="text" id="splitRanges" placeholder="e.g. 1-3,5,8"></label>
+      <span class="hint" id="splitInfo"></span>
+    </div>
+    <button class="btn btn-primary big" data-run="split">Extract pages</button>
+  </section>
+
+  <!-- PDF TO IMAGES -->
+  <section class="panel hidden" id="tool-pdf2img">
+    <div class="drop" data-drop="pdf2img">
+      <p>Drop one PDF here or <label class="linklike">browse<input type="file" accept="application/pdf" hidden data-file="pdf2img"></label></p>
+    </div>
+    <ul class="filelist" id="list-pdf2img"></ul>
+    <div class="controls">
+      <label>Format
+        <select id="pdf2imgFormat">
+          <option value="png">PNG</option>
+          <option value="jpg">JPG</option>
+        </select>
+      </label>
+      <label>Scale <input type="number" id="pdf2imgScale" min="1" max="3" step="0.5" value="2"></label>
+    </div>
+    <button class="btn btn-primary big" data-run="pdf2img">Render pages as images</button>
+  </section>
+
+  <section id="results" class="results hidden">
+    <h2>Done ✅</h2>
+    <ul id="resultList"></ul>
+  </section>
+
+  <p id="status" class="status" role="status"></p>
+
+  
+
+  <section class="faq">
+    <h2>Why FilePress Web?</h2>
+    <ul>
+      <li><strong>Private by design:</strong> conversions run in your browser. Nothing is uploaded — check your network tab.</li>
+      <li><strong>Works offline:</strong> install it (Add to Home Screen) and convert on a plane.</li>
+      <li><strong>No subscription:</strong> free every day, or one $19 payment for unlimited lifetime use.</li>
+      <li><strong>From the FilePress family:</strong> also on Telegram as @FilePressConvert_bot.</li>
+    </ul>
+  </section>
+
+  <section class="faq">
+    <h2>How it works</h2>
+    <ol>
+      <li>Drop your SVG file into the box above, or click “browse” to pick it.</li>
+      <li>The output format is already set to PNG. You can still adjust quality, or set a maximum width/height to shrink the image while converting.</li>
+      <li>Click “Convert image” and save the result — the new file is created on your device.</li>
+    </ol>
+    <p>People convert SVG to PNG when the file has to fit a tool, a website or an inbox that prefers PNG, or when lossless compression and an alpha channel for transparency matters more than what SVG offers. Whatever your reason, the conversion itself takes a second or two and the result downloads straight from this page.</p>
+    <p>Most online converters make you upload your file to a stranger’s server. FilePress Web is different: the conversion runs entirely in this browser tab, using JavaScript. Your file is read, converted and saved on your own device — it is never uploaded anywhere, and there is no server that could keep a copy. You can even load this page, go offline, and convert away.</p>
+    <h2>Frequently asked questions</h2>
+    <h3>Does converting SVG to PNG lose quality?</h3>
+    <p>No. PNG is lossless, so converting SVG to PNG keeps the decoded picture pixel-for-pixel. Note the file will usually get bigger, not smaller — PNG trades size for exactness. Because SVG is a vector format, the output is rendered at the SVG’s own pixel size; give the SVG a large width/height if you need a big raster image.</p>
+    <h3>Are my files uploaded to a server?</h3>
+    <p>No. FilePress Web runs 100% in your browser. The file is read, converted and saved on your own device — nothing is uploaded, and the tool keeps working offline after the first load.</p>
+    <h3>Is there a file size limit?</h3>
+    <p>There is no server limit, because there is no server. The only limit is your device’s memory — typical photos and documents convert in a second or two.</p>
+    <h2>More free tools</h2>
+    <ul>
+      <li><a href="../png-to-jpg/">PNG to JPG</a></li>
+      <li><a href="../png-to-webp/">PNG to WebP</a></li>
+      <li><a href="../jpg-to-png/">JPG to PNG</a></li>
+      <li><a href="../jpg-to-webp/">JPG to WebP</a></li>
+      <li><a href="../webp-to-jpg/">WebP to JPG</a></li>
+      <li><a href="../webp-to-png/">WebP to PNG</a></li>
+      <li><a href="../tools/">All FilePress Web tools</a></li>
+      <li><a href="../">FilePress Web — the full converter</a></li>
+    </ul>
+    <p>Free: 3 conversions a day. <a href="https://mukedliii.gumroad.com/l/eftqe" target="_blank" rel="noopener">Unlock unlimited conversions forever for a one-time $19 on Gumroad</a> — no subscription.</p>
+  </section>
+</main>
+<footer>
+  <p>FilePress Web — files are processed locally in your browser and are never sent anywhere.</p>
+</footer>
+<div id="unlockModal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <button class="modal-close" id="unlockClose" aria-label="Close">×</button>
+    <h2>Unlock FilePress Web — lifetime</h2>
+    <p id="unlockText">You've used today's 3 free conversions.</p>
+    <p>One payment of <strong>$19</strong> unlocks unlimited conversions forever — no subscription.</p>
+    <a id="buyLink" class="btn btn-primary big" href="#" target="_blank" rel="noopener">Buy on Gumroad — $19</a>
+    <hr>
+    <p>Already bought? Enter your Gumroad license key:</p>
+    <input type="text" id="licenseKey" placeholder="XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX" autocomplete="off">
+    <button id="activateBtn" class="btn">Activate</button>
+    <p id="licenseMsg" class="status"></p>
+  </div>
+</div>
+<script src="../config.js"></script>
+<script src="../vendor/pdf-lib.min.js"></script>
+<script src="../vendor/pdf.min.js"></script>
+<script src="../lib/quota.js"></script>
+<script src="../lib/license.js"></script>
+<script src="../lib/plan.js"></script>
+<script src="../lib/pdfops.js"></script>
+<script src="../lib/imgops.js"></script>
+<script src="../app.js"></script>
+<script>
+(function () {
+  var preset = {"tool":"image","imgFormat":"png"};
+  var tab = document.querySelector('.tab[data-tool="' + preset.tool + '"]');
+  if (tab) tab.click();
+  if (preset.imgFormat) document.querySelector('#imgFormat').value = preset.imgFormat;
+  if (preset.quality) {
+    var q = document.querySelector('#imgQuality');
+    q.value = preset.quality;
+    q.dispatchEvent(new Event('input'));
+  }
+  if (preset.pdf2imgFormat) document.querySelector('#pdf2imgFormat').value = preset.pdf2imgFormat;
+  if (preset.focusSize) {
+    var w = document.querySelector('#imgMaxW');
+    if (w) w.placeholder = 'e.g. 800';
+    var h = document.querySelector('#imgMaxH');
+    if (h) h.placeholder = 'e.g. 600';
+  }
+})();
+</script>
+</body>
+</html>

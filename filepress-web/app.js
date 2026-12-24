@@ -158,7 +158,7 @@
     const file = state.files.pdf2img[0];
     if (!file) return setStatus('Choose a PDF first.', true);
     if (!window.pdfjsLib) throw new Error('PDF renderer failed to load');
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.min.js';
     const buf = await file.arrayBuffer();
     const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
     const format = $('#pdf2imgFormat').value;
@@ -228,6 +228,6 @@
   refreshQuotaBadge();
 
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(() => { /* offline support is a bonus */ });
+    navigator.serviceWorker.register('/sw.js').catch(() => { /* offline support is a bonus */ });
   }
 })();
