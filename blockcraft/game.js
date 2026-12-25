@@ -4358,6 +4358,7 @@ function renderProfile() {
   const name=document.createElement('input');name.id='profile-name';name.type='text';name.maxLength=24;name.value=S.playerName||'';name.placeholder='Explorer';name.autocomplete='off';profile.appendChild(name);
   const hint=document.createElement('p');hint.textContent='Visible to other players. Use a nickname, not your personal name.';profile.appendChild(hint);
   if(playerTag){const tag=document.createElement('p');tag.textContent='Player tag'+' · #'+playerTag.toUpperCase();profile.appendChild(tag)}
+  if(playersTotal!==null){const total=document.createElement('p');total.textContent='Players total · '+playersTotal;profile.appendChild(total)}
   const label=document.createElement('label');label.textContent='Skin tone';profile.appendChild(label);
   const tones=document.createElement('div');tones.className='profile-tones';
   for(const [id,color] of Object.entries(L.APPEARANCES)){
@@ -4424,6 +4425,19 @@ try {
   const start=tg?.initDataUnsafe?.start_param||new URLSearchParams(location.search).get('tgWebAppStartParam')||'';
   if(/^gift_[A-Z0-9]{12}$/i.test(start))giftPrefill=start.slice(5).toUpperCase();
 }catch(e){}
+// ---- Player counter: one signed check-in per game start -------------------
+let playersTotal=null;
+async function trackPlayer(){
+  if(!inTelegram)return;
+  try{
+    const response=await fetch('./api/players',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
+      body:JSON.stringify({initData:tg.initData}),signal:AbortSignal.timeout(10000)});
+    if(!response.ok)return;
+    const data=await response.json();
+    if(Number.isSafeInteger(data.players)){playersTotal=data.players;
+      if($('sheet-profile').classList.contains('open'))renderProfile();}
+  }catch(e){/* counter is best-effort; the game never waits on it */}
+}
 async function eventRequest(action,extra={}) {
   if(!inTelegram)throw Error('Open BlockCraft in Telegram');
   const response=await fetch('./api/events',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',
@@ -5277,7 +5291,7 @@ if (shotMode === 'mining') {
   }
 }
 referralInit();
-mpConnect(); mpPill(); initWardrobeCloud(); syncEvents();
+mpConnect(); mpPill(); initWardrobeCloud(); syncEvents(); trackPlayer();
 if(giftPrefill){shopTab='events';renderShop();openSheet('sheet-shop');}
 requestAnimationFrame(step);
 
