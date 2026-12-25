@@ -5,6 +5,10 @@ converts files in chat and charges for heavy use in **Telegram Stars**
 (Telegram's native in-app currency — no payment provider, no checkout
 pages, no cards).
 
+**Try it live:**
+- Telegram bot: [@FilePressConvert_bot](https://t.me/FilePressConvert_bot)
+- Web version (100% in-browser, files never leave your device): [FilePress Web](https://filepress-filepress-web.vercel.app) — free 3 conversions/day, one-time $19 lifetime unlock on [Gumroad](https://mukedliii.gumroad.com/l/eftqe)
+
 ## What it does
 
 Send a file, tap a button, get the result back:
@@ -22,7 +26,7 @@ conversion at a time per user, temp files are always deleted.
 ## Pricing (Telegram Stars)
 
 - **Free:** 3 conversions per user per day.
-- **Day Pass — 100 ⭐:** unlimited conversions for 24 hours.
+- **Day Pass — 50 ⭐:** unlimited conversions for 24 hours.
 - **Power Pack — 300 ⭐:** 100 conversions, never expires.
 
 Quota order: Day Pass → Power Pack credits → daily free slots. A failed
@@ -45,20 +49,16 @@ ledger column), so a re-delivered payment update can never credit twice.
 
 ## Setup
 
-Everything is built and the service is already installed and running in
-"waiting for token" mode. One human step remains:
+The bot is **live** as [@FilePressConvert_bot](https://t.me/FilePressConvert_bot) — just open it and send a file. The notes below are for running your own instance.
 
-### Create the bot (4 steps, ~2 minutes, in Telegram)
+### Create your own bot (4 steps, ~2 minutes, in Telegram)
 
 1. Open **@BotFather** in Telegram and send `/newbot`.
-2. Name it: **FilePress** (display name). Username: **`FilePressConvertBot`**
-   (must end in `bot`; if taken, try `FilePressFilesBot` or similar and
-   note the final username).
-3. BotFather replies with a token that looks like
-   `123456789:AA...` — copy it.
+2. Pick a display name and a username ending in `bot`.
+3. BotFather replies with a token — copy it.
 4. Paste it into `filepress.env` in this folder, after
-   `TELEGRAM_BOT_TOKEN=` (nothing else to change, no restart needed —
-   the running service picks it up within ~30 seconds).
+`TELEGRAM_BOT_TOKEN=` (never commit the token); the running service picks
+   it up within ~30 seconds).
 
 Optional but recommended in BotFather: `/setdescription` and
 `/setabouttext` — "Send me a file (image, PDF, video) and I'll convert
