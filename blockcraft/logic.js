@@ -609,29 +609,128 @@
         waterfall = { x: wf.x + 0.5, y: wf.h, z: wf.z + 1.5 };
       }
     }
-    // spawn: highest-ish flat spot near centre above sea
-    let spawn = { x: W / 2, y: 20, z: D / 2 };
-    let best = 1e9;
-    for (let z = 14; z < D - 14; z++) for (let x = 14; x < W - 14; x++) {
+    // spawn-fix-v1 (2026-12-26, Mark playtest: "induláskor leesik a
+    // gödörbe, nehéz kijönni"): the old picker took the dry column
+    // nearest the centre with NO flatness check. On this steep fbm
+    // terrain the 5x5 around the chosen spawn varied by up to 3
+    // blocks (measured: seed 777 spawn h=13, neighbour h=10; seed 42
+    // spread 3), so the player started on a knoll edge, dropped into
+    // a dip, and with a ~1.5-block jump could not climb a 2-3 block
+    // wall back out. Ported from the tested fix in the old work copy
+    // and tuned to this codebase: village + cave are already
+    // generated above, so the pad check also rejects structure blocks
+    // in the r=3 ring (the ring clamp below must never cut a hut) and
+    // requires a sealed surface (no cave hollow under the pad).
+    // Fix: require a genuinely flat, dry, sealed 5x5 pad, flatten it,
+    // clamp the r=3 ring to a <=1-block step, and compute spawn.y from
+    // the FINAL block data (surfaceY), not the pre-edit height map.
+    const isLiq = b => b === 17 || b === 27;
+    const padOk = (x, z) => {
       const h = heights[z * W + x];
-      if (h <= SEA) continue;
-      let treeNear = false;
-      for (let dx = -2; dx <= 2 && !treeNear; dx++) for (let dz = -2; dz <= 2; dz++)
-        for (let y = h + 1; y <= h + 3; y++)
-          if (data[idx(x + dx, y, z + dz)] === 5) treeNear = true;
-      if (treeNear) continue;
-      // avoid spawning inside village huts / structures
-      let structureNear = false;
-      for (let dx = -3; dx <= 3 && !structureNear; dx++) for (let dz = -3; dz <= 3; dz++)
-        for (let y = h + 1; y <= h + 4; y++) {
-          const b = data[idx(x + dx, y, z + dz)];
-          if (b === 7 || b === 9 || b === 30) structureNear = true;
+      if (h <= SEA + 1 || h > H - 8) return false;
+      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+        const px = x + dx, pz = z + dz, ph = heights[pz * W + px];
+        if (Math.abs(ph - h) > 1 || ph <= SEA) return false;
+        // sealed surface: solid top + 2 below (no cave carve / hollow)
+        if (!isSolidId(data[idx(px, ph, pz)])) return false;
+        if (!isSolidId(data[idx(px, ph - 1, pz)]) || !isSolidId(data[idx(px, ph - 2, pz)])) return false;
+        // no tree trunks or village structure blocks in/above the pad
+        for (let y = ph + 1; y <= ph + 3; y++) {
+          const b = data[idx(px, y, pz)];
+          if (b === 5 || b === 7 || b === 9 || b === 30) return false;
         }
-      if (structureNear) continue;
+      }
+      // no village structures in the r=3 ring either (ring clamp zone)
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) <= 2) continue;
+        const px = x + dx, pz = z + dz, ph = heights[pz * W + px];
+        for (let y = ph + 1; y <= ph + 4; y++) {
+          const b = data[idx(px, y, pz)];
+          if (b === 7 || b === 9 || b === 30) return false;
+        }
+      }
+      // no water/lava within r=3 near surface level
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+        const px = x + dx, pz = z + dz, ph = heights[pz * W + px];
+        for (let y = ph - 1; y <= ph + 2; y++)
+          if (inBounds(px, y, pz) && isLiq(data[idx(px, y, pz)])) return false;
+      }
+      return true;
+    };
+    let cand = null, best = 1e9;
+    for (let z = 14; z < D - 14; z++) for (let x = 14; x < W - 14; x++) {
+      if (!padOk(x, z)) continue;
+      const h = heights[z * W + x];
       const score = Math.abs(x - W / 2) + Math.abs(z - D / 2) + (data[idx(x, h, z)] === 1 ? 0 : 60);
-      if (score < best) { best = score; spawn = { x: x + 0.5, y: h + 2, z: z + 0.5 }; }
+      if (score < best) { best = score; cand = { x, z, h }; }
     }
+    if (!cand) { // fallback: nearest dry column; the seal below still makes it safe
+      let b2 = 1e9;
+      for (let z = 14; z < D - 14; z++) for (let x = 14; x < W - 14; x++) {
+        const h = heights[z * W + x];
+        if (h <= SEA) continue;
+        const s = Math.abs(x - W / 2) + Math.abs(z - D / 2);
+        if (s < b2) { b2 = s; cand = { x, z, h }; }
+      }
+      if (!cand) cand = { x: W >> 1, z: D >> 1, h: heights[(D >> 1) * W + (W >> 1)] };
+    }
+    const padH = cand.h;
+    // clamp the r=3 ring to at most a 1-block step from the pad height,
+    // so stepping off the pad never drops the player into a pit
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) <= 2) continue;
+      const px = cand.x + dx, pz = cand.z + dz;
+      if (!inBounds(px, 0, pz)) continue;
+      const ph = heights[pz * W + px];
+      if (ph > padH + 1) {
+        const topB = data[idx(px, ph, pz)];
+        for (let y = padH + 2; y <= ph; y++) data[idx(px, y, pz)] = 0;
+        if (!isSolidId(data[idx(px, padH + 1, pz)])) data[idx(px, padH + 1, pz)] = topB || 1;
+        heights[pz * W + px] = padH + 1;
+      } else if (ph < padH - 1 && ph > 0) {
+        for (let y = ph + 1; y <= padH - 1; y++) data[idx(px, y, pz)] = (y === padH - 1) ? 1 : 2;
+        heights[pz * W + px] = padH - 1;
+      }
+    }
+    const spawn = { x: cand.x + 0.5, z: cand.z + 0.5, y: padH + 1,
+                    pad: { x: cand.x, z: cand.z, h: padH, r: 2 } };
+    sealSpawnPad(data, spawn);
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++)
+      heights[(cand.z + dz) * W + (cand.x + dx)] = padH;
+    spawn.y = surfaceY(data, cand.x, cand.z) + 1; // feet on the real surface
     return { data, heights, spawn, seed, kind, cave, chests, village, waterfall };
+  }
+
+  /* spawn-fix-v1: highest solid block in a column (isSolidId already
+     excludes liquids and passable decor) — the real surface a player
+     stands on in the FINAL data (after edits), or -1 when the column
+     has no solid block. */
+  function surfaceY(data, x, z) {
+    if (!inBounds(x, 0, z)) return -1;
+    for (let y = H - 1; y >= 0; y--)
+      if (isSolidId(data[idx(x, y, z)])) return y;
+    return -1;
+  }
+
+  /* spawn-fix-v1: force the spawn pad back to a flat, sealed, clear
+     state in `data`. Idempotent; game.js calls it AFTER applyEdits so
+     a saved/shared world can never leave a mined pit at spawn. Fills
+     the top 3 layers solid, levels every pad column to pad.h and
+     clears 4 blocks of headroom (trees, leaves, placed blocks). */
+  function sealSpawnPad(data, spawn) {
+    if (!spawn || !spawn.pad) return data;
+    const cx = spawn.pad.x, cz = spawn.pad.z, padH = spawn.pad.h, r = spawn.pad.r || 2;
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+      const px = cx + dx, pz = cz + dz;
+      if (!inBounds(px, 0, pz)) continue;
+      const topB = data[idx(px, padH, pz)];
+      data[idx(px, padH, pz)] = isSolidId(topB) ? topB : 1;
+      if (!isSolidId(data[idx(px, padH - 1, pz)])) data[idx(px, padH - 1, pz)] = 2;
+      if (!isSolidId(data[idx(px, padH - 2, pz)])) data[idx(px, padH - 2, pz)] = 3;
+      const clearTop = Math.min(H - 1, padH + 4);
+      for (let y = padH + 1; y <= clearTop; y++) data[idx(px, y, pz)] = 0;
+    }
+    return data;
   }
 
   function applyEdits(data, edits) {
@@ -1486,6 +1585,7 @@
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
+           surfaceY, sealSpawnPad,
            raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,
            sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate, rescuePosition, columnTopY, makeStuckTracker, pickBossSpawn,
            MOB_LOCO, angDiffTo, makeMobBody, mobStep, separationForce,

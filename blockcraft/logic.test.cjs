@@ -69,3 +69,39 @@ console.log('PASS craft-items-v1 gear');
   assert.equal(L.grinchOutcome(8,8),'lost'); assert.equal(L.grinchOutcome(3,8),'partial'); assert.equal(L.grinchOutcome(0,8),'safe');
   assert.ok(G.meleeDmg>0&&G.snowDmg>0&&G.chargeDmg>G.meleeDmg); assert.ok(G.telegraph>=0.5); }
 console.log('PASS grinch-raid-v1 boss rules');
+
+// spawn-fix-v1 (2026-12-26): spawn pad flat/sealed/dry, ring <=1 step,
+// spawn.y from final data, saved-edit pit resealed
+{ const seeds=[1,42,777,123,2026,7,99,12345,555,31337,20261220,8];
+  for(const seed of seeds){
+    for(const kind of ['meadow','sky']){
+      const w=L.generateWorld(seed,kind);
+      assert.ok(w.spawn.pad, `pad exists seed=${seed} ${kind}`);
+      const {x:cx,z:cz,h:padH,r}=w.spawn.pad;
+      assert.equal(w.spawn.y, padH+1, `spawn.y on surface seed=${seed} ${kind}`);
+      assert.ok(L.isSolidId(w.data[L.idx(cx,padH,cz)]), `spawn ground solid seed=${seed} ${kind}`);
+      assert.equal(w.data[L.idx(cx,padH+1,cz)],0); assert.equal(w.data[L.idx(cx,padH+2,cz)],0);
+      for(let dz=-r;dz<=r;dz++)for(let dx=-r;dx<=r;dx++){
+        const px=cx+dx,pz=cz+dz;
+        assert.equal(w.heights[pz*L.W+px], padH, `pad flat seed=${seed} ${kind} at ${px},${pz}`);
+        for(let y=padH-2;y<=padH;y++) assert.ok(L.isSolidId(w.data[L.idx(px,y,pz)]), `pad sealed seed=${seed} ${kind}`);
+        for(let y=padH+1;y<=padH+4;y++) assert.equal(w.data[L.idx(px,y,pz)],0, `pad clear seed=${seed} ${kind}`);
+      }
+      // ring r=3: surface within 1 block of pad height (or water at/below sea is out of pad zone by construction in meadow; sky edge may drop)
+      if(kind==='meadow') for(let dz=-3;dz<=3;dz++)for(let dx=-3;dx<=3;dx++){
+        if(Math.max(Math.abs(dx),Math.abs(dz))<=r) continue;
+        const px=cx+dx,pz=cz+dz, sy=w.heights[pz*L.W+px];
+        assert.ok(Math.abs(sy-padH)<=1, `ring step seed=${seed} at ${px},${pz}: ${sy} vs pad ${padH}`);
+      }
+    }
+  }
+  // saved edit digs a pit in the pad -> sealSpawnPad restores it
+  const w=L.generateWorld(20261220,'meadow'); const {x:cx,z:cz,h:padH}=w.spawn.pad;
+  const edits={}; for(let dz=-2;dz<=2;dz++)for(let dx=-2;dx<=2;dx++)for(let y=padH-2;y<=padH;y++) edits[`${cx+dx},${y},${cz+dz}`]=0;
+  L.applyEdits(w.data, edits);
+  assert.notEqual(L.surfaceY(w.data,cx,cz), padH);
+  L.sealSpawnPad(w.data, w.spawn);
+  assert.equal(L.surfaceY(w.data,cx,cz), padH);
+  assert.equal(w.spawn.y, padH+1);
+  console.log('PASS spawn-fix-v1 pad/seal/reseal (12 seeds x meadow+sky)');
+}

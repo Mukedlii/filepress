@@ -1241,6 +1241,13 @@ function getB(x, y, z) {
 }
 function setB(x, y, z, id, record) {
   if (!L.inBounds(x, y, z)) return;
+  /* spawn-fix-v1: the spawn pad is protected — no mining or placing
+     inside it, so the start/respawn point can never become a pit.
+     (Direct world.data writes by world-gen/seal code are unaffected.) */
+  if (world && world.spawn && world.spawn.pad) {
+    const pd = world.spawn.pad;
+    if (Math.abs(x - pd.x) <= pd.r && Math.abs(z - pd.z) <= pd.r) return;
+  }
   world.data[L.idx(x, y, z)] = id;
   if (record !== false) {
     const w = S.worlds[S.worldKind];
@@ -1399,8 +1406,20 @@ function loadWorld(kind) {
   else L.applyEdits(world.data, w.edits);
   shadows();renderHotbar();
   if (kind === 'meadow' && !S.mpOff) L.applyEdits(world.data, mpSharedEdits);
+  /* spawn-fix-v1: saved/shared edits may have mined a pit at spawn in a
+     previous session — always reseal the pad AFTER edits, then take
+     spawn.y from the surface measured in the final block data. */
+  if (kind !== 'realm') {
+    L.sealSpawnPad(world.data, world.spawn);
+    const sy = L.surfaceY(world.data, Math.floor(world.spawn.x), Math.floor(world.spawn.z));
+    if (sy >= 0) world.spawn.y = sy + 1;
+  }
   rebuildMesh();
   player.pos.set(world.spawn.x, world.spawn.y, world.spawn.z);
+  if (world.village) { // start facing the village / open view, not a wall
+    player.yaw = Math.atan2(-(world.village.x - world.spawn.x), -(world.village.z - world.spawn.z));
+    player.pitch = -0.12;
+  }
   player.vel.set(0, 0, 0);
   mpPill();spawnMobs();showBed();controls();rebuildWinter();refreshHUD();
   spawnNPCs();
@@ -2757,7 +2776,7 @@ function placeBlock() {
 
 // ---- input -------------------------------------------------------------------
 const keys = {};
-addEventListener('keydown', e => { if(e.target?.matches?.('input,textarea,select,[contenteditable]')||document.querySelector('.sheet.open'))return; keys[e.code] = true; if(e.code==='KeyC'&&!e.repeat&&!player.fly)setCareful(!careful); if (e.code === 'KeyF') toggleFly(); if (e.code === 'KeyV') toggleCam(); });
+addEventListener('keydown', e => { if(e.target?.matches?.('input,textarea,select,[contenteditable]')||document.querySelector('.sheet.open'))return; keys[e.code] = true; if(e.code==='KeyC'&&!e.repeat&&!player.fly)setCareful(!careful); if (e.code === 'KeyF') toggleFly(); if (e.code === 'KeyV') toggleCam(); if (e.code === 'KeyR' && !e.repeat) respawnToSpawn(); });
 addEventListener('keyup', e => keys[e.code] = false);
 let joyVec = { x: 0, y: 0 }, joyId = null, sprinting = false, lastJoyTap = 0;
 const joy = $('joy'), knob = $('joyknob');
@@ -4622,6 +4641,18 @@ let last = performance.now(), walkCycle = 0, hintShown = false;
    where every swept move is blocked — Mark's Grinch case): surface
    rescue, spiral columns radius <=6, preferring the open surface.
    Returns true when the body actually moved to open ground. */
+/* spawn-fix-v1: free, no-penalty rescue to the (sealed) spawn pad —
+   the guaranteed exit when the local surface rescue cannot find open
+   ground within its spiral (deep pit, pocket cave). */
+function respawnToSpawn() {
+  if (!world || !world.spawn) return false;
+  const sy = L.surfaceY(world.data, Math.floor(world.spawn.x), Math.floor(world.spawn.z));
+  player.pos.set(world.spawn.x, (sy >= 0 ? sy + 1 : world.spawn.y) + 0.02, world.spawn.z);
+  player.vel.set(0, 0, 0); player.knock = null;
+  stuckTracker.reset();
+  toast('🆘 Back to spawn — no penalty');
+  return true;
+}
 function doUnstuck(manual) {
   let d = -1;
   if (collides(player.pos)) {
@@ -4639,6 +4670,9 @@ function doUnstuck(manual) {
     if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
     return true;
   }
+  /* spawn-fix-v1: local rescue found nothing — fall back to the
+     guaranteed spawn-pad exit instead of leaving the player wedged. */
+  if (!manual || collides(player.pos)) return respawnToSpawn();
   if (manual) toast('🛟 Not stuck — open ground right here');
   return false;
 }
