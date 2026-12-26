@@ -2971,7 +2971,7 @@ function tryJump() {
   const grounded = player.onGround || standingProbe() ||
     performance.now() - lastGroundAt < 250;
   if (!grounded || player.vel.y > 3) return false;
-  player.vel.y = L.JUMP_VEL; player.onGround = false; jumpBufferUntil = 0; // mech-fix-v1 jump apex ~1.25
+  player.vel.y = L.JUMP_VEL; player.onGround = false; jumpBufferUntil = 0; // audit-fix-v1 jump apex ~1.45
   lastGroundAt = 0;
   if (typeof step !== 'undefined') step._jumpDip = 0.09;
   sfx.jump();
@@ -4959,7 +4959,7 @@ function step(now) {
   const hit = targetBlock();
   if ((breakHeld || keys.KeyX) && hit && L.BLOCKS[hit.id].hard !== Infinity)
     swingPeriodCur = L.swingPeriod(miningSpeedMul(hit.id));
-  advanceSwing(dt);
+  advanceSwing(physDt); // audit-fix-v1: real-time swing pace (physDt, cap 0.12) — the visual dt cap (0.05) made mining/combat swings run in slow motion below 20 fps while movement stayed real-time
   step._targetDist = hit ? hit.dist : undefined; // mech-fix-v1 tool clearance
   if (hit && actionMode === 'mine') {
     highlight.visible = true;

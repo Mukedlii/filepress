@@ -327,7 +327,7 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
   ok(L.TP_CAM_DIST === 4.0, 'third-person boom 4.0');
   ok(L.WALK_SPEED === 5.4 && L.SPRINT_SPEED === 8.91 && L.SNEAK_SPEED === 2.1,
      'walk/sprint/sneak speeds');
-  near(L.JUMP_VEL * L.JUMP_VEL / (2 * L.GRAVITY), 1.25, 1e-9, 'jump apex 1.25');
+  near(L.JUMP_VEL * L.JUMP_VEL / (2 * L.GRAVITY), 1.45, 1e-9, 'jump apex 1.45');
   ok(L.fovForAspect(16 / 9, false) === 70, 'landscape FOV 70');
   ok(L.fovForAspect(390 / 844, false) > 70 && L.fovForAspect(390 / 844, false) <= 84,
      'portrait FOV widened, capped: ' + L.fovForAspect(390 / 844, false).toFixed(1));

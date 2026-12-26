@@ -378,6 +378,27 @@
       }
       heights[z * W + x] = h;
     }
+    /* pit-fill-v1 (audit 2026-12-26): the raw fbm heightmap occasionally
+       leaves 1-wide vertical shafts — a dry column 2+ blocks below ALL
+       four neighbours (measured: 6 in the live seed, 5 of them 3-5 deep).
+       A player who falls in cannot jump out (apex < 2) and must dig or
+       use the rescue. Raise any such dry column to one step below its
+       lowest neighbour, iterated so clusters flatten too. Dry land only:
+       river/lake beds (h <= SEA+1) and the sky dome are untouched, and
+       this runs before cave/village/chest placement, so carved features
+       are unaffected. */
+    if (kind !== 'sky') {
+      for (let pass = 0; pass < 3; pass++) {
+        let changed = false;
+        for (let z = 2; z < D - 2; z++) for (let x = 2; x < W - 2; x++) {
+          const i = z * W + x, h = heights[i];
+          if (h <= SEA + 1) continue;
+          const minN = Math.min(heights[i - 1], heights[i + 1], heights[i - W], heights[i + W]);
+          if (minN - h >= 2) { heights[i] = minN - 1; changed = true; }
+        }
+        if (!changed) break;
+      }
+    }
     for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
       const h = heights[z * W + x];
       if (h <= 0) continue;
@@ -638,6 +659,22 @@
         for (let y = ph + 1; y <= ph + 3; y++) {
           const b = data[idx(px, y, pz)];
           if (b === 5 || b === 7 || b === 9 || b === 30) return false;
+        }
+        // audit-fix-v1: no canopy over the pad either — leaves up to +6
+        // (a tree just outside the pad otherwise fills the first screen)
+        for (let y = ph + 1; y <= ph + 6; y++) {
+          const b = data[idx(px, y, pz)];
+          if (b === 6 || b === 21 || b === 22) return false;
+        }
+      }
+      // audit-fix-v1: no trunks/canopy in the r=3 ring — a canopy reaches
+      // 2 blocks sideways from its trunk, so a ring tree hangs over spawn
+      for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) <= 2) continue;
+        const px = x + dx, pz = z + dz, ph = heights[pz * W + px];
+        for (let y = ph + 1; y <= ph + 6; y++) {
+          const b = data[idx(px, y, pz)];
+          if (b === 5 || b === 6 || b === 21 || b === 22) return false;
         }
       }
       // no village structures in the r=3 ring either (ring clamp zone)
@@ -1175,8 +1212,8 @@
   const STEP_H = 0.6, REACH = 4.5, FOV_DEG = 70, NEAR_PLANE = 0.05;
   const TP_CAM_DIST = 4.0;
   const WALK_SPEED = 5.4, SPRINT_SPEED = 8.91, SNEAK_SPEED = 2.1; // gameplay-v1: pre-mech mobile feel (5.4 / x1.65 sprint / 2.1 sneak)
-  const GRAVITY = 26, JUMP_APEX = 1.25;
-  const JUMP_VEL = Math.sqrt(2 * GRAVITY * JUMP_APEX); // ~8.06, apex 1.25
+  const GRAVITY = 26, JUMP_APEX = 1.45;
+  const JUMP_VEL = Math.sqrt(2 * GRAVITY * JUMP_APEX); // ~8.68, apex 1.45 (audit-fix-v1: 1.25 measured only ~1.15 in-game — 1-block ledge climbs felt like coin flips on a phone; 1.45 keeps 2-block walls unjumpable but makes the 1-block climb reliable)
   function fovForAspect(aspect, sprinting) {
     const a = Math.min(2.4, Math.max(0.3, Number(aspect) || 0.46));
     // 70 vertical in landscape; portrait widens (cap 84) so the

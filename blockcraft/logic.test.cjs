@@ -105,3 +105,17 @@ console.log('PASS grinch-raid-v1 boss rules');
   assert.equal(w.spawn.y, padH+1);
   console.log('PASS spawn-fix-v1 pad/seal/reseal (12 seeds x meadow+sky)');
 }
+
+// pit-fill-v1 (audit 2026-12-26): no 1-wide dry trap shafts in generated
+// meadow worlds — every dry column is at most 1 below its lowest neighbour
+{ for(const seed of [20261220,777,42,1,12345,9,2026,31337]){
+    const w=L.generateWorld(seed,'meadow'); let traps=0;
+    for(let z=4;z<L.D-4;z++)for(let x=4;x<L.W-4;x++){
+      const h=w.heights[z*L.W+x]; if(h<=11) continue; // dry land only (SEA=10)
+      const minN=Math.min(w.heights[z*L.W+x-1],w.heights[z*L.W+x+1],w.heights[(z-1)*L.W+x],w.heights[(z+1)*L.W+x]);
+      if(minN-h>=2) traps++;
+    }
+    assert.equal(traps,0,`trap shafts seed=${seed}`);
+  }
+  console.log('PASS pit-fill-v1 no trap shafts (8 seeds)');
+}
