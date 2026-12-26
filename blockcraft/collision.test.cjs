@@ -894,4 +894,113 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
   }
   ok(st.pos.x < 15 - st.r, 'grinch wall: never crossed');
 }
+// 8) void-fix-v1 (Mark 2026-12-26 20:06: bunny-hopping he fell into
+//    the void AGAIN after audit-fix). Root cause proven by faithful
+//    sims of the game loop: the swept AABB never tunnels inside the
+//    world (0 falls through floors / 1-thick placed platforms at
+//    10-60 fps), but the world had NO border — hopping exploration
+//    crosses the square rim and falls into nothing, and the only
+//    guard was a y<-6 teleport after a long dark fall. These tests
+//    pin the three fix layers: border wall, void guard, pit rescue.
+{
+  // a) borderGet: outside the square (body heights) reads as solid,
+  //    inside / above H / below 0 it delegates to the raw getter.
+  const raw = world(box(0, 111, 0, 9, 0, 111)); // flat slab, top y=10
+  const bg = L.borderGet(raw);
+  ok(bg(-1, 12, 50) === 3 && bg(112, 12, 50) === 3 && bg(50, 12, -1) === 3 && bg(50, 12, 112) === 3,
+     'border: outside cells are solid at body height');
+  ok(bg(50, 12, 50) === 0 && bg(-1, 40, 50) === 0 && bg(-1, -3, 50) === 0,
+     'border: delegates inside the world, above H and below 0');
+  // b) the swept body stops flush at the world face, never crosses,
+  //    at walk/sprint/fly/fall speeds and frame times.
+  for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [30, 0.12]]) {
+    const pos = { x: 110.5, y: 10, z: 56.5 };
+    for (let i = 0; i < 200; i++) {
+      L.sweepAxis(bg, pos, 'x', speed * dt);
+      ok(pos.x + L.PLAYER_R <= L.W + 1e-9, `border wall: body never crosses, speed=${speed} dt=${dt} step=${i}`);
+    }
+    near(pos.x, L.W - L.PLAYER_R - 0.001, 0.002, 'border wall: flush at the world face');
+  }
+  // c) voidTarget: null above y=0; in the void it returns the safe
+  //    ground when free, 'spawn' when the safe spot is occupied.
+  const empty = world([]);
+  ok(L.voidTarget(empty, { x: 5, y: 3, z: 5 }, null) === null, 'void: no trigger above y=0');
+  const vt = L.voidTarget(empty, { x: 5, y: -2, z: 5 }, { x: 7, y: 10, z: 7 });
+  ok(vt && vt.x === 7 && vt.y === 10 && vt.z === 7, 'void: returns last safe ground');
+  const blocked = world(box(7, 7, 10, 12, 7, 7));
+  ok(L.voidTarget(blocked, { x: 5, y: -2, z: 5 }, { x: 7.5, y: 10, z: 7.5 }) === 'spawn',
+     'void: occupied safe spot falls back to spawn');
+  // d) inPit: a dug 2+ deep 1-wide shaft traps (rim >=2 above feet,
+  //    jump apex ~1.38); open ground and a 1-deep dip do not.
+  const pitW = world([...box(0, 30, 0, 9, 0, 30)]); // floor top y=10
+  ok(!L.inPit(pitW, { x: 15.5, y: 10, z: 15.5 }), 'pit: open ground is not a pit');
+  const shaft = world([...box(0, 30, 0, 9, 0, 30), ...box(15, 15, 10, 10, 15, 15)]); // 1-wide, rim 11
+  ok(!L.inPit(shaft, { x: 15.5, y: 10, z: 15.5 }), 'pit: 1-deep dip is escapable, not a pit');
+  const deep = world([...box(0, 30, 0, 9, 0, 30), ...box(14, 16, 10, 11, 14, 14), ...box(14, 16, 10, 11, 16, 16),
+                      ...box(14, 14, 10, 11, 15, 15), ...box(16, 16, 10, 11, 15, 15)]); // rim 12 around (15,15)
+  ok(L.inPit(deep, { x: 15.5, y: 10, z: 15.5 }), 'pit: 2-deep shaft is a pit');
+  // e) tracker net displacement: hopping in place completes a window
+  //    with net < 0.15 (the pit-rescue signal) while the path-based
+  //    stuck flag stays false (unchanged legacy behaviour); walking
+  //    completes windows with large net.
+  const trp = L.makeStuckTracker();
+  let pitSignal = false, legacyStuck = false;
+  const hp = { x: 15.5, y: 10, z: 15.5 };
+  for (let i = 0; i < 300; i++) {
+    hp.y = 10 + Math.abs(Math.sin(i * 0.3)) * 1.2;
+    const s = trp.update(1 / 60, true, hp);
+    if (s.windowDone && s.netH < 0.15) pitSignal = true;
+    if (s.stuck) legacyStuck = true;
+  }
+  ok(pitSignal, 'tracker: hopping in place yields windowDone with net < 0.15');
+  ok(!legacyStuck, 'tracker: path-based stuck still never fires while hopping');
+  const trw = L.makeStuckTracker();
+  let walkNet = 0;
+  const wk = { x: 5, y: 10, z: 5 };
+  for (let i = 0; i < 300; i++) { wk.x += 0.09; const s = trw.update(1 / 60, true, wk); if (s.windowDone) walkNet = s.netH; }
+  ok(walkNet > 2, 'tracker: walking yields large net displacement');
+  // f) full game-loop sweep (mirrors game.js: substeps <=0.02,
+  //    border physics, substep void guard, safe-ground tracking):
+  //    bunny-hop exploration of the REAL generated worlds at every
+  //    frame rate — the body never leaves the square and never ends
+  //    a frame below y=0; void rescues may fire (sky island edges).
+  for (const kind of ['meadow', 'sky']) {
+    for (const fps of [60, 30, 20, 15, 10]) {
+      const w = L.generateWorld(20261220, kind);
+      const get = L.borderGet((x, y, z) => L.inBounds(x, y, z) ? w.data[L.idx(x, y, z)] : 0);
+      const pos = { x: w.spawn.x, y: w.spawn.y, z: w.spawn.z };
+      let velY = 0, onGround = false, lastSafe = { ...pos }, rescues = 0;
+      let rngS = kind === 'meadow' ? 99 : 7;
+      const rnd = () => { rngS |= 0; rngS = rngS + 0x6D2B79F5 | 0; let t = Math.imul(rngS ^ rngS >>> 15, 1 | rngS); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+      let dir = rnd() * Math.PI * 2;
+      for (let f = 0; f < 7500; f++) {
+        if (rnd() < 0.01) dir = rnd() * Math.PI * 2;
+        const sp = rnd() < 0.3 ? L.SPRINT_SPEED : L.WALK_SPEED;
+        const physDt = Math.min(0.12, 1 / fps);
+        const steps = Math.max(1, Math.ceil(physDt / 0.02));
+        for (let i = 0; i < steps; i++) {
+          const dt = physDt / steps;
+          velY = Math.max(-42, velY - L.GRAVITY * dt);
+          if (onGround && velY <= 3) velY = L.JUMP_VEL;
+          const mv = L.moveBody(get, pos, Math.sin(dir) * sp * dt, velY * dt, Math.cos(dir) * sp * dt,
+            { grounded: onGround, stepHeight: L.STEP_H, snapDown: onGround && velY <= 0 ? 0.55 : 0 });
+          onGround = mv.onGround; if (mv.hitY) velY = 0;
+          if (pos.y < 0) {
+            const vt2 = L.voidTarget(get, pos, lastSafe);
+            if (vt2 && vt2 !== 'spawn') { pos.x = vt2.x; pos.y = vt2.y + 0.02; pos.z = vt2.z; }
+            else { pos.x = w.spawn.x; pos.y = w.spawn.y; pos.z = w.spawn.z; }
+            velY = 0; rescues++;
+            break;
+          }
+          if (onGround) lastSafe = { x: pos.x, y: pos.y, z: pos.z };
+        }
+        ok(pos.x >= L.PLAYER_R - 1e-6 && pos.x <= L.W - L.PLAYER_R + 1e-6 &&
+           pos.z >= L.PLAYER_R - 1e-6 && pos.z <= L.D - L.PLAYER_R + 1e-6,
+           `void sweep ${kind}@${fps}: body stays inside the world, frame ${f} pos=${pos.x.toFixed(2)},${pos.z.toFixed(2)}`);
+        ok(pos.y >= 0, `void sweep ${kind}@${fps}: never below y=0 after a frame, frame ${f} y=${pos.y.toFixed(2)}`);
+      }
+      if (kind === 'meadow') ok(rescues === 0, `void sweep meadow@${fps}: border prevents every void fall (rescues=${rescues})`);
+    }
+  }
+}
 console.log(`collision.test.cjs: ${n} assertions passed`);

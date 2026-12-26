@@ -1076,20 +1076,88 @@
      suspect at 0.4 s lets the game show the Unstuck button early. */
   function makeStuckTracker(opts) {
     const o = Object.assign({ window: 0.8, suspect: 0.4, pathEps: 0.15 }, opts || {});
-    let t = 0, path = 0, last = null, sus = false;
+    let t = 0, path = 0, last = null, start = null, sus = false;
     return {
       update(dt, intent, pos) {
-        if (!intent || !pos) { t = 0; path = 0; last = null; sus = false; return { stuck: false, suspect: false, t: 0, path: 0 }; }
+        if (!intent || !pos) { t = 0; path = 0; last = null; start = null; sus = false; return { stuck: false, suspect: false, t: 0, path: 0, net: 0, netH: 0, windowDone: false }; }
         if (last) path += Math.hypot(pos.x - last.x, pos.y - last.y, pos.z - last.z);
         last = { x: pos.x, y: pos.y, z: pos.z };
+        if (!start) start = { x: pos.x, y: pos.y, z: pos.z };
+        const net = Math.hypot(pos.x - start.x, pos.y - start.y, pos.z - start.z);
+        /* netH: horizontal-only net. The pit-rescue signal must use
+           this, not net: a hop lasts ~0.67 s against the 0.8 s window,
+           so a hopping player's 3D net is phase-dependent (up to the
+           full apex) even when he never leaves the shaft. Horizontal
+           net is ~0 in a shaft and large for any real travel. */
+        const netH = Math.hypot(pos.x - start.x, pos.z - start.z);
         t += dt;
         sus = t >= o.suspect && path < o.pathEps;
-        let stuck = false;
-        if (t >= o.window) { stuck = path < o.pathEps; t = 0; path = 0; sus = false; }
-        return { stuck, suspect: sus, t, path };
+        let stuck = false, windowDone = false;
+        if (t >= o.window) { stuck = path < o.pathEps; windowDone = true; t = 0; path = 0; sus = false; start = null; }
+        return { stuck, suspect: sus, t, path, net, netH, windowDone };
       },
-      reset() { t = 0; path = 0; last = null; sus = false; }
+      reset() { t = 0; path = 0; last = null; start = null; sus = false; }
     };
+  }
+  /* void-fix-v1 (Mark 2026-12-26 20:06, audit-fix után: „Ugráltam a
+     blokkokon és beestem megint a semmibe"): the world had NO border
+     and the only void protection was a y<-6 teleport that let the
+     player fall ~7 blocks BELOW the world through empty darkness
+     first. Faithful physics sims of the game loop reproduced it:
+     bunny-hopping exploration crosses the square rim (heights only
+     rise for 5 columns, nothing stops the body) and falls into the
+     void at every frame rate (1-4 events / 2 min in the meadow),
+     while the swept AABB itself never tunnels inside the world
+     (0 falls through floors / placed 1-thick platforms, 10-60 fps).
+     borderGet is the player-only fix: outside the square footprint,
+     at body heights (0 <= y < H), cells read as solid, so the swept
+     body stops flush at the world face exactly like at a wall.
+     Above H and below 0 it delegates (flight over the rim and the
+     void guard below keep working). Mobs keep the raw getter. */
+  function borderGet(get) {
+    return (x, y, z) => (y >= 0 && y < H && (x < 0 || x >= W || z < 0 || z >= D)) ? 3 : get(x, y, z);
+  }
+  /* void-fix-v1: the hard invariant — a body below y=0 is outside
+     every world (bedrock floor top is y=1 in meadow/sky, realm floor
+     is y=11; nothing playable exists below 0). Returns null while
+     y >= 0; in the void returns the last safe ground position when
+     it is still AABB-free, else the string 'spawn' so the caller
+     falls back to the guaranteed spawn pad. No penalty either way. */
+  function voidTarget(get, pos, safePos) {
+    if (!pos || pos.y >= 0) return null;
+    if (safePos && isFinite(safePos.x) && isFinite(safePos.y) && isFinite(safePos.z) &&
+        !aabbCollides(get, safePos)) return { x: safePos.x, y: safePos.y, z: safePos.z };
+    return 'spawn';
+  }
+  /* void-fix-v1: pit detection for the OTHER half of Mark's report —
+     a dug / blown / mined shaft is not in the generated terrain
+     (pristine-world scan: 0 ground traps), but any 2+ deep hole a
+     player drops into is a no-escape trap: jump apex ~1.38 < 2, and
+     the path-based stuck tracker never fires while hopping (the hop
+     itself accumulates path). pitRim measures the LOWEST standable
+     rim around the body using ground tops that ignore leaves and
+     logs (a tree beside a dip is not a wall you must climb; its
+     ground is). inPit = even the lowest rim is >= 2 above the feet. */
+  function groundTopY(get, x, z) {
+    const cx = Math.floor(x), cz = Math.floor(z);
+    for (let y = H - 1; y >= 0; y--) {
+      const id = get(cx, y, cz);
+      if (isSolidId(id) && id !== 5 && id !== 6 && id !== 21 && id !== 22) return y + 1;
+    }
+    return null;
+  }
+  function pitRim(get, pos) {
+    const fx = Math.floor(pos.x), fz = Math.floor(pos.z);
+    let best = Infinity;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const t = groundTopY(get, fx + dx, fz + dz);
+      if (t !== null && t < best) best = t;
+    }
+    return best;
+  }
+  function inPit(get, pos) {
+    if (!pos) return false;
+    return pitRim(get, pos) >= Math.floor(pos.y) + 2;
   }
   /* stuck-fix-v2: boss spawn picker — the Grinch used to appear at a
      fixed 14-block ring around the tree with NO distance check from
@@ -1625,6 +1693,7 @@
            surfaceY, sealSpawnPad,
            raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,
            sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate, rescuePosition, columnTopY, makeStuckTracker, pickBossSpawn,
+           borderGet, voidTarget, groundTopY, pitRim, inPit,
            MOB_LOCO, angDiffTo, makeMobBody, mobStep, separationForce,
            swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir,
            EYE_H, SNEAK_H, SNEAK_EYE_H, STEP_H, REACH, FOV_DEG, NEAR_PLANE, TP_CAM_DIST, WALK_SPEED, SPRINT_SPEED, SNEAK_SPEED, GRAVITY, JUMP_APEX, JUMP_VEL, fovForAspect, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };

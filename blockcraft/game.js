@@ -1261,8 +1261,8 @@ function setB(x, y, z, id, record) {
      immediately; the per-frame rescue is the backstop. */
   try {
     if (L.isSolidId(id) && typeof player !== 'undefined' && collides(player.pos) &&
-        L.depenetrate(getPhys, player.pos) < 0)
-      L.rescuePosition(getPhys, player.pos);
+        L.depenetrate(getPlayerPhys, player.pos) < 0)
+      L.rescuePosition(getPlayerPhys, player.pos);
   } catch (e) { /* player not initialised yet during world load */ }
 }
 /* tree-fix-v1: physics-only collider overlay. The winter decor
@@ -1273,6 +1273,11 @@ function setB(x, y, z, id, record) {
    is ever written into players' builds. */
 const physCells = new Map();
 const getPhys = L.overlayGet(getB, physCells);
+/* void-fix-v1: the PLAYER body uses a border-wrapped getter — outside
+   the world's square footprint (at body heights) reads as solid, so
+   the swept body stops at the world face like at a wall and can never
+   hop/walk off the rim into the void. Mobs/NPCs keep raw getPhys. */
+const getPlayerPhys = L.borderGet(getPhys);
 function physAdd(cells) {
   const keys = [];
   for (const [x, y, z, id] of cells) {
@@ -1416,6 +1421,7 @@ function loadWorld(kind) {
   }
   rebuildMesh();
   player.pos.set(world.spawn.x, world.spawn.y, world.spawn.z);
+  lastSafePos = { x: world.spawn.x, y: world.spawn.y, z: world.spawn.z }; // void-fix-v1
   if (world.village) { // start facing the village / open view, not a wall
     player.yaw = Math.atan2(-(world.village.x - world.spawn.x), -(world.village.z - world.spawn.z));
     player.pitch = -0.12;
@@ -1435,19 +1441,24 @@ const player = {
   pos: new THREE.Vector3(56, 24, 56), vel: new THREE.Vector3(),
   yaw: 0.6, pitch: -0.25, onGround: false, fly: false,
 };
+/* void-fix-v1: last position where the body stood on solid ground,
+   refreshed every grounded frame (and at world load). The void guard
+   returns the player here — or to the spawn pad when this spot is no
+   longer free — the instant the feet pass below y=0. */
+let lastSafePos = null;
 function solidAt(x, y, z) {
   const id = getB(Math.floor(x), Math.floor(y), Math.floor(z));
   return id && id !== 17 && !(L.BLOCKS[id] && L.BLOCKS[id].passable);
 }
 function collides(p) {  // collision-fix-v2: box covers the visible model
-  return L.aabbCollides(getPhys, p);
+  return L.aabbCollides(getPlayerPhys, p);
 }
 function moveAxis(axis, amt) {
   /* collision-fix-v2: analytic swept AABB vs voxel grid (logic.js) —
      exact contact with a 1mm skin, no tunneling at walk/sprint/fly/fall
      speed, axis-separated so walls slide and corners never clip. */
   if (!amt) return true;
-  const res = L.sweepAxis(getPhys, player.pos, axis, amt);
+  const res = L.sweepAxis(getPlayerPhys, player.pos, axis, amt);
   if (res.hit && axis === 'y') { if (amt < 0) player.onGround = true; player.vel.y = 0; }
   return !res.hit;
 }
@@ -4656,11 +4667,11 @@ function respawnToSpawn() {
 function doUnstuck(manual) {
   let d = -1;
   if (collides(player.pos)) {
-    d = L.depenetrate(getPhys, player.pos);
-    if (d < 0) d = L.rescuePosition(getPhys, player.pos);
+    d = L.depenetrate(getPlayerPhys, player.pos);
+    if (d < 0) d = L.rescuePosition(getPlayerPhys, player.pos);
   }
   if (d < 0.4) {
-    const d2 = L.rescuePosition(getPhys, player.pos, undefined, undefined, { surface: true });
+    const d2 = L.rescuePosition(getPlayerPhys, player.pos, undefined, undefined, { surface: true });
     if (d2 > d) d = d2;
   }
   if (d >= 0.4) {
@@ -4675,6 +4686,22 @@ function doUnstuck(manual) {
   if (!manual || collides(player.pos)) return respawnToSpawn();
   if (manual) toast('🛟 Not stuck — open ground right here');
   return false;
+}
+/* void-fix-v1: guaranteed void exit, no penalty, no item loss.
+   Feet below y=0 means outside every world (bedrock top is y=1,
+   the realm floor y=11) — back to the last safe ground when it is
+   still free, else the sealed spawn pad. Replaces the old y<-6
+   sky-only teleport that let the player fall ~7 blocks BELOW the
+   world through empty darkness first. */
+function voidCheck() {
+  const vt = L.voidTarget(getPlayerPhys, player.pos, lastSafePos);
+  if (!vt) return false;
+  if (vt === 'spawn') return respawnToSpawn();
+  player.pos.set(vt.x, vt.y + 0.02, vt.z);
+  player.vel.set(0, 0, 0); player.knock = null;
+  stuckTracker.reset();
+  toast('🕳️ Caught you — back on solid ground!');
+  return true;
 }
 function setUnstuckBtn(show) {
   if (show === unstuckBtnShown) return;
@@ -4789,7 +4816,7 @@ function step(now) {
     if (mdz && !safeStep('z', mdz)) mdz = 0;
   }
   const vyBefore = player.vel.y;
-  const mv = L.moveBody(getPhys, player.pos, mdx, player.vel.y * dt, mdz, {
+  const mv = L.moveBody(getPlayerPhys, player.pos, mdx, player.vel.y * dt, mdz, {
     grounded: wasGround || swim,
     // mech-fix-v1 step height 0.6 on land (slab auto-step; a full
     // 1-block ledge still needs a jump), water climb-out keeps 1.02
@@ -4809,6 +4836,20 @@ function step(now) {
     lastGroundAt = performance.now();
   }
   step._wasGround = player.onGround;
+  /* void-fix-v1: substep-level void guard + safe-ground tracking.
+     Feet below y=0 = outside every world; rescue in the SAME substep
+     so the overshoot is under a block, not a long fall through
+     darkness. lastSafePos refreshes on every grounded frame. */
+  if (player.pos.y < 0) { voidCheck(); break; }
+  /* Grounded-ISH, not just onGround: tryJump's standingProbe lets a
+     bunny-hopping player re-jump up to 0.4 above the floor, so a
+     hopping player may never set onGround (proven in sim). The probe
+     is the game's own ground test — record the safe spot whenever it
+     (or true contact) says ground is underfoot and we are not rising
+     from a jump. Without this, lastSafePos goes stale exactly for
+     the hopping player the void/pit guards exist to protect. */
+  if (!player.fly && (player.onGround || (player.vel.y <= 3 && standingProbe())))
+    lastSafePos = { x: player.pos.x, y: player.pos.y, z: player.pos.z };
   // fall damage (friendly: capped, respawn at 0 hp)
   if (player.onGround && vyBefore < -17 && !player.fly && !swim)
     damage(Math.min(8, Math.floor((-vyBefore - 16) / 2.2)), 'fall');
@@ -4830,9 +4871,9 @@ function step(now) {
      nearest air pocket/surface. Fly uses the same swept moveBody, so
      UP/DOWN can never push into blocks either. */
   if (collides(player.pos)) {
-    if (L.depenetrate(getPhys, player.pos) < 0) {
+    if (L.depenetrate(getPlayerPhys, player.pos) < 0) {
       step._embeddedT = (step._embeddedT || 0) + dt;
-      if (step._embeddedT > 0.5 && L.rescuePosition(getPhys, player.pos) >= 0) {
+      if (step._embeddedT > 0.5 && L.rescuePosition(getPlayerPhys, player.pos) >= 0) {
         player.vel.set(0, 0, 0); player.knock = null;
         step._embeddedT = 0;
         toast('🛟 Rescued from inside a block!');
@@ -4854,6 +4895,21 @@ function step(now) {
       unstuckCooldownUntil = now + 4000;
       doUnstuck(false);
     }
+    /* void-fix-v1: pit rescue. The path-based tracker above can never
+       fire while HOPPING (the hop itself accumulates path) — exactly
+       what a player does at the bottom of a dug / blown / mined shaft.
+       Net displacement over the window + the rim check (inPit) catch
+       it: intent held, the body ended where it started, and every rim
+       around the last grounded spot is >=2 above the feet while the
+       jump apex is ~1.38. Excluded: fly, swimming (shore climb-out is
+       slow by design), mining (overhead leaf work holds MINE — not a
+       trap) and the realm room. */
+    if (!st.stuck && st.windowDone && st.netH < 0.15 && now > unstuckCooldownUntil &&
+        !room && !player.fly && !breakHeld && !keys.KeyX && !inWater() &&
+        lastSafePos && L.inPit(getPlayerPhys, lastSafePos)) {
+      unstuckCooldownUntil = now + 4000;
+      doUnstuck(false);
+    }
     const upHeld = player.fly && (flyUpHeld || keys.Space);
     if (upHeld) {
       if (!flyUpLatch) flyUpLatch = { since: now, y: player.pos.y };
@@ -4871,14 +4927,11 @@ function step(now) {
     if (d > 0.001 && d < 0.62 && Math.abs(player.pos.y - n.g.position.y) < 1.8) { // move-fix-v1: 0.6 bodies
       // swept shove toward the ring, never a teleport through blocks
       const tx = n.g.position.x + dx / d * 0.62, tz = n.g.position.z + dz / d * 0.62;
-      L.sweepAxis(getPhys, player.pos, 'x', tx - player.pos.x);
-      L.sweepAxis(getPhys, player.pos, 'z', tz - player.pos.z);
+      L.sweepAxis(getPlayerPhys, player.pos, 'x', tx - player.pos.x);
+      L.sweepAxis(getPlayerPhys, player.pos, 'z', tz - player.pos.z);
     }
   }
-  if (player.pos.y < -6) { // fell off sky island
-    player.pos.set(world.spawn.x, world.spawn.y, world.spawn.z);
-    player.vel.set(0, 0, 0); toast('☁️ Back to spawn!');
-  }
+  voidCheck(); // void-fix-v1: frame-level backstop (substep guard is primary)
 
   // camera
   const eye = eyePos();
