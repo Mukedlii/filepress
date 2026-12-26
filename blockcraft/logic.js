@@ -318,6 +318,192 @@
     if(f.step>=FIRST60.length) f.done=true;
     return { completed:cur, next:first60Next(s), reward:cur.reward }; }
   function skipFirst60(s){ ensureFirst60(s).skipped=true; }
+  /* excite-v1 (2026-12-26, Mark: "fun, de max 5 percig"): the content
+     was all there (quests, cave, 9 chests, King Slime, crafting) but
+     nothing tied it into one long goal and nothing pulled players
+     back tomorrow. Three pieces, all built on the existing systems:
+       1. CHAIN — a 10-stage main quest line through the real game
+          (log -> planks+wood pick -> stone -> stone pick -> iron ->
+          iron pick -> cave gold -> diamond pick -> 3 chests -> King
+          Slime). Sequential, event-driven counters in s.chain, big
+          final reward. Persistent facts (stats, current tool rank,
+          first60) also credit a stage, so veterans fast-forward and
+          out-of-order play is never lost.
+       2. Daily challenge — ONE task per LOCAL calendar day, picked
+          deterministically from an 8-task set by local date, progress
+          from a stat baseline (same pattern as expeditions), its own
+          streak (separate from the Daily Chest streak in claimDaily).
+       3. MILESTONES — existing shop skins/pet also earnable by level
+          (Knight L3, Ninja L5, Fox L8, Royal L10): an alternative
+          path, Stars prices untouched. */
+  const CHAIN = [
+    { id:'log',   icon:'🌳', name:'Chop your first Log',              reqs:[{type:'mine', block:5, n:1}],  reward:{coins:10, xp:5} },
+    { id:'wpick', icon:'⛏️', name:'Craft Planks & a Wood Pickaxe',    reqs:[{type:'craft', recipe:'planks', n:1},{type:'tool', tool:'wood', n:1}], reward:{coins:25, xp:5} },
+    { id:'stone', icon:'🪨', name:'Mine 10 Stone',                    reqs:[{type:'mine', block:3, n:10}], reward:{coins:30, xp:10} },
+    { id:'spick', icon:'⛏️', name:'Craft a Stone Pickaxe',           reqs:[{type:'tool', tool:'stone', n:1}], reward:{coins:40, xp:10} },
+    { id:'iron',  icon:'⛓️', name:'Mine 3 Iron Ore',                  reqs:[{type:'mine', block:11, n:3}], reward:{coins:60, xp:15} },
+    { id:'ipick', icon:'⛏️', name:'Craft an Iron Pickaxe',           reqs:[{type:'tool', tool:'iron', n:1}], reward:{coins:60, xp:15} },
+    { id:'gold',  icon:'🥇', name:'Mine 3 Gold Ore — try the Crystal Cave', reqs:[{type:'mine', block:12, n:3}], reward:{coins:90, xp:20} },
+    { id:'dpick', icon:'💎', name:'Craft a Diamond Pickaxe',         reqs:[{type:'tool', tool:'diamond', n:1}], reward:{coins:150, xp:30} },
+    { id:'chests',icon:'🎁', name:'Open 3 Treasure Chests',          reqs:[{type:'chest', n:3}],          reward:{coins:120, xp:20} },
+    { id:'king',  icon:'👑', name:'Defeat the King Slime',           reqs:[{type:'king', n:1}],           reward:{coins:300, xp:50} },
+  ];
+  const CHAIN_FINAL = { coins: 500, xp: 100 };
+  function ensureChain(s){
+    if(!s.chain||typeof s.chain!=='object'||Array.isArray(s.chain)) s.chain={step:0,counts:{},done:false};
+    if(!s.chain.counts||typeof s.chain.counts!=='object') s.chain.counts={};
+    s.chain.step=Math.max(0,Math.min(CHAIN.length,Number.isSafeInteger(s.chain.step)?s.chain.step:0));
+    s.chain.done=s.chain.done===true||s.chain.step>=CHAIN.length;
+    return s.chain;
+  }
+  function chainReqKey(req){ return req.type+':'+(req.block??req.recipe??req.tool??''); }
+  function toolRank(id){ return TOOLS.findIndex(t=>t.id===id); }
+  function chainFactProgress(s, req){
+    if(req.type==='mine'){
+      const stat={5:'logs',12:'gold',13:'diamonds'}[req.block];
+      return stat?Math.max(0,Number(s.stats?.[stat])||0):0;
+    }
+    if(req.type==='chest') return Math.max(0,Number(s.stats?.chests)||0);
+    if(req.type==='king') return Math.max(0,Number(s.stats?.kings)||0);
+    if(req.type==='tool') return toolRank(s.tool)>=toolRank(req.tool)&&toolRank(req.tool)>=0?req.n:0;
+    if(req.type==='craft'&&req.recipe==='planks'){
+      const f=s.first60; return (f&&(f.done||f.step>1))?req.n:0;
+    }
+    return 0;
+  }
+  function chainReqProgress(s, req){
+    const c=ensureChain(s);
+    return Math.min(req.n, Math.max(Number(c.counts[chainReqKey(req)])||0, chainFactProgress(s,req)));
+  }
+  function chainStageProgress(s, stage){
+    let cur=0, goal=0;
+    for(const req of stage.reqs){ cur+=chainReqProgress(s,req); goal+=req.n; }
+    return {cur, goal};
+  }
+  function chainCurrent(s){
+    const c=ensureChain(s); if(c.done) return null;
+    const stage=CHAIN[c.step]; if(!stage) return null;
+    const p=chainStageProgress(s,stage);
+    return { stage, index:c.step, total:CHAIN.length, cur:p.cur, goal:p.goal };
+  }
+  function chainSettle(s){
+    const c=ensureChain(s), done=[];
+    while(!c.done){
+      const stage=CHAIN[c.step]; if(!stage){ c.done=true; break; }
+      const p=chainStageProgress(s,stage);
+      if(p.cur<p.goal) break;
+      s.coins=(Number(s.coins)||0)+stage.reward.coins;
+      s.xp=(Number(s.xp)||0)+stage.reward.xp;
+      done.push(stage); c.step++;
+      if(c.step>=CHAIN.length){ c.done=true;
+        s.coins=(Number(s.coins)||0)+CHAIN_FINAL.coins;
+        s.xp=(Number(s.xp)||0)+CHAIN_FINAL.xp;
+      }
+    }
+    return done;
+  }
+  function chainOnEvent(s, type, key){
+    const c=ensureChain(s); if(c.done) return [];
+    const stage=CHAIN[c.step]; if(!stage) return [];
+    let matched=false;
+    for(const req of stage.reqs){
+      if(req.type!==type) continue;
+      const rk=req.block??req.recipe??req.tool??'';
+      if((type==='mine'||type==='craft'||type==='tool')&&key!==rk) continue;
+      const k=chainReqKey(req);
+      c.counts[k]=Math.min(req.n,(Number(c.counts[k])||0)+1);
+      matched=true;
+    }
+    return matched?chainSettle(s):[];
+  }
+  // daily challenge: local-date keys (the Daily Chest uses UTC dayKey;
+  // the challenge deliberately follows the player's own calendar)
+  function localDayKey(date=new Date()){
+    const d=(date instanceof Date)?date:new Date(date);
+    return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  }
+  function localDayNum(date=new Date()){
+    const d=(date instanceof Date)?date:new Date(date);
+    return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);
+  }
+  const DAILY_CHALLENGES = [
+    { id:'dc_mine',    icon:'⛏️', name:'Mine 30 blocks',          stat:'mined',    goal:30, reward:60 },
+    { id:'dc_place',   icon:'🧱', name:'Place 20 blocks',        stat:'placed',   goal:20, reward:60 },
+    { id:'dc_logs',    icon:'🌲', name:'Chop 8 logs',            stat:'logs',     goal:8,  reward:50 },
+    { id:'dc_gold',    icon:'🥇', name:'Mine 2 Gold Ore',        stat:'gold',     goal:2,  reward:90 },
+    { id:'dc_chest',   icon:'🎁', name:'Open 1 Treasure Chest',  stat:'chests',   goal:1,  reward:100 },
+    { id:'dc_boom',    icon:'💥', name:'Set off 2 Boom Blocks',  stat:'booms',    goal:2,  reward:70 },
+    { id:'dc_diamond', icon:'💎', name:'Find 1 Diamond Ore',     stat:'diamonds', goal:1,  reward:120 },
+    { id:'dc_cave',    icon:'🕳️', name:'Explore the Crystal Cave', stat:'cave',   goal:1,  reward:80 },
+  ];
+  function dailyChallengeDef(date=new Date()){
+    const n=DAILY_CHALLENGES.length;
+    return DAILY_CHALLENGES[((localDayNum(date)%n)+n)%n];
+  }
+  function ensureDailyChallenge(s, date=new Date()){
+    const day=localDayKey(date);
+    const dc=(s.dailyCh&&typeof s.dailyCh==='object'&&!Array.isArray(s.dailyCh))?s.dailyCh:null;
+    if(dc&&typeof dc.day==='string'&&dc.day>=day){
+      const def=DAILY_CHALLENGES.find(c=>c.id===dc.id);
+      if(def) return { def, state:dc };
+    }
+    const def=dailyChallengeDef(date);
+    const state={ day, id:def.id, baseline:statValue(s,def.stat), claimed:false };
+    s.dailyCh=state;
+    return { def, state };
+  }
+  function dailyChallengeProgress(s, date=new Date()){
+    const {def,state}=ensureDailyChallenge(s,date);
+    return Math.min(def.goal, Math.max(0, statValue(s,def.stat)-(Number(state.baseline)||0)));
+  }
+  function dailyChallengeStreak(s, date=new Date()){
+    const y=new Date(date); y.setDate(y.getDate()-1);
+    if(s.dailyChLastDone===localDayKey(date)||s.dailyChLastDone===localDayKey(y))
+      return Math.max(0,Number(s.dailyChStreak)||0);
+    return 0;
+  }
+  function completeDailyChallenge(s, date=new Date()){
+    const {def,state}=ensureDailyChallenge(s,date);
+    if(state.claimed) return null;
+    if(dailyChallengeProgress(s,date)<def.goal) return null;
+    state.claimed=true;
+    const y=new Date(date); y.setDate(y.getDate()-1);
+    s.dailyChStreak = (s.dailyChLastDone===localDayKey(y)) ? (Number(s.dailyChStreak)||0)+1 : 1;
+    s.dailyChLastDone = localDayKey(date);
+    const bonus=Math.min(50,(s.dailyChStreak-1)*10);
+    const coins=def.reward+bonus;
+    s.coins=(Number(s.coins)||0)+coins;
+    s.xp=(Number(s.xp)||0)+15;
+    return { def, coins, bonus, streak:s.dailyChStreak, xp:15 };
+  }
+  // level milestones: play-earned alternative path to existing shop items
+  const MILESTONES = [
+    { level:3,  icon:'🛡️', name:'Knight Skin',    kind:'skin', id:'knight' },
+    { level:5,  icon:'🥷', name:'Ninja Skin',     kind:'skin', id:'ninja' },
+    { level:8,  icon:'🦊', name:'Fox Companion',  kind:'pet',  id:'fox' },
+    { level:10, icon:'👑', name:'Royal Skin',     kind:'skin', id:'royal' },
+  ];
+  function ensureMilestones(s){
+    if(!s.milestones||typeof s.milestones!=='object'||Array.isArray(s.milestones)) s.milestones={};
+    const lvl=levelForXp(Number(s.xp)||0).level, out=[];
+    for(const m of MILESTONES){
+      if(lvl<m.level||s.milestones[m.level]) continue;
+      s.milestones[m.level]=true;
+      if(!s.owned||typeof s.owned!=='object') s.owned={};
+      if(m.kind==='skin') s.owned['skin_'+m.id]=true;
+      if(m.kind==='pet'){ s.owned['pet_'+m.id]=true; if(!s.pet) s.pet=m.id; }
+      out.push(m);
+    }
+    return out;
+  }
+  function nextMilestone(s){
+    const lvl=levelForXp(Number(s.xp)||0).level;
+    return MILESTONES.find(m=>m.level>lvl)||null;
+  }
+  function milestoneForGrant(g){
+    if(!g) return null;
+    return MILESTONES.find(m=>(m.kind==='skin'&&g.skin===m.id)||(m.kind==='pet'&&g.pet===m.id))||null;
+  }
   // pickup magnet: pure step, returns new pos + arrived flag
   function magnetStep(pos,target,dt){ const dx=target.x-pos.x, dy=target.y-pos.y, dz=target.z-pos.z;
     const d=Math.hypot(dx,dy,dz); if(d<0.45) return {x:target.x,y:target.y,z:target.z,arrived:true};
@@ -1472,6 +1658,7 @@
       stats: { mined: 0, placed: 0, diamonds: 0, gold: 0, logs: 0, booms: 0, chests: 0, cave: 0, kings: 0, stars: 0 },
       tutorialDone: false, chestDay: '', hp: 20, hunger: 20, xp: 0,
       expedition: null, dailyStreak: 0, first60: {step:0,done:false,skipped:false,stone:0,placed:0}, questsDone: {}, lastDaily: '', owned: {}, eventReceipts:{}, eventOwned:{}, sound: true,
+      chain: {step:0,counts:{},done:false}, dailyCh: null, dailyChStreak: 0, dailyChLastDone: '', milestones: {},
     };
   }
 
@@ -1689,6 +1876,9 @@
   return { GEAR, gearSpeedMul, gearDamage, armourReduction, GRINCH, grinchEnraged, grinchSpeedMul, grinchCdMul, grinchReward, grinchOutcome, TREE_CANOPY, treeCells, presentCell, overlayGet, groundSealCells, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
+           CHAIN, CHAIN_FINAL, ensureChain, chainCurrent, chainStageProgress, chainReqProgress, chainOnEvent, chainSettle,
+           localDayKey, DAILY_CHALLENGES, ensureDailyChallenge, dailyChallengeProgress, dailyChallengeStreak, completeDailyChallenge,
+           MILESTONES, ensureMilestones, nextMilestone, milestoneForGrant,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
            surfaceY, sealSpawnPad,
            raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,

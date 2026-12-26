@@ -2288,6 +2288,22 @@ function spawnPop(x,y,z,id){ const m=new THREE.Mesh(new THREE.BoxGeometry(1,1,1)
 function first60Event(ev){ const r=L.advanceFirst60(S,ev); if(r){ sfx.rare();
   banner(r.completed.icon+' '+r.completed.name.split('—')[0].trim()+' ✓ +'+r.reward+' 🪙'+(r.next?'  →  '+r.next.icon+' '+r.next.name:'  🎉 Tutorial complete!'));
   refreshHUD(); save(); } }
+// excite-v1: main quest chain + daily challenge wiring
+function milestoneCheck(){ const grants=L.ensureMilestones(S); if(!grants.length)return;
+  banner('🏅 Level reward unlocked: '+grants.map(m=>m.icon+' '+m.name).join(' · ')+' — equip in Profile!');
+  sfx.rare(); save(); }
+function chainEvent(type,key){ const done=L.chainOnEvent(S,type,key); if(!done.length)return;
+  const last=done[done.length-1]; sfx.rare();
+  if(S.chain.done) banner('🏆 MAIN QUEST COMPLETE! +'+L.CHAIN_FINAL.coins+' 🪙 · +'+L.CHAIN_FINAL.xp+' XP');
+  else { const nx=L.chainCurrent(S); banner('🧭 '+last.icon+' '+last.name+' ✓ +'+last.reward.coins+' 🪙'+(nx?'  →  '+nx.stage.icon+' '+nx.stage.name:'')); }
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+  milestoneCheck();
+  refreshHUD(); save(); }
+function dailyCheck(){ const r=L.completeDailyChallenge(S); if(!r)return;
+  sfx.rare(); banner('📅 Daily challenge ✓ +'+r.coins+' 🪙 · 🔥 '+r.streak+' day streak');
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+  milestoneCheck();
+  refreshHUD(); save(); }
 const BLOCK_COLOR = { 1: 0x58a83c, 2: 0x7a5230, 3: 0x7d7d7d, 4: 0xe3d59b, 5: 0x6b4a2a,
   6: 0x3d7a2a, 7: 0xb08a4e, 8: 0xcfeef5, 9: 0x9a4a3a, 10: 0x424242, 11: 0xd8b28a,
   12: 0xffd93b, 13: 0x5ff2e0, 14: 0xffe082, 15: 0xe040fb, 16: 0xe64a19, 19: 0xffffff, 20: 0x9575cd,
@@ -2460,6 +2476,7 @@ function addXp(n) {
     sfx.levelup(); burst(player.pos.x, player.pos.y + 2, player.pos.z, 0x69f0ae, 36, 3);
     S.coins += 25 * after;
   }
+  milestoneCheck();
   refreshHUD();
 }
 function damage(n, why, attacker) {
@@ -2543,6 +2560,13 @@ function refreshHUD() {
   $('btn-sound').innerHTML = '<svg class="ic"><use href="#i-' + ((S.sound||musicPlayer?.state().enabled) ? 'sound' : 'mute') + '"/></svg>';
   const expedition = L.ensureExpeditions(S);
   if(winterGuide())return;
+  // excite-v1: the main quest chain is the primary goal line; the daily
+  // challenge takes over once the chain is finished. Winter tracking
+  // (winterGuide above) and the panels below stay untouched.
+  const ch = L.chainCurrent(S);
+  if (ch) { $('goal').textContent = '🧭 Quest ' + (ch.index + 1) + '/' + ch.total + ': ' + ch.stage.name + ' · ' + ch.cur + '/' + ch.goal + ' · +' + ch.stage.reward.coins + ' 🪙'; return; }
+  const dc = L.ensureDailyChallenge(S);
+  if (!dc.state.claimed) { $('goal').textContent = '📅 Daily: ' + dc.def.name + ' · ' + L.dailyChallengeProgress(S) + '/' + dc.def.goal + ' · +' + dc.def.reward + ' 🪙'; return; }
   const ready = L.EXPEDITIONS.filter(q => !expedition.claimed[q.id] && L.expeditionProgress(S,q) >= q.goal);
   const pending = L.EXPEDITIONS.find(q => !expedition.claimed[q.id]);
   if (ready.length) { $('goal').textContent = '🎁 ' + ready.length + ' expedition reward' + (ready.length > 1 ? 's' : '') + ' ready — claim'; return; }
@@ -2580,6 +2604,7 @@ function checkQuests() {
       refreshHUD(); save();
     }
   }
+  dailyCheck();
 }
 
 // ---- mining / placing --------------------------------------------------------
@@ -2718,7 +2743,7 @@ function breakBlock(hit) {
     const loot = L.rollChest(Math.random);
     S.coins += loot.coins;
     for (const id in loot.blocks) addInv(+id, loot.blocks[id], true);
-    S.stats.chests++; S.stats.mined++; addXp(30);
+    S.stats.chests++; S.stats.mined++; addXp(30); chainEvent('chest');
     burst(hit.x + 0.5, hit.y + 0.8, hit.z + 0.5, 0xffd740, 42, 4.5);
     burst(hit.x + 0.5, hit.y + 0.8, hit.z + 0.5, 0xe040fb, 24, 3.5);
     sfx.chest();
@@ -2741,6 +2766,7 @@ function breakBlock(hit) {
   if (hit.id === 13) S.stats.diamonds++;
   if (hit.id === 12) S.stats.gold++;
   if (hit.id === 5) { S.stats.logs++; first60Event('log'); }
+  chainEvent('mine', hit.id);
   if (hit.id === 3 || hit.id === 10) first60Event('stone');
   if (def.coins) {
     S.coins += def.coins;
@@ -3189,7 +3215,8 @@ function renderShop() {
   for (const item of ordered) {
     const card = document.createElement('div'); card.className = "card item-card premium-item";
     const owned = S.owned[item.id] && !item.grant.blocks && !item.grant.coins;
-    card.innerHTML = `${itemArt(item.id,item.icon)}<div class="tx"><b>${item.name}</b><p>${item.desc}</p></div>`;
+    const msHint = L.milestoneForGrant(item.grant);
+    card.innerHTML = `${itemArt(item.id,item.icon)}<div class="tx"><b>${item.name}</b><p>${item.desc}${msHint && !owned ? ' · or free at Level ' + msHint.level + ' 🏅' : ''}</p></div>`;
     const btn = document.createElement('button'); btn.className = 'buy premium-buy';
     const equipable = owned && (item.grant.skin || item.grant.pet || item.grant.tool);
     const equipped = equipable && ((item.grant.skin && S.skin === item.grant.skin) ||
@@ -3229,6 +3256,23 @@ function renderQuests() {
     claim.onclick = () => { if (L.claimExpedition(S,q.id)) { sfx.rare(); toast('Expedition complete! +' + q.reward + ' coins'); refreshAll(); saveNow(); renderQuests(); } };
     card.appendChild(claim); body.appendChild(card);
   }
+  // excite-v1: main quest chain card
+  const chainCard = document.createElement('div'); chainCard.className = 'card';
+  const chNow = L.chainCurrent(S);
+  if (S.chain && S.chain.done) {
+    chainCard.innerHTML = `<div class="ic">🏆</div><div class="tx"><b>Main Quest — complete!</b><p>You finished all ${L.CHAIN.length} stages. Free build, daily challenges and expeditions keep the coins coming.</p></div>`;
+  } else if (chNow) {
+    const steps = L.CHAIN.map((st, i) => (i < chNow.index ? '✅' : i === chNow.index ? '▶️' : '▫️') + ' ' + st.name).join('<br>');
+    chainCard.innerHTML = `<div class="ic">🧭</div><div class="tx"><b>Main Quest · stage ${chNow.index + 1}/${chNow.total}</b><p>${chNow.stage.icon} ${chNow.stage.name} · ${chNow.cur}/${chNow.goal} · reward ${chNow.stage.reward.coins} 🪙 +${chNow.stage.reward.xp} XP</p><div class="qbar"><div style="width:${chNow.cur / chNow.goal * 100}%"></div></div><p>${steps}</p></div>`;
+  }
+  body.appendChild(chainCard);
+  // excite-v1: daily challenge card (separate from the Daily Chest below)
+  const dc = L.ensureDailyChallenge(S);
+  const dcProg = L.dailyChallengeProgress(S);
+  const dcStreak = L.dailyChallengeStreak(S);
+  const dcCard = document.createElement('div'); dcCard.className = 'card' + (dc.state.claimed ? ' complete' : '');
+  dcCard.innerHTML = `<div class="ic">📅</div><div class="tx"><b>Daily Challenge${dcStreak ? ' · 🔥 ' + dcStreak + ' day streak' : ''}</b><p>${dc.state.claimed ? '✅ Done today — a new challenge arrives at your midnight.' : dc.def.icon + ' ' + dc.def.name + ' · ' + dcProg + '/' + dc.def.goal + ' · +' + dc.def.reward + ' 🪙 (auto-claimed when done)'}</p><div class="qbar"><div style="width:${dcProg / dc.def.goal * 100}%"></div></div></div>`;
+  body.appendChild(dcCard);
   const inv = document.createElement('div'); inv.className = 'card';
   const rewarded = S.referralRewards ? Object.keys(S.referralRewards).length : 0;
   inv.innerHTML = '<div class="ic">🎁</div><div class="tx"><b>Invite a friend</b>' +
@@ -3334,7 +3378,7 @@ function renderCraft() {
     btn.disabled = !L.canCraft(S, r);
     btn.onclick = () => {
       if (L.doCraft(S, r)) {
-        sfx.buy(); addXp(3); banner(r.icon + ' Crafted ' + r.name + '!'); if(r.id==='planks') first60Event('planks');
+        sfx.buy(); addXp(3); banner(r.icon + ' Crafted ' + r.name + '!'); if(r.id==='planks') first60Event('planks'); chainEvent('craft', r.id);
         refreshAll(); save(); renderCraft();
       }
     };
@@ -3358,7 +3402,7 @@ function renderCraft() {
     btn.disabled = S.tool === t.id || !can;
     btn.onclick = () => {
       for (const id in t.craft) S.inv[id] -= t.craft[id];
-      S.tool = t.id; heldKey = ''; sfx.buy(); addXp(10); first60Event('pickaxe');
+      S.tool = t.id; heldKey = ''; sfx.buy(); addXp(10); first60Event('pickaxe'); chainEvent('tool', t.id);
       banner(t.icon + ' ' + t.name + '!');
       refreshAll(); save(); renderCraft();
     };
@@ -3526,7 +3570,7 @@ function despawnKing(reward) {
   const warden=king.warden;if(warden&&reward)camp().wins=(camp().wins||0)+1;
   scene.remove(king.g); king = null; kingCooldown = 150;
   if (reward) {
-    S.coins += 300; S.stats.kings++;
+    S.coins += 300; S.stats.kings++; chainEvent('king');
     addInv(20, 6, true); addInv(14, 8, true);
     banner(warden?'Warden defeated! +300 🪙':'👑 King Slime defeated! +300 🪙');
     sfx.kingDown(); refreshAll(); save(); checkQuests();
@@ -4427,6 +4471,14 @@ function renderProfile() {
     card.innerHTML=`<span class="rarity-tag">${tier.name}</span>${outfitPreview(o)}<b>${o.name}</b><small>${tier.description}</small>`;
     const b=document.createElement('button');b.className='buy';b.textContent=S.skin===o.id?'Equipped':owned?'Equip':'Locked';b.disabled=!owned||S.skin===o.id;b.onclick=()=>equipWardrobe(o.id);card.appendChild(b);grid.appendChild(card);
   }body.appendChild(grid);
+  // excite-v1: level milestones — what play alone unlocks, and what is next
+  L.ensureMilestones(S);
+  const msCard=document.createElement('section');msCard.className='profile-card';
+  const lv=L.levelForXp(S.xp||0), nxMs=L.nextMilestone(S);
+  msCard.innerHTML=`<h3>🏅 Level ${lv.level} rewards</h3>`+
+    L.MILESTONES.map(m=>`<p>${S.milestones && S.milestones[m.level] ? '✅' : '🔒'} ${m.icon} ${m.name} · Level ${m.level}</p>`).join('')+
+    (nxMs?`<p>Next: ${nxMs.icon} ${nxMs.name} at Level ${nxMs.level} · ${lv.into}/${lv.need} XP towards Level ${lv.level+1}</p>`:'<p>All level rewards unlocked!</p>');
+  body.appendChild(msCard);
   const store=document.createElement('button');store.className='profile-action secondary';store.textContent='Shop · guaranteed outfit chests';store.onclick=()=>{shopTab='outfits';renderShop();openSheet('sheet-shop');};body.appendChild(store);
   const events=document.createElement('button');events.className='profile-action secondary';events.textContent='🎁 Event gifts'+(gmReady?' · GM':'');events.onclick=()=>{shopTab='events';renderShop();openSheet('sheet-shop');syncEvents();};body.appendChild(events);
 }
@@ -5246,6 +5298,9 @@ function step(now) {
 
 // ---- boot ---------------------------------------------------------------------
 loadWorld(/^wild-[1-9]\d{0,6}$/.test(S.worldKind)&&S.worlds[S.worldKind]?S.worldKind:S.worldKind === 'sky' && S.unlockedSky ? 'sky' : 'meadow');
+// excite-v1: returning players fast-forward on facts earned before the
+// chain existed (tool rank, chest/king stats) and collect level rewards
+L.chainSettle(S); L.ensureDailyChallenge(S); L.ensureMilestones(S);
 refreshAll();
 player.pitch = -0.08;
 if (world.cave) {
@@ -5265,7 +5320,7 @@ $('playbtn').addEventListener('click', () => {
     if(S.lastDaily<today) banner('🎁 Daily Chest ready! Day '+(((S.dailyStreak||0)%7)+1)+' streak — claim in 🏆 Quests');
     const f60=L.first60Next(S); if(f60) setTimeout(()=>toast(f60.icon+' '+f60.name,3400),2600);
   },900);
-  startedPlaying = true; pulsePlayer(); L.ensureExpeditions(S); refreshAll();
+  startedPlaying = true; pulsePlayer(); L.ensureExpeditions(S); L.chainSettle(S); dailyCheck(); refreshAll();
   unlockAudio(); sfx.buy();
   $('loading').style.display = 'none'; startMusic();
   if (worldMigrated) setTimeout(() =>
