@@ -54,6 +54,10 @@ def make() -> str:
     draw.rectangle([252, 172, 388, 372], fill=(38, 38, 48))   # body
     scene.save(os.path.join(FIX, "portrait.jpg"), "JPEG", quality=92)
 
+    # E-book fixtures (sample book: 3 short chapters, same text in every
+    # format). Optional: skipped silently when ebooklib/Calibre are absent.
+    _make_ebook_fixtures()
+
     # Tiny video with audio (2s test pattern) for ffmpeg paths
     video = os.path.join(FIX, "clip.mp4")
     if not os.path.exists(video):
@@ -65,6 +69,104 @@ def make() -> str:
             check=True,
         )
     return FIX
+
+
+_PARAS = [
+    "The quick brown fox jumps over the lazy dog. This sample book exists "
+    "to prove that FilePress can turn an e-book into a clean A5 PDF.",
+    "Every format in this test carries the same three short chapters, so "
+    "the page counts of the resulting PDFs can be compared across formats.",
+    "If you can read this sentence in the PDF, the text layer survived "
+    "the conversion, which is the whole point of the exercise.",
+]
+
+
+def _make_ebook_fixtures() -> None:
+    import zipfile
+
+    epub_path = os.path.join(FIX, "sample.epub")
+    if not os.path.exists(epub_path):
+        try:
+            from ebooklib import epub
+
+            book = epub.EpubBook()
+            book.set_identifier("filepress-sample-1")
+            book.set_title("FilePress Sample Book")
+            book.set_language("en")
+            book.add_author("FilePress Test")
+            chapters = []
+            for i in range(3):
+                ch = epub.EpubHtml(
+                    title=f"Chapter {i + 1}", file_name=f"chap_{i + 1}.xhtml", lang="en"
+                )
+                ch.content = f"<h1>Chapter {i + 1}</h1>" + "".join(
+                    f"<p>{p}</p>" for p in _PARAS
+                )
+                book.add_item(ch)
+                chapters.append(ch)
+            book.toc = chapters
+            book.spine = ["nav"] + chapters
+            book.add_item(epub.EpubNcx())
+            book.add_item(epub.EpubNav())
+            epub.write_epub(epub_path, book)
+        except Exception:
+            pass
+
+    fb2_path = os.path.join(FIX, "sample.fb2")
+    if not os.path.exists(fb2_path):
+        paras = "\n".join(f"<p>{p}</p>" for p in _PARAS)
+        sections = "\n".join(
+            f"<section><title><p>Chapter {i + 1}</p></title>{paras}</section>"
+            for i in range(3)
+        )
+        fb2 = (
+            '<?xml version="1.0" encoding="utf-8"?>\n'
+            '<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" '
+            'xmlns:l="http://www.w3.org/1999/xlink"><description><title-info>'
+            "<genre>prose</genre><author><first-name>FilePress</first-name>"
+            "<last-name>Test</last-name></author>"
+            "<book-title>FilePress Sample Book</book-title><lang>en</lang>"
+            f"</title-info></description><body>{sections}</body></FictionBook>"
+        )
+        with open(fb2_path, "w", encoding="utf-8") as fh:
+            fh.write(fb2)
+
+    cbz_path = os.path.join(FIX, "sample.cbz")
+    if not os.path.exists(cbz_path):
+        with zipfile.ZipFile(cbz_path, "w", zipfile.ZIP_DEFLATED) as z:
+            for i, color in enumerate([(200, 80, 80), (80, 200, 80), (80, 80, 200)]):
+                page = Image.new("RGB", (800, 1100), color)
+                p = os.path.join(FIX, f"_cbz_{i + 1}.png")
+                page.save(p, "PNG")
+                z.write(p, f"page-{i + 1}.png")
+                os.remove(p)
+
+    # Kindle formats via Calibre, when available (same helper the bot uses).
+    try:
+        import sys
+
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        from bot import ebook as _ebook
+
+        conv = _ebook.calibre_path()
+        if conv and os.path.exists(epub_path):
+            import subprocess
+
+            for name in ("sample.mobi", "sample.azw3"):
+                dest = os.path.join(FIX, name)
+                if not os.path.exists(dest):
+                    subprocess.run(
+                        [conv, epub_path, dest],
+                        capture_output=True, timeout=300, env=_ebook._calibre_env(),
+                    )
+            azw = os.path.join(FIX, "sample.azw")
+            mobi = os.path.join(FIX, "sample.mobi")
+            if not os.path.exists(azw) and os.path.exists(mobi):
+                import shutil
+
+                shutil.copyfile(mobi, azw)
+    except Exception:
+        pass
 
 
 if __name__ == "__main__":

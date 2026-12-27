@@ -5,6 +5,11 @@ pillow-heif>=0.16
 rembg>=2.0
 onnxruntime>=1.17
 pdf2docx>=0.5.8
-# System tool (not pip): tesseract-ocr for image -> text OCR.
+EbookLib>=0.18
+beautifulsoup4>=4.12
+weasyprint>=60
+# System tools (not pip): tesseract-ocr for image -> text OCR; Calibre
+# (ebook-convert) for MOBI/AZW/AZW3 e-books — workspace install under
+# ~/workspace/tools/calibre with its Qt libs in ~/workspace/tools/qt-libs.
 # (LibreOffice cannot convert PDF -> DOCX headless: PDFs load as Draw
 # documents, which have no DOCX export filter — hence pdf2docx.)

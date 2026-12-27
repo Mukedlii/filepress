@@ -22,11 +22,14 @@ OWNER_IDS = {
 }
 RATE_LIMIT_SECONDS = 2.5
 
+# PRICE TEST (started 2026-12-24, approved by Mark): Day Pass 100 -> 50 Stars.
+# Power Pack stays 300, free tier stays 3/day. Revert by restoring daypass
+# "stars" to 100 and the Day Pass prices in app.py / site/ / README.md.
 PACKS = {
     "daypass": {
         "title": "FilePress Day Pass",
         "label": "Day Pass — unlimited for 24 hours",
-        "stars": 100,
+        "stars": 50,
         "description": "Unlimited FilePress conversions for 24 hours.",
         "kind": "daypass",
         "amount": 24 * 3600,  # seconds
@@ -38,6 +41,18 @@ PACKS = {
         "description": "100 FilePress conversions. Never expires.",
         "kind": "credits",
         "amount": 100,
+    },
+    # Per-piece product (2026-12-27): e-book -> A5 PDF. NOT covered by the
+    # Day Pass / Power Pack / free quota — one payment buys one conversion
+    # credit, consumed when a book is converted. If a paid conversion
+    # fails, the credit is granted back (see Store.grant_ebook_credit).
+    "ebook": {
+        "title": "FilePress E-book Conversion",
+        "label": "E-book → PDF — 1 book",
+        "stars": 30,
+        "description": "Convert one e-book (EPUB, MOBI, AZW, AZW3, FB2 or CBZ) to a print-ready A5 PDF.",
+        "kind": "ebook",
+        "amount": 1,
     },
 }
 
@@ -81,7 +96,26 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS events (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    ts      REAL    NOT NULL,
+    type    TEXT    NOT NULL,
+    detail  TEXT    NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_events_type ON events (type);
+CREATE INDEX IF NOT EXISTS idx_events_ts ON events (ts);
 """
+
+# Funnel event types (see Store.log_event).
+EVENT_CONVERSION_STARTED = "conversion_started"
+EVENT_CONVERSION_DONE = "conversion_done"
+EVENT_CONVERSION_FAILED = "conversion_failed"
+EVENT_LIMIT_REACHED = "limit_reached"
+EVENT_INVOICE_OPENED = "invoice_opened"
+EVENT_PAYMENT_SUCCESS = "payment_success"
+
+PENDING_MAX_AGE_SECONDS = 24 * 3600
 
 
 def _today() -> str:
@@ -95,6 +129,16 @@ class Store:
         self._lock = threading.RLock()  # re-entrant: consume() calls get_user()
         with self._lock:
             self.db.executescript(SCHEMA)
+            # Migration: e-book credits column (added 2026-12-27) for DBs
+            # created before the column existed.
+            cols = {
+                row[1] for row in self.db.execute("PRAGMA table_info(users)")
+            }
+            if "ebook_credits" not in cols:
+                self.db.execute(
+                    "ALTER TABLE users ADD COLUMN ebook_credits"
+                    " INTEGER NOT NULL DEFAULT 0"
+                )
             self.db.commit()
 
     # -- users & quota ---------------------------------------------------
@@ -132,6 +176,7 @@ class Store:
             "day_pass_active": u["day_pass_until"] > now,
             "day_pass_until": u["day_pass_until"],
             "power_credits": u["power_credits"],
+            "ebook_credits": u["ebook_credits"],
             "free_left": 999 if owner else max(0, FREE_PER_DAY - u["free_used"]),
             "free_used": u["free_used"],
         }
@@ -194,6 +239,35 @@ class Store:
                 )
             self.db.commit()
 
+    # -- e-book credits -----------------------------------------------------
+    def consume_ebook_credit(self, user_id: int) -> bool:
+        """Spend one paid e-book conversion credit. False if none left.
+        Also stamps last_action for rate limiting (only on success)."""
+        with self._lock:
+            u = self.get_user(user_id)
+            if u["ebook_credits"] <= 0:
+                return False
+            self.db.execute(
+                "UPDATE users SET ebook_credits = ebook_credits - 1,"
+                " last_action=? WHERE user_id=?",
+                (time.time(), user_id),
+            )
+            self.db.commit()
+            return True
+
+    def grant_ebook_credit(self, user_id: int) -> None:
+        """Give one e-book credit without a payment — the compensation
+        path when a paid conversion fails, so the user never loses Stars
+        silently: they keep a credit and can retry with another file."""
+        with self._lock:
+            self.get_user(user_id)
+            self.db.execute(
+                "UPDATE users SET ebook_credits = ebook_credits + 1"
+                " WHERE user_id=?",
+                (user_id,),
+            )
+            self.db.commit()
+
     # -- payments ---------------------------------------------------------
     def credit_pack(self, user_id: int, pack_id: str, charge_id: str) -> bool:
         """Credit a paid pack exactly once per Telegram charge id.
@@ -212,7 +286,13 @@ class Store:
                 )
             except sqlite3.IntegrityError:
                 return False
-            if pack["kind"] == "daypass":
+            if pack["kind"] == "ebook":
+                self.db.execute(
+                    "UPDATE users SET ebook_credits = ebook_credits + ?"
+                    " WHERE user_id=?",
+                    (pack["amount"], user_id),
+                )
+            elif pack["kind"] == "daypass":
                 now = time.time()
                 row = self.db.execute(
                     "SELECT day_pass_until FROM users WHERE user_id=?", (user_id,)
@@ -251,6 +331,15 @@ class Store:
             return self.db.execute(
                 "SELECT * FROM pending_files WHERE id=? AND user_id=?",
                 (pid, user_id),
+            ).fetchone()
+
+    def latest_pending(self, user_id: int, kind: str) -> sqlite3.Row | None:
+        """Newest pending file of a kind for a user (payment auto-start)."""
+        with self._lock:
+            return self.db.execute(
+                "SELECT * FROM pending_files WHERE user_id=? AND kind=?"
+                " ORDER BY created_at DESC LIMIT 1",
+                (user_id, kind),
             ).fetchone()
 
     def drop_pending(self, pid: str) -> None:
@@ -309,6 +398,92 @@ class Store:
             self.db.execute("DELETE FROM image_set WHERE user_id=?", (user_id,))
             self.db.commit()
         return paths
+
+    # -- events (funnel logging) -------------------------------------------
+    def log_event(self, user_id: int, event_type: str, detail: str = "") -> None:
+        """Append one funnel event. detail carries the conversion action
+        (e.g. 'to_pdf') or the pack id ('power') where relevant."""
+        with self._lock:
+            self.db.execute(
+                "INSERT INTO events (user_id, ts, type, detail) VALUES (?, ?, ?, ?)",
+                (user_id, time.time(), event_type, detail),
+            )
+            self.db.commit()
+
+    def event_summary(self, since: float | None = None) -> dict:
+        """Aggregate counters for reports: users, conversions by action,
+        limit hits, invoice opens, payments (count + stars)."""
+        with self._lock:
+            users = self.db.execute("SELECT COUNT(*) c FROM users").fetchone()["c"]
+            where, params = "", ()
+            if since is not None:
+                where, params = " WHERE ts >= ?", (since,)
+            by_type: dict[str, int] = {}
+            started: dict[str, int] = {}
+            done: dict[str, int] = {}
+            for row in self.db.execute(
+                f"SELECT type, detail, COUNT(*) c FROM events{where}"
+                " GROUP BY type, detail",
+                params,
+            ):
+                by_type[row["type"]] = by_type.get(row["type"], 0) + row["c"]
+                if row["type"] == EVENT_CONVERSION_STARTED:
+                    started[row["detail"]] = row["c"]
+                elif row["type"] == EVENT_CONVERSION_DONE:
+                    done[row["detail"]] = row["c"]
+            pay = self.db.execute(
+                "SELECT COUNT(*) c, COALESCE(SUM(stars), 0) s FROM payments"
+            ).fetchone()
+            return {
+                "users": users,
+                "conversions_started": started,
+                "conversions_started_total": sum(started.values()),
+                "conversions_done": done,
+                "conversions_done_total": sum(done.values()),
+                "conversions_failed": by_type.get(EVENT_CONVERSION_FAILED, 0),
+                "limit_reached": by_type.get(EVENT_LIMIT_REACHED, 0),
+                "invoice_opened": by_type.get(EVENT_INVOICE_OPENED, 0),
+                "payments": pay["c"],
+                "stars_total": pay["s"],
+            }
+
+    # -- pending-file expiry -------------------------------------------------
+    def purge_expired(self, max_age_seconds: float = PENDING_MAX_AGE_SECONDS,
+                      now: float | None = None) -> list[str]:
+        """Delete pending/merge/image_set rows older than max_age_seconds.
+
+        Returns the disk paths that belonged to the deleted rows so the
+        caller can remove the files. Rows are deleted even if a file is
+        already gone from disk (path is still returned; removal is
+        best-effort on the caller's side).
+        """
+        cutoff = (time.time() if now is None else now) - max_age_seconds
+        paths: list[str] = []
+        with self._lock:
+            for table, ts_col in (
+                ("pending_files", "created_at"),
+                ("merge_queue", "added_at"),
+                ("image_set", "added_at"),
+            ):
+                rows = self.db.execute(
+                    f"SELECT path FROM {table} WHERE {ts_col} < ?", (cutoff,)
+                ).fetchall()
+                paths.extend(r["path"] for r in rows)
+                self.db.execute(
+                    f"DELETE FROM {table} WHERE {ts_col} < ?", (cutoff,)
+                )
+            self.db.commit()
+        # A path can be referenced twice in theory; de-dupe, keep order.
+        return list(dict.fromkeys(paths))
+
+    def pending_counts(self) -> dict:
+        with self._lock:
+            return {
+                table: self.db.execute(
+                    f"SELECT COUNT(*) c FROM {table}"
+                ).fetchone()["c"]
+                for table in ("pending_files", "merge_queue", "image_set")
+            }
 
     # -- meta ---------------------------------------------------------------
     def get_meta(self, key: str, default: str = "") -> str:

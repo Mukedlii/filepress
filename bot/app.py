@@ -11,33 +11,56 @@ import shutil
 import tempfile
 import time
 
-from . import convert
-from .store import PACKS, Store
+from . import convert, ebook
+from .store import (
+    EVENT_CONVERSION_DONE,
+    EVENT_CONVERSION_FAILED,
+    EVENT_CONVERSION_STARTED,
+    EVENT_INVOICE_OPENED,
+    EVENT_LIMIT_REACHED,
+    EVENT_PAYMENT_SUCCESS,
+    PACKS,
+    Store,
+)
 
 MAX_FILE_BYTES = 20 * 1024 * 1024  # Telegram Bot API download limit
 VIDEO_OK = convert.ffmpeg_available()
 
 START_TEXT = (
     "📄 FilePress — drop a file, get it back converted.\n\n"
-    "Send me a photo, image, PDF or video and pick what to do:\n"
-    "• Images → PDF, JPG, PNG, compressed, text (OCR), background removed\n"
-    "• PDFs → merge, split, page images, Word (.docx)\n"
-    "• Videos → MP3 audio, compressed video\n\n"
-    "Free: 3 conversions a day.\n"
-    "⭐ Day Pass — 100 Stars: unlimited for 24 hours\n"
+    "Send a photo, image, PDF or video, tap a button, done:\n"
+    "• Images → PDF · JPG · PNG · compressed\n"
+    "• PDFs → merge · split · pages to JPG\n"
+    "• Videos → MP3 audio · compressed video\n"
+    "• ⭐ Pro tools: text from image (OCR) · background removal · PDF to Word\n"
+    "• 📚 E-books → A5 PDF: EPUB · MOBI · AZW · AZW3 · FB2 · CBZ — 30 Stars per book\n\n"
+    "🆓 Free: 3 conversions every day\n"
+    "⭐ Day Pass — 50 Stars: unlimited for 24 hours\n"
     "⭐ Power Pack — 300 Stars: 100 conversions, never expires\n\n"
-    "Commands: /balance — your credits · /buy — get more · /done — merge queued PDFs"
+    "Just send a file to start 👇\n"
+    "Commands: /balance — your credits · /buy — get a pass · /done — finish a PDF merge"
 )
 
 BUY_TEXT = (
-    "⭐ Get more conversions:\n\n"
-    "Day Pass — 100 Stars\nUnlimited conversions for 24 hours.\n\n"
-    "Power Pack — 300 Stars\n100 conversions, never expires."
+    "⭐ FilePress passes — pay with Telegram Stars, active instantly:\n\n"
+    "🚀 Day Pass — 50 Stars\n"
+    "Unlimited conversions for 24 hours. Best for a big batch today.\n\n"
+    "💪 Power Pack — 300 Stars\n"
+    "100 conversions that never expire — 3 Stars per conversion, the best value.\n\n"
+    "📚 E-book → PDF — 30 Stars per book\n"
+    "Send an EPUB, MOBI, AZW, AZW3, FB2 or CBZ file and get a print-ready "
+    "A5 PDF. Priced per book — the passes above don't cover e-books, and "
+    "e-book credits don't cover other conversions.\n\n"
+    "Tap below: payment happens inside Telegram, no card details needed."
 )
 
 NO_QUOTA_TEXT = (
-    "You've used today's 3 free conversions and have no credits left.\n"
-    "Get a Day Pass (100 ⭐) or a Power Pack (300 ⭐) with /buy."
+    "⏳ That's all 3 of today's free conversions used.\n\n"
+    "Keep going right now:\n"
+    "🚀 Day Pass — 50 ⭐: unlimited conversions for 24 hours\n"
+    "💪 Power Pack — 300 ⭐: 100 conversions, never expires\n\n"
+    "Tap a pass below and your next file converts in seconds — "
+    "or come back tomorrow for 3 more free ones."
 )
 
 
@@ -100,7 +123,7 @@ class FilePressApp:
 
         if text:
             self.api.send_message(
-                chat_id, "Send me a file (image, PDF or video) and I'll convert it. /start for details."
+                chat_id, "Send me a file (image, PDF, video or e-book) and I'll convert it. /start for details."
             )
 
     def _extract_file(self, msg: dict) -> dict | None:
@@ -121,6 +144,13 @@ class FilePressApp:
         mime = (doc.get("mime_type") or "").lower()
         if ext in convert.IMAGE_EXTS or mime.startswith("image/"):
             kind = "image"
+        elif ext in ebook.EBOOK_EXTS or mime in (
+            "application/epub+zip",
+            "application/x-mobipocket-ebook",
+            "application/vnd.amazon.ebook",
+            "application/x-fictionbook+xml",
+        ):
+            kind = "ebook"
         elif ext == ".pdf" or mime == "application/pdf":
             kind = "pdf"
         elif ext in (".mp4", ".mov", ".mkv", ".webm", ".avi") or mime.startswith("video/"):
@@ -138,7 +168,7 @@ class FilePressApp:
         if info.get("unsupported"):
             self.api.send_message(
                 chat_id,
-                f"Sorry, I can't convert {info['name']} yet. I handle images, PDFs and videos.",
+                f"Sorry, I can't convert {info['name']} yet. I handle images, PDFs, videos and e-books (EPUB, MOBI, AZW, AZW3, FB2, CBZ).",
             )
             return
         if info["size"] and info["size"] > MAX_FILE_BYTES:
@@ -162,9 +192,9 @@ class FilePressApp:
             ]
             extra = []
             if convert.tesseract_available():
-                extra.append(("🔤 To Text (OCR)", f"act:{pid}:to_text"))
+                extra.append(("🔤 Text (OCR) ⭐ Pro", f"act:{pid}:to_text"))
             if convert.REMBG_SUPPORTED:
-                extra.append(("🎭 Remove background", f"act:{pid}:remove_bg"))
+                extra.append(("🎭 Remove background ⭐ Pro", f"act:{pid}:remove_bg"))
             if extra:
                 rows.append(extra)
             rows.append([("➕ Add to PDF set", f"act:{pid}:add_set")])
@@ -184,12 +214,37 @@ class FilePressApp:
                 [("🖼 Pages to JPG", f"act:{pid}:to_jpg")],
             ]
             if convert.PDF2DOCX_SUPPORTED:
-                rows.append([("📝 To Word (.docx)", f"act:{pid}:to_docx")])
+                rows.append([("📝 To Word (.docx) ⭐ Pro", f"act:{pid}:to_docx")])
             queued = len(self.store.list_merge(user_id))
             if queued:
                 rows.append([(f"🧩 Merge now ({queued} queued + this one)", f"act:{pid}:merge_now")])
             self.api.send_message(
                 chat_id, f"Got your PDF ({pages} pages). What should I do with it?", _kb(rows)
+            )
+        elif info["kind"] == "ebook":
+            ext = os.path.splitext(info["name"])[1].lower()
+            if not ebook.EBOOK_SUPPORTED or ext not in ebook.supported_exts():
+                self._remove(dest)
+                self.store.drop_pending(pid)
+                self.api.send_message(
+                    chat_id,
+                    "E-book conversion isn't available for that format right now. "
+                    "Images, PDFs and videos work fine.",
+                )
+                return
+            q = self.store.quota_status(user_id)
+            if q["owner"]:
+                label = "📚 Convert to PDF"
+            elif q["ebook_credits"] > 0:
+                label = "📚 Convert to PDF (uses 1 e-book credit)"
+            else:
+                label = "📚 Convert to PDF — 30 ⭐"
+            rows = [[(label, f"act:{pid}:ebook_pdf")]]
+            self.api.send_message(
+                chat_id,
+                f"Got your e-book ({info['name']}). I'll turn it into a "
+                "print-ready A5 PDF — chapters, cover page and page numbers.",
+                _kb(rows),
             )
         elif info["kind"] == "video":
             if not VIDEO_OK:
@@ -221,6 +276,7 @@ class FilePressApp:
                     pack["label"],
                     pack["stars"],
                 )
+                self.store.log_event(user_id, EVENT_INVOICE_OPENED, pack_id)
             return
 
         if not data.startswith("act:"):
@@ -262,21 +318,29 @@ class FilePressApp:
             self._do_merge(chat_id, user_id)
             return
 
+        if action == "ebook_pdf":
+            # Paid per-piece flow: does NOT touch the free/Day Pass/Power
+            # quota — handled by its own credit/invoice logic.
+            self._start_ebook_conversion(chat_id, user_id, pid, pending)
+            return
+
         # Everything below is a conversion -> quota + rate limit apply.
         if self.store.rate_limited(user_id):
             self.api.send_message(chat_id, "One at a time — give me a couple of seconds.")
             return
         mode = self.store.consume(user_id)
         if mode is None:
-            self.api.send_message(chat_id, NO_QUOTA_TEXT)
+            self._send_no_quota(chat_id, user_id)
             return
 
+        self.store.log_event(user_id, EVENT_CONVERSION_STARTED, action)
         out_dir = os.path.join(self.workdir, str(user_id), f"out-{int(time.time() * 1000)}")
         os.makedirs(out_dir, exist_ok=True)
         try:
             outputs = self._run_conversion(action, kind, path, out_dir)
             for out_path, caption in outputs:
                 self.api.send_document(chat_id, out_path, caption)
+            self.store.log_event(user_id, EVENT_CONVERSION_DONE, action)
             if action == "to_text" and outputs:
                 # Short OCR results are also shown inline as a message.
                 try:
@@ -288,6 +352,7 @@ class FilePressApp:
                     self.api.send_message(chat_id, f"📝 Text found in your image:\n\n{text}")
         except convert.ConversionError as exc:
             self.store.refund(user_id, mode)
+            self.store.log_event(user_id, EVENT_CONVERSION_FAILED, action)
             self.api.send_message(chat_id, f"Sorry, that conversion failed: {exc}")
         finally:
             self._remove(path)
@@ -343,6 +408,74 @@ class FilePressApp:
             return [(out, "Compressed video 🗜")]
         raise convert.ConversionError(f"unknown action {action} for {kind}")
 
+    # -- e-books (paid per piece, 30 Stars) --------------------------------
+    def _start_ebook_conversion(self, chat_id: int, user_id: int, pid: str, pending) -> None:
+        """Entry from the Convert button: owner converts free, a credit
+        holder spends one credit, everyone else gets the 30-Star invoice
+        first (the file stays pending; payment auto-starts conversion)."""
+        q = self.store.quota_status(user_id)
+        if q["owner"]:
+            self._do_ebook_conversion(chat_id, user_id, pid, pending, paid=False)
+            return
+        if q["ebook_credits"] > 0:
+            if self.store.rate_limited(user_id):
+                self.api.send_message(chat_id, "One at a time — give me a couple of seconds.")
+                return
+            if self.store.consume_ebook_credit(user_id):
+                self._do_ebook_conversion(chat_id, user_id, pid, pending, paid=True)
+                return
+        pack = PACKS["ebook"]
+        self.api.send_invoice(
+            chat_id,
+            pack["title"],
+            pack["description"],
+            "ebook",
+            pack["label"],
+            pack["stars"],
+        )
+        self.store.log_event(user_id, EVENT_INVOICE_OPENED, "ebook")
+        self.api.send_message(
+            chat_id,
+            "E-book conversion is 30 ⭐ per book. Once you've paid, I'll "
+            "start converting this file automatically — no need to send "
+            "it again.",
+        )
+
+    def _do_ebook_conversion(self, chat_id: int, user_id: int, pid: str, pending, paid: bool) -> None:
+        """Convert one pending e-book and deliver the PDF.
+
+        paid=True means a credit was spent for this run: if conversion
+        fails, the credit is granted straight back so a paid user never
+        loses Stars to a failed conversion."""
+        path = pending["path"]
+        self.store.log_event(user_id, EVENT_CONVERSION_STARTED, "ebook_pdf")
+        out_dir = os.path.join(self.workdir, str(user_id), f"out-{int(time.time() * 1000)}")
+        os.makedirs(out_dir, exist_ok=True)
+        try:
+            stem = os.path.splitext(pending["orig_name"] or "book")[0] or "book"
+            out = os.path.join(out_dir, f"{stem}.pdf")
+            ebook.ebook_to_pdf(path, out)
+            if os.path.getsize(out) > 49 * 1024 * 1024:
+                raise convert.ConversionError(
+                    "the converted PDF is over Telegram's 50 MB sending limit"
+                )
+            self.api.send_document(chat_id, out, "Here's your book as a print-ready A5 PDF 📚")
+            self.store.log_event(user_id, EVENT_CONVERSION_DONE, "ebook_pdf")
+        except convert.ConversionError as exc:
+            if paid:
+                self.store.grant_ebook_credit(user_id)
+            self.store.log_event(user_id, EVENT_CONVERSION_FAILED, "ebook_pdf")
+            note = (
+                " Your e-book credit is back on your balance — try another file."
+                if paid
+                else ""
+            )
+            self.api.send_message(chat_id, f"Sorry, that e-book conversion failed: {exc}.{note}")
+        finally:
+            self._remove(path)
+            self.store.drop_pending(pid)
+            shutil.rmtree(out_dir, ignore_errors=True)
+
     def _build_image_set(self, chat_id: int, user_id: int) -> None:
         paths = self.store.list_images(user_id)
         if not paths:
@@ -353,14 +486,17 @@ class FilePressApp:
             return
         mode = self.store.consume(user_id)
         if mode is None:
-            self.api.send_message(chat_id, NO_QUOTA_TEXT)
+            self._send_no_quota(chat_id, user_id)
             return
+        self.store.log_event(user_id, EVENT_CONVERSION_STARTED, "build_set")
         out = os.path.join(self.workdir, str(user_id), f"set-{int(time.time() * 1000)}.pdf")
         try:
             convert.image_to_pdf(paths, out)
             self.api.send_document(chat_id, out, f"Your PDF from {len(paths)} images 📚")
+            self.store.log_event(user_id, EVENT_CONVERSION_DONE, "build_set")
         except convert.ConversionError as exc:
             self.store.refund(user_id, mode)
+            self.store.log_event(user_id, EVENT_CONVERSION_FAILED, "build_set")
             self.api.send_message(chat_id, f"Sorry, that failed: {exc}")
         finally:
             for p in self.store.clear_images(user_id):
@@ -380,14 +516,17 @@ class FilePressApp:
             return
         mode = self.store.consume(user_id)
         if mode is None:
-            self.api.send_message(chat_id, NO_QUOTA_TEXT)
+            self._send_no_quota(chat_id, user_id)
             return
+        self.store.log_event(user_id, EVENT_CONVERSION_STARTED, "merge")
         out = os.path.join(self.workdir, str(user_id), f"merged-{int(time.time() * 1000)}.pdf")
         try:
             convert.merge_pdfs([r["path"] for r in rows], out)
             self.api.send_document(chat_id, out, f"Merged {len(rows)} PDFs 🧩")
+            self.store.log_event(user_id, EVENT_CONVERSION_DONE, "merge")
         except convert.ConversionError as exc:
             self.store.refund(user_id, mode)
+            self.store.log_event(user_id, EVENT_CONVERSION_FAILED, "merge")
             self.api.send_message(chat_id, f"Sorry, the merge failed: {exc}")
         finally:
             for p in self.store.clear_merge(user_id):
@@ -395,12 +534,28 @@ class FilePressApp:
             self._remove(out)
 
     # -- payments -------------------------------------------------------------
-    def _send_buy(self, chat_id: int) -> None:
+    @staticmethod
+    def _buy_rows(include_ebook: bool = False) -> list[list[tuple[str, str]]]:
         rows = [
-            [("⭐ Day Pass — 100 Stars", "buy:daypass")],
-            [("⭐ Power Pack — 300 Stars", "buy:power")],
+            [("🚀 Day Pass — 50 ⭐", "buy:daypass")],
+            [("💪 Power Pack — 300 ⭐", "buy:power")],
         ]
-        self.api.send_message(chat_id, BUY_TEXT, _kb(rows))
+        if include_ebook:
+            rows.append([("📚 E-book → PDF — 30 ⭐ per book", "buy:ebook")])
+        return rows
+
+    def _send_buy(self, chat_id: int) -> None:
+        self.api.send_message(chat_id, BUY_TEXT, _kb(self._buy_rows(include_ebook=True)))
+
+    def _send_no_quota(self, chat_id: int, user_id: int) -> None:
+        """Limit-reached moment: upsell text WITH one-tap buy buttons.
+
+        This is the highest-intent moment in the funnel — the user just
+        tried to convert and was stopped — so the passes must be tappable
+        right here, not hidden behind a /buy command.
+        """
+        self.store.log_event(user_id, EVENT_LIMIT_REACHED)
+        self.api.send_message(chat_id, NO_QUOTA_TEXT, _kb(self._buy_rows()))
 
     def _on_pre_checkout(self, query: dict) -> None:
         pack_id = query.get("invoice_payload")
@@ -418,6 +573,20 @@ class FilePressApp:
             return
         credited = self.store.credit_pack(user_id, pack_id, charge_id)
         if credited:
+            self.store.log_event(user_id, EVENT_PAYMENT_SUCCESS, pack_id)
+            if pack_id == "ebook":
+                # Auto-start: if the user still has the book they tapped
+                # Convert on, spend the fresh credit and convert it now.
+                pending = self.store.latest_pending(user_id, "ebook")
+                if pending is not None and os.path.exists(pending["path"]):
+                    self.api.send_message(
+                        chat_id, "Payment received — converting your book now… 📚"
+                    )
+                    if self.store.consume_ebook_credit(user_id):
+                        self._do_ebook_conversion(
+                            chat_id, user_id, pending["id"], pending, paid=True
+                        )
+                        return
             self.api.send_message(
                 chat_id,
                 f"Payment received — thank you! 🎉\n{self._balance_text(user_id)}",
@@ -433,7 +602,10 @@ class FilePressApp:
             until = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(q["day_pass_until"]))
             lines.append(f"• Day Pass active until {until} — unlimited conversions")
         lines.append(f"• Power Pack credits: {q['power_credits']}")
+        lines.append(f"• E-book → PDF credits: {q['ebook_credits']} (30 ⭐ per book)")
         lines.append(f"• Free conversions left today: {q['free_left']} of 3")
+        if not q["day_pass_active"] and q["power_credits"] == 0 and q["free_left"] == 0:
+            lines.append("\n⭐ Need more today? /buy — Day Pass 50 ⭐ · Power Pack 300 ⭐")
         return "\n".join(lines)
 
     def _cleanup_user_files(self, user_id: int) -> None:

@@ -21,6 +21,7 @@
 - PDF to Word — an editable .docx rebuilt from the PDF
 - Image to Text (OCR) — text extracted from photos and screenshots, sent as a message and a .txt file
 - Background remover — transparent PNG cut-out from a photo
+- E-book to PDF — EPUB, MOBI, AZW, AZW3, FB2 or CBZ e-books converted to a print-ready A5 PDF (30 Telegram Stars per book)
 
 
 ## Pricing
@@ -28,6 +29,7 @@
 - Free: 3 conversions every day, no payment details needed.
 - Day Pass: 50 Telegram Stars — unlimited conversions for 24 hours.
 - Power Pack: 300 Telegram Stars — 100 conversions, never expires.
+- E-book to PDF: 30 Telegram Stars per book — priced per piece, not covered by the passes.
 - Payment is made with Telegram Stars in Telegram's own payment sheet, inside the bot (/buy command). Passes activate instantly.
 
 
