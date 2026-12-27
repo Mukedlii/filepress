@@ -8,6 +8,11 @@
 <meta property="og:title" content="C2PA Checker — Does this image carry an AI disclosure?">
 <meta property="og:description" content="Free in-browser C2PA / AI watermark checker and SB 1000 + Article 50 coverage check for AI providers.">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://blockcraft-two-hazel.vercel.app/markcheck/">
+<link rel="canonical" href="https://blockcraft-two-hazel.vercel.app/markcheck/">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="C2PA Checker — Does this image carry an AI disclosure?">
+<meta name="twitter:description" content="Free in-browser C2PA / AI watermark checker and SB 1000 + EU AI Act Article 50 coverage check for AI providers. Files are checked locally, never uploaded.">
 <style>
   :root { --bg:#0b1220; --card:#121c30; --line:#24314d; --text:#e8eef7; --muted:#9db0cc; --accent:#4da3ff; --good:#2fbf71; --warn:#f5a623; --bad:#ef5350; }
   * { box-sizing:border-box; }
@@ -114,6 +119,15 @@
     <h2>The kit (in validation)</h2>
     <p><span class="price">$29/mo</span> &nbsp;for small AI providers: your-name C2PA signing on every generated image, a durable watermark/fingerprint registry, and the hosted verification page the law requires you to offer — the same job enterprise tools charge $120–$1,000+/mo for.</p>
     <p class="explain">We are validating demand first: the kit launches only if enough providers ask for it. Joining the waitlist above is how you vote — ticking the $29/mo box is the strongest signal.</p>
+  </div>
+
+  <div class="card">
+    <h2 id="c2pa-checker">C2PA checker — what it reads</h2>
+    <p class="explain">This C2PA checker parses the Content Credentials manifest store embedded in a JPEG or PNG: the claim generator that produced the file, the recorded actions, the digital source type, and whether a signature block is present. It reads the marking a file already carries — it does not add one. Everything runs locally in your browser; the file never leaves your device.</p>
+    <h2 id="ai-watermark-checker">AI watermark checker — what it can and cannot see</h2>
+    <p class="explain">As an AI watermark checker, this tool detects machine-readable markings: C2PA manifests and generator metadata written into the file (EXIF/XMP and PNG text chunks). It cannot detect pixel-level invisible watermarks such as SynthID, and it does not cryptographically verify signatures or trust chains — a "marked" verdict means a readable disclosure is present, not that it is authentic.</p>
+    <h2 id="sb-1000-compliance">SB 1000 compliance and EU AI Act Article 50 marking</h2>
+    <p class="explain">California SB 1000 (in force since 30 September 2026, after SB 942's user threshold was removed) requires covered AI providers of every size to place a latent disclosure in generated content and to offer a free tool that detects it; violations are fined per day. EU AI Act Article 50 marking duties for machine-readable labelling of AI-generated content apply since the transition period ended on 2 December 2026. If you run an AI generation product, the 30-second coverage check above tells you whether these duties reach you — and the free report lists what compliant marking has to contain.</p>
   </div>
 
   <div class="card">
