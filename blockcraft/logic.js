@@ -93,6 +93,7 @@
     { id: 'glass', icon: '🪟', name: 'Glass ×2', needs: { 4: 2 }, gives: { 8: 2 } },
   ];
   for(const [id,name,icon] of [[105,'Iron bar','⚙️'],[106,'Gold bar','🟨'],[107,'Wheat','🌾'],[108,'Arrow','🏹'],[109,'Wool','🧶']])ITEMS[id]={name,icon};
+ ITEMS[110]={name:'Secret Compass',icon:'🧭'};
  const dyes=[['Coral',[1,.29,.26]],['Honey',[1,.68,.12]],['Mint',[.21,1,.6]],['Sky',[.23,.7,1]],['Indigo',[.3,.28,1]],['Orchid',[.85,.32,1]],['Rose',[1,.44,.68]],['Slate',[.28,.36,.44]],['Lime',[.6,1,.2]],['Teal',[.1,.76,.82]],['Copper',[.86,.39,.2]],['Ice',[.7,.92,1]]];
  for(const [i,[name,tint]] of dyes.entries())for(const [j,[kind,tile,base]] of [['mosaic',31,30],['brick',30,29],['panel',20,7],['glass',9,8]].entries()){
   const id=31+i*4+j;
@@ -100,6 +101,7 @@
   RECIPES.push({id:'decor'+id,name:BLOCKS[id].name+' ×4',icon:['🟥','🟨','🟩','🟦','🟪','🟣','🩷','⬛','🟢','🔹','🟧','⬜'][i],needs:{[base]:4,[ [23,12,6,20,104,21,22,10,25,109,11,19][i] ]:1},gives:{[id]:4}});
  }
  RECIPES.push({id:'wheatbread',name:'Wheat loaf',icon:'🍞',needs:{107:2},gives:{103:1}});
+ RECIPES.push({id:'compass',name:'Secret Compass',icon:'🧭',needs:{105:2,20:1},gives:{110:1}});
   function canCraft(state, recipe) {
     return Object.keys(recipe.needs).every(id => (state.inv[id] || 0) >= recipe.needs[id]);
   }
@@ -347,12 +349,23 @@
     { id:'dpick', icon:'💎', name:'Craft a Diamond Pickaxe',         reqs:[{type:'tool', tool:'diamond', n:1}], reward:{coins:150, xp:30} },
     { id:'chests',icon:'🎁', name:'Open 3 Treasure Chests',          reqs:[{type:'chest', n:3}],          reward:{coins:120, xp:20} },
     { id:'king',  icon:'👑', name:'Defeat the King Slime',           reqs:[{type:'king', n:1}],           reward:{coins:300, xp:50} },
+    { id:'golem', icon:'🔮', name:'Defeat the Crystal Golem in the Crystal Cave', reqs:[{type:'golem', n:1}], reward:{coins:400, xp:80} },
   ];
   const CHAIN_FINAL = { coins: 500, xp: 100 };
   function ensureChain(s){
     if(!s.chain||typeof s.chain!=='object'||Array.isArray(s.chain)) s.chain={step:0,counts:{},done:false};
     if(!s.chain.counts||typeof s.chain.counts!=='object') s.chain.counts={};
     s.chain.step=Math.max(0,Math.min(CHAIN.length,Number.isSafeInteger(s.chain.step)?s.chain.step:0));
+    /* fun2: the chain grew from 10 to 11 stages (Crystal Golem). A
+       veteran who finished the old 10-stage chain has step===10 and
+       done===true — reopen exactly that state so stage 11 becomes
+       playable, and mark the final bonus as already paid (they
+       collected it when the old chain closed) so chainSettle never
+       pays CHAIN_FINAL twice. A save that finished all 11 has
+       step===11 and is untouched. */
+    if(s.chain.done===true&&s.chain.step===10&&CHAIN.length===11){
+      s.chain.done=false; s.chain.finalPaid=true;
+    }
     s.chain.done=s.chain.done===true||s.chain.step>=CHAIN.length;
     return s.chain;
   }
@@ -365,6 +378,7 @@
     }
     if(req.type==='chest') return Math.max(0,Number(s.stats?.chests)||0);
     if(req.type==='king') return Math.max(0,Number(s.stats?.kings)||0);
+    if(req.type==='golem') return Math.max(0,Number(s.stats?.golems)||0);
     if(req.type==='tool') return toolRank(s.tool)>=toolRank(req.tool)&&toolRank(req.tool)>=0?req.n:0;
     if(req.type==='craft'&&req.recipe==='planks'){
       const f=s.first60; return (f&&(f.done||f.step>1))?req.n:0;
@@ -396,8 +410,11 @@
       s.xp=(Number(s.xp)||0)+stage.reward.xp;
       done.push(stage); c.step++;
       if(c.step>=CHAIN.length){ c.done=true;
-        s.coins=(Number(s.coins)||0)+CHAIN_FINAL.coins;
-        s.xp=(Number(s.xp)||0)+CHAIN_FINAL.xp;
+        if(!c.finalPaid){ // fun2: never pay the closing bonus twice
+          c.finalPaid=true;
+          s.coins=(Number(s.coins)||0)+CHAIN_FINAL.coins;
+          s.xp=(Number(s.xp)||0)+CHAIN_FINAL.xp;
+        }
       }
     }
     return done;
@@ -503,6 +520,88 @@
   function milestoneForGrant(g){
     if(!g) return null;
     return MILESTONES.find(m=>(m.kind==='skin'&&g.skin===m.id)||(m.kind==='pet'&&g.pet===m.id))||null;
+  }
+  /* fun2: exploration secrets. generateWorld plants 3 named shrines
+     (Sun / Frost / Moss) far from spawn, each with a treasure chest
+     on top; their positions ride along in world.secrets. Finding one
+     (opening its chest) is a one-time discovery per save: banner +
+     150 coins + 40 xp. The Secret Compass (item 110, craftable)
+     points at the nearest still-hidden one. */
+  const SECRET_REWARD = { coins: 150, xp: 40 };
+  function ensureSecrets(s){
+    if(!Array.isArray(s.secretsFound)) s.secretsFound=[];
+    s.secretsFound=[...new Set(s.secretsFound.filter(n=>Number.isSafeInteger(n)&&n>=0))];
+    return s.secretsFound;
+  }
+  function secretIndexAt(secrets, x, y, z){
+    if(!Array.isArray(secrets)) return -1;
+    return secrets.findIndex(s2=>s2&&Math.abs(s2.x-x)<=1&&Math.abs(s2.y-y)<=1&&Math.abs(s2.z-z)<=1);
+  }
+  function discoverSecret(s, idx){
+    const found=ensureSecrets(s);
+    if(!Number.isSafeInteger(idx)||idx<0||found.includes(idx)) return null;
+    found.push(idx);
+    s.coins=(Number(s.coins)||0)+SECRET_REWARD.coins;
+    s.xp=(Number(s.xp)||0)+SECRET_REWARD.xp;
+    return { index: idx, coins: SECRET_REWARD.coins, xp: SECRET_REWARD.xp };
+  }
+  function nearestSecret(s, secrets, pos){
+    if(!Array.isArray(secrets)||!pos) return null;
+    const found=ensureSecrets(s);
+    let best=null;
+    secrets.forEach((sc,i)=>{
+      if(!sc||found.includes(i)) return;
+      const dx=sc.x+0.5-pos.x, dz=sc.z+0.5-pos.z;
+      const dist=Math.hypot(dx,dz);
+      if(!best||dist<best.dist) best={ index:i, secret:sc, dx, dz, dist };
+    });
+    return best;
+  }
+  /* 8-way arrow for a target bearing relative to the player's facing.
+     Headings follow the mob convention: dir angle a means the facing
+     vector (sin a, cos a) in x/z. rel = target bearing - heading.
+     Sign check against the real camera: facing -z (heading π), a
+     target on screen-right (+x, bearing π/2) gives rel = -π/2 — so
+     the sector is read from -rel, otherwise the arrow would mirror. */
+  function compassArrow(rel){
+    const t=((-(Number(rel)||0))%(Math.PI*2)+Math.PI*2)%(Math.PI*2);
+    const sector=Math.round(t/(Math.PI/4))%8;
+    return ['⬆','↗','➡','↘','⬇','↙','⬅','↖'][sector];
+  }
+  function compassFor(s, secrets, pos, heading){
+    const n=nearestSecret(s, secrets, pos);
+    if(!n) return null;
+    const bearing=Math.atan2(n.dx, n.dz);
+    return { ...n, arrow: compassArrow(bearing-(Number(heading)||0)) };
+  }
+  /* fun2: weekly leaderboard support — the expedition baseline
+     pattern applied to a calendar week. Metric: blocks mined
+     (s.stats.mined) — the one counter every player, new or veteran,
+     has grown since their first session, so nobody needs a new
+     counter and the comparison is honest from day one. The week key
+     is the ISO-8601 week (UTC), the same key the server board uses. */
+  function weekKey(date=new Date()){
+    const d=(date instanceof Date)?new Date(date.getTime()):new Date(date);
+    const day=(d.getUTCDay()+6)%7; // Mon=0
+    d.setUTCDate(d.getUTCDate()-day+3); // Thursday of this week
+    const isoYear=d.getUTCFullYear();
+    const firstThu=new Date(Date.UTC(isoYear,0,4));
+    const fday=(firstThu.getUTCDay()+6)%7;
+    firstThu.setUTCDate(firstThu.getUTCDate()-fday+3);
+    const week=1+Math.round((d-firstThu)/(7*86400000));
+    return isoYear+'-W'+String(week).padStart(2,'0');
+  }
+  function ensureWeek(s, date=new Date()){
+    const key=weekKey(date);
+    const w=(s.week&&typeof s.week==='object'&&!Array.isArray(s.week))?s.week:null;
+    if(w&&typeof w.key==='string'&&w.key>=key&&w.baseline&&typeof w.baseline==='object')
+      return w; // same week — and never roll back on a backwards clock
+    s.week={ key, baseline:{ mined: Math.max(0,Number(s.stats?.mined)||0) } };
+    return s.week;
+  }
+  function weekProgress(s, date=new Date()){
+    const w=ensureWeek(s, date);
+    return Math.max(0, (Number(s.stats?.mined)||0)-(Number(w.baseline.mined)||0));
   }
   // pickup magnet: pure step, returns new pos + arrived flag
   function magnetStep(pos,target,dt){ const dx=target.x-pos.x, dy=target.y-pos.y, dz=target.z-pos.z;
@@ -921,7 +1020,58 @@
     for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++)
       heights[(cand.z + dz) * W + (cand.x + dx)] = padH;
     spawn.y = surfaceY(data, cand.x, cand.z) + 1; // feet on the real surface
-    return { data, heights, spawn, seed, kind, cave, chests, village, waterfall };
+    /* fun2: 3 secret shrines, one per far biome corner, each a small
+       levelled platform with corner pillars and a treasure chest on
+       top. Placed AFTER the spawn pad is sealed, at least 36 blocks
+       from spawn, on near-flat ground (5x5 heights within 1), so a
+       shrine is a destination, not a spawn neighbour. The chests join
+       the normal chest list (they respawn daily like every chest);
+       the named positions ride in world.secrets for discovery +
+       compass. rng draws here are safe: nothing after this point in
+       generation consumes the stream. */
+    const secrets = [];
+    if (kind !== 'sky') {
+      const shrines = [
+        { name: 'Sun Shrine',   plat: 26, pillar: 26, match: (x, z, h) => x < 30 && z > D - 34 && data[idx(x, h, z)] === 4 },
+        { name: 'Frost Shrine', plat: 29, pillar: 29, match: (x, z, h) => x > W - 34 && z < 30 && data[idx(x, h, z)] === 19 },
+        { name: 'Moss Shrine',  plat: 3,  pillar: 5,  match: (x, z, h) => data[idx(x, h, z)] === 1 && h > SEA + 3 },
+      ];
+      for (const sh of shrines) {
+        let spot = null;
+        for (let tries = 0; tries < 6000 && !spot; tries++) {
+          const x = 6 + Math.floor(rng() * (W - 12)), z = 6 + Math.floor(rng() * (D - 12));
+          const h = heights[z * W + x];
+          if (h <= SEA + 1 || h + 3 >= H) continue;
+          if (Math.hypot(x + 0.5 - spawn.x, z + 0.5 - spawn.z) < 36) continue;
+          if (!sh.match(x, z, h)) continue;
+          // gentle slope only (<=2 over the 5x5): the builder below
+          // levels every column to h, so a shrine never floats or sinks
+          let flat = true;
+          for (let dz = -2; dz <= 2 && flat; dz++) for (let dx = -2; dx <= 2; dx++)
+            if (Math.abs(heights[(z + dz) * W + x + dx] - h) > 2) { flat = false; break; }
+          if (flat) spot = { x, z, h };
+        }
+        if (!spot) continue;
+        const { x, z, h } = spot;
+        for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+          const px = x + dx, pz = z + dz;
+          for (let y = h + 1; y <= h + 3 && y < H; y++) data[idx(px, y, pz)] = 0;
+          data[idx(px, h, pz)] = sh.plat;
+          for (let y = h - 2; y < h; y++)
+            if (!isSolidId(data[idx(px, y, pz)])) data[idx(px, y, pz)] = 3;
+        }
+        for (const [px, pz] of [[x - 2, z - 2], [x + 2, z - 2], [x - 2, z + 2], [x + 2, z + 2]]) {
+          data[idx(px, h + 1, pz)] = sh.pillar;
+          data[idx(px, h + 2, pz)] = sh.pillar;
+        }
+        data[idx(x - 2, h + 3, z - 2)] = 14;
+        data[idx(x + 2, h + 3, z + 2)] = 14;
+        data[idx(x, h + 1, z)] = 24;
+        secrets.push({ x, y: h + 1, z, name: sh.name });
+        chests.push({ x, y: h + 1, z });
+      }
+    }
+    return { data, heights, spawn, seed, kind, cave, chests, village, waterfall, secrets };
   }
 
   /* spawn-fix-v1: highest solid block in a column (isSolidId already
@@ -1655,10 +1805,11 @@
       worlds: { meadow: { seed: 20261220, edits: {} } },
       worldKind: 'meadow', unlockedSky: false, mpOff: true, playerName: '', appearance:'default', wardrobe:{freeClaimed:false,minedBaseline:0,freeOwned:[]},
       inv: { 2: 32, 7: 16, 8: 8, 3: 16, 5: 4, 102: 3 },
-      stats: { mined: 0, placed: 0, diamonds: 0, gold: 0, logs: 0, booms: 0, chests: 0, cave: 0, kings: 0, stars: 0 },
+      stats: { mined: 0, placed: 0, diamonds: 0, gold: 0, logs: 0, booms: 0, chests: 0, cave: 0, kings: 0, stars: 0, golems: 0, secrets: 0 },
       tutorialDone: false, chestDay: '', hp: 20, hunger: 20, xp: 0,
       expedition: null, dailyStreak: 0, first60: {step:0,done:false,skipped:false,stone:0,placed:0}, questsDone: {}, lastDaily: '', owned: {}, eventReceipts:{}, eventOwned:{}, sound: true,
-      chain: {step:0,counts:{},done:false}, dailyCh: null, dailyChStreak: 0, dailyChLastDone: '', milestones: {},
+      chain: {step:0,counts:{},done:false,finalPaid:false}, dailyCh: null, dailyChStreak: 0, dailyChLastDone: '', milestones: {},
+      week: null, secretsFound: [],
     };
   }
 
@@ -1782,9 +1933,12 @@
 
   // craft-items-v1: usable crafted gear (Mark 2026-12-22). art = cell in assets/craft-items.webp 4x4.
   const GEAR = [
-    { id:'Stone sword', art:0, needs:{3:4,101:1}, effect:'2 damage to enemies', damage:2 },
-    { id:'Iron sword', art:1, needs:{105:3,101:1}, effect:'3 damage to enemies', damage:3 },
+    { id:'Wood sword', art:0, needs:{5:2,101:1}, effect:'2 damage to enemies', damage:2 },
+    { id:'Stone sword', art:0, needs:{3:4,101:1}, effect:'3 damage to enemies', damage:3 },
+    { id:'Iron sword', art:1, needs:{105:3,101:1}, effect:'4 damage to enemies', damage:4 },
     { id:'Crystal sword', art:2, needs:{105:2,20:4}, effect:'5 damage to enemies', damage:5 },
+    { id:'Gold sword', art:1, needs:{106:3,101:1}, effect:'6 damage to enemies', damage:6 },
+    { id:'Diamond sword', art:2, needs:{13:2,101:1}, effect:'8 damage to enemies', damage:8 },
     { id:'Longbow', art:3, needs:{101:4,6:3}, effect:'Shoot enemies from far (uses arrows)', damage:3 },
     { id:'Arrows', art:4, needs:{3:1,101:2}, effect:'+12 arrows for the longbow', gives:{108:12} },
     { id:'Shield', art:5, needs:{7:5,105:2}, effect:'Hold SNEAK facing enemies to block hits' },
@@ -1801,6 +1955,63 @@
   }
   function gearDamage(weapon) { const g = GEAR.find(x => x.id === weapon); return g && g.damage ? g.damage : 1; }
   function armourReduction(tier) { return Math.min(3, Math.max(0, tier || 0)) * 0.16; }
+  /* fun2 (2026-12-27, Mark: "tegyük sokkal funabbá"): named armour
+     tiers — same numbers as before (tier * 16%, max 3), now with an
+     identity the Forge can show and the player can aim for. */
+  const ARMOR_TIERS = [
+    { tier:1, name:'Padded Armour', reduction:0.16 },
+    { tier:2, name:'Iron Mail',     reduction:0.32 },
+    { tier:3, name:'Diamond Plate', reduction:0.48 },
+  ];
+  function armorTier(tier) { return ARMOR_TIERS.find(a => a.tier === tier) || null; }
+  /* fun2: hostile roster as DATA. The old five were hardcoded numbers
+     scattered through game.js (hp in spawnMobs, damage/speed in the
+     update loop). Two new species with opposite silhouettes:
+       Runner — the Dusk Runner: fragile (2 hp) but the fastest thing
+         in the game (4.6 vs Spider 3.1) and it zigzags while chasing.
+       Brute — the Stone Brute: 14 hp tank, hits for 6, walks at 1.35
+         and shrugs off knockback (kb 0.25 = a quarter of the push).
+     kb multiplies the swept knockback distance when the player hits
+     the mob: >1 flies further, <1 barely budges. */
+  const HOSTILES = {
+    Slime:   { name:'Slime',       hp:3,  damage:3, speed:2.6,  kb:1 },
+    Zombie:  { name:'Zombie',      hp:6,  damage:4, speed:2.6,  kb:1 },
+    Spider:  { name:'Spider',      hp:3,  damage:3, speed:3.1,  kb:1 },
+    Skeleton:{ name:'Skeleton',    hp:4,  damage:3, speed:2.6,  kb:1 },
+    Runner:  { name:'Dusk Runner', hp:2,  damage:2, speed:4.6,  kb:1.2 },
+    Brute:   { name:'Stone Brute', hp:14, damage:6, speed:1.35, kb:0.25 },
+  };
+  function hostileDef(species) { return HOSTILES[species] || HOSTILES.Slime; }
+  /* Night menace: the day cycle is dayT 0..1 with sunH = sin(dayT*2π);
+     night is sunH < -0.05 (dayT ~0.51..0.99). Deep night — the sun at
+     its lowest, dayT 0.62..0.88 (sunH < ~-0.68) — is when hunters
+     grow stronger: +50% hp (on spawn/respawn) and +1 damage. Early
+     night stays at the classic numbers, so the first minutes after
+     sunset are unchanged for new players. */
+  function nightMenace(dayT) {
+    const t = ((Number(dayT) || 0) % 1 + 1) % 1;
+    const sunH = Math.sin(t * Math.PI * 2);
+    if (sunH >= -0.05) return 0;
+    return (t >= 0.62 && t <= 0.88) ? 2 : 1;
+  }
+  function hostileHp(species, menace) {
+    const base = hostileDef(species).hp;
+    return menace >= 2 ? Math.round(base * 1.5) : base;
+  }
+  function hostileDamage(species, menace) {
+    return hostileDef(species).damage + (menace >= 2 ? 1 : 0);
+  }
+  /* fun2: the Crystal Golem — second boss, guardian of the Crystal
+     Cave chamber (the King Slime stays the roaming night boss). Its
+     mechanic beyond HP: a telegraphed ground slam (rings out to
+     slamRadius, only hurts a grounded player inside it) and, once
+     below half HP, it cracks open and spawns 2 crystal-slime
+     minions; enraged its slam comes faster and it walks quicker. */
+  const GOLEM = { name:'Crystal Golem', hp: 40, meleeDmg: 5,
+    slamDmg: 7, slamRadius: 3.2, slamCd: 6, telegraph: 1.1,
+    speed: 2.2, enrageSpeed: 2.9, reward: { coins: 500, crystals: 10, glow: 12 } };
+  function golemEnraged(hp, maxHp) { return hp > 0 && hp <= maxHp / 2; }
+  function golemSlamInterval(hp, maxHp) { return GOLEM.slamCd * (golemEnraged(hp, maxHp) ? 0.6 : 1); }
   // grinch-raid-v1: giant Grinch boss steals Christmas presents from the tree.
   const GRINCH = { hp: 60, presents: 8, meleeDmg: 3, snowDmg: 2, chargeDmg: 4,
     speed: 2.6, carrySpeed: 3.1, enrageSpeed: 1.35, meleeCd: 1.1, snowCd: 2.4,
@@ -1873,7 +2084,7 @@
       ? { ghost: true, pickaxe: false, heldBlock: true, crack: false, outline: false }
       : { ghost: false, pickaxe: true, heldBlock: false, crack: true, outline: true };
   }
-  return { GEAR, gearSpeedMul, gearDamage, armourReduction, GRINCH, grinchEnraged, grinchSpeedMul, grinchCdMul, grinchReward, grinchOutcome, TREE_CANOPY, treeCells, presentCell, overlayGet, groundSealCells, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
+  return { GEAR, gearSpeedMul, gearDamage, armourReduction, ARMOR_TIERS, armorTier, HOSTILES, hostileDef, nightMenace, hostileHp, hostileDamage, GOLEM, golemEnraged, golemSlamInterval, SECRET_REWARD, ensureSecrets, secretIndexAt, discoverSecret, nearestSecret, compassArrow, compassFor, weekKey, ensureWeek, weekProgress, GRINCH, grinchEnraged, grinchSpeedMul, grinchCdMul, grinchReward, grinchOutcome, TREE_CANOPY, treeCells, presentCell, overlayGet, groundSealCells, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            CHAIN, CHAIN_FINAL, ensureChain, chainCurrent, chainStageProgress, chainReqProgress, chainOnEvent, chainSettle,

@@ -213,6 +213,7 @@ canvas{display:block;touch-action:none}
   <button class="tbtn" id="btn-sound" title="Audio settings" aria-label="Audio settings"><svg class="ic"><use href="#i-sound"/></svg></button>
 </div>
 <button id="goal" type="button" aria-label="Open daily expeditions">Goal: explore!</button>
+<div class="hud" id="compass" style="display:none;top:calc(env(safe-area-inset-top,0px) + 90px);left:50%;transform:translateX(-50%);background:rgba(13,20,38,.62);border:1.5px solid rgba(255,213,79,.5);color:#ffe082;border-radius:999px;padding:3px 12px;font-weight:800;font-size:13px;pointer-events:none"></div>
 <div class="hud social-hud" id="mp-wrap"><div class="pill" id="mp-pill"><svg class="ic"><use href="#i-users"/></svg><span>Solo</span></div></div>
 <div class="hud social-hud" id="invite-wrap"><div class="pill" id="invite-pill" style="pointer-events:auto;cursor:pointer;border-color:rgba(255,213,79,.7)">🎁<span>Invite</span></div></div>
 <div id="vitals"><div id="vrow"><div class="vpill" id="hearts"><svg class="ic fill"><use href="#i-heart"/></svg><span>×10</span><span class="vbar" id="hpbar"><i style="width:100%"></i></span></div><div class="vpill" id="hunger"><svg class="ic"><use href="#i-food"/></svg><span>×10</span><span class="vbar" id="hubar"><i style="width:100%"></i></span></div></div>
@@ -273,8 +274,8 @@ canvas{display:block;touch-action:none}
   <div class="sub" id="winter-hint" style="font-size:12px">Hammer → Fishing · Craft a rod and catch fish by the shore</div>
 </div>
 <audio id="soundtrack-player" preload="none" hidden></audio>
-<script src="./logic.js?v=excite1"></script>
+<script src="./logic.js?v=fun2"></script>
 <script src="./music.js"></script>
-<script src="./game.js?v=excite1"></script>
+<script src="./game.js?v=fun2"></script>
 </body>
 </html>

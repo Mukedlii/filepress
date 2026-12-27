@@ -6,7 +6,7 @@ const L = require('./logic.js');
 {
   const s = L.defaultState();
   let cur = L.chainCurrent(s);
-  assert.equal(cur.stage.id, 'log'); assert.equal(cur.index, 0); assert.equal(cur.total, 10);
+  assert.equal(cur.stage.id, 'log'); assert.equal(cur.index, 0); assert.equal(cur.total, 11); // fun2: chain grew to 11
   assert.equal(cur.cur, 0); assert.equal(cur.goal, 1);
   // wrong event does nothing
   assert.deepEqual(L.chainOnEvent(s, 'mine', 3), []);
@@ -43,16 +43,23 @@ const L = require('./logic.js');
   L.chainOnEvent(s, 'chest'); L.chainOnEvent(s, 'chest');
   assert.equal(L.chainCurrent(s).cur, 2);
   done = L.chainOnEvent(s, 'chest'); assert.equal(done[0].id, 'chests');
-  // stage 10: King Slime + final reward
+  // stage 10: King Slime — no longer the end (fun2 added stage 11)
   done = L.chainOnEvent(s, 'king'); assert.equal(done[0].id, 'king');
+  assert.equal(s.chain.done, false);
+  assert.equal(L.chainCurrent(s).stage.id, 'golem');
+  // totals so far: stage coins 10+25+30+40+60+60+90+150+120+300 = 885, no final yet
+  assert.equal(s.coins, 885);
+  assert.equal(s.xp, 180);
+  // stage 11: Crystal Golem + final reward
+  done = L.chainOnEvent(s, 'golem'); assert.equal(done[0].id, 'golem');
   assert.equal(s.chain.done, true); assert.equal(L.chainCurrent(s), null);
-  // totals: stage coins 10+25+30+40+60+60+90+150+120+300 = 885, +500 final
-  assert.equal(s.coins, 885 + 500);
-  // totals: stage xp 5+5+10+10+15+15+20+30+20+50 = 180, +100 final
-  assert.equal(s.xp, 180 + 100);
+  assert.equal(s.chain.finalPaid, true);
+  // totals: 885 + 400 golem stage + 500 final = 1785 coins; xp 180 + 80 + 100 = 360
+  assert.equal(s.coins, 885 + 400 + 500);
+  assert.equal(s.xp, 180 + 80 + 100);
   // events after completion are inert
   assert.deepEqual(L.chainOnEvent(s, 'mine', 5), []);
-  console.log('PASS excite chain full playthrough (10 stages, rewards 1385 coins / 280 xp)');
+  console.log('PASS excite chain full playthrough (11 stages, rewards 1785 coins / 360 xp)');
 }
 
 // ---------- 1b. chain persistence: JSON round-trip mid-chain ----------
@@ -82,7 +89,11 @@ const L = require('./logic.js');
   assert.equal(L.chainCurrent(s).stage.id, 'iron');
   for (let i = 0; i < 3; i++) L.chainOnEvent(s, 'mine', 11);
   // ipick (tool fact), gold (stat fact), dpick (tool fact), chests (stat
-  // fact), king (stat fact) all cascade -> chain complete
+  // fact), king (stat fact) all cascade -> stops at the fun2 golem
+  // stage, which has no fact in this save yet
+  assert.equal(s.chain.done, false);
+  assert.equal(L.chainCurrent(s).stage.id, 'golem');
+  L.chainOnEvent(s, 'golem');
   assert.equal(s.chain.done, true);
   assert.equal(L.chainCurrent(s), null);
   console.log('PASS excite chain veteran fast-forward (facts cascade)');
@@ -99,7 +110,7 @@ const L = require('./logic.js');
     assert.ok((cnt[11] || 0) >= 3 + 6, `iron seed=${seed}`);                 // stage 5 + iron pick mats
     assert.ok((cnt[12] || 0) >= 3 + 6, `gold seed=${seed}`);                 // stage 7 + gold pick mats
     assert.ok((cnt[13] || 0) >= 4, `diamond for diamond pick seed=${seed}`);// stage 8 craft mats
-    assert.equal(w.chests.length, 9, `9 chests seed=${seed}`);              // stage 9: 3 of 9
+    assert.equal(w.chests.length, 12, `12 chests seed=${seed}`);           // stage 9: 3 of 12 (fun2: +3 shrine chests)
     assert.ok(w.cave, `crystal cave seed=${seed}`);
   }
   // King Slime stage rides the existing king quest/spawn path (stats.kings)

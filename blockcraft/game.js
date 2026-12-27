@@ -1061,7 +1061,7 @@ function makeRealm(w){
  raidModel.add(box(2.4,2.4,2.4,0x551d65,0,0,0));
  for(const side of [-1,1]){raidModel.add(box(.5,.4,.15,0xffc248,.55*side,.25,1.22));raidModel.add(box(.45,1.1,.45,0xf0714c,side,1.55,0));}
  raidModel.position.set(56,14,57);raidModel.visible=room.hp>0;scene.add(raidModel);
- w.data.fill(0);w.chests=[];w.cave=null;w.village=null;
+ w.data.fill(0);w.chests=[];w.cave=null;w.village=null;w.secrets=[];
  for(let x=0;x<112;x++)for(let z=0;z<112;z++)
  w.data[L.idx(x,11,z)]=z>=50&&z<64&&x>=32&&x<80?29:z>=38&&z<50&&x>=32&&x<80?[19,4,9,1][Math.floor((x-32)/12)]:18;
  w.spawn={x:38+(room.slot-1)*12,y:29,z:49};
@@ -1147,15 +1147,18 @@ function survival(tab='Explore'){
   btn(box,'Adaptive soundtrack · '+(c.adaptive===false?'off':'on'),()=>{c.adaptive=c.adaptive===false;done()});
  }
  if(tab==='Forge'){
-  title('Field forge');note('Active weapon · '+(c.weapon||'pickaxe')+' · armour '+(c.armor||0)+' · arrows '+(S.inv[108]||0));
+  title('Field forge');note('Active weapon · '+(c.weapon||'pickaxe')+' · armour '+((c.armor||0)?L.armorTier(c.armor).name+' ('+c.armor+'/3)':'none')+' · arrows '+(S.inv[108]||0));
   if(!c.furnace)trade('Build furnace',{3:8,5:1},()=>c.furnace=true);
   else for(const [ore,out] of [[11,105],[12,106],[4,8]])trade('Smelt '+L.itemName(out),{[ore]:1,10:1},()=>addInv(out,1,true));
-  for(const [name,needs] of Object.entries({'Stone sword':{3:4,101:1},'Iron sword':{105:3,101:1},'Crystal sword':{105:2,20:4},'Longbow':{101:4,6:3}})){
-   if(c.gear[name])btn(box,'Equip '+name,()=>{c.weapon=name;done()},c.weapon===name);
-   else trade(name,needs,()=>{c.gear[name]=true;c.weapon=name});
+  /* fun2: the full weapon line from L.GEAR (Wood → Diamond swords +
+     the Longbow) — one source of truth for names, needs and damage. */
+  for(const gdef of L.GEAR.filter(g=>g.damage)){
+   const name=gdef.id, needs=gdef.needs;
+   if(c.gear[name])btn(box,'Equip '+name+' · '+gdef.damage+' dmg',()=>{c.weapon=name;done()},c.weapon===name);
+   else trade(name+' · '+gdef.damage+' dmg',needs,()=>{c.gear[name]=true;c.weapon=name});
   }
   trade('Arrows ×12',{3:1,101:2},()=>addInv(108,12,true));
-  if((c.armor||0)<3)trade('Upgrade armour',{105:2+(c.armor||0)*2},()=>c.armor=(c.armor||0)+1);
+  if((c.armor||0)<3){const at=L.armorTier((c.armor||0)+1);trade('Forge '+at.name+' · -'+Math.round(at.reduction*100)+'% damage taken',{105:2+(c.armor||0)*2},()=>c.armor=(c.armor||0)+1);}
   if(!shieldReady())trade('Forge shield · use SNEAK to guard',{7:5,105:2},()=>c.shield=true);
   else note('Shield equipped · face an enemy in SNEAK to block frontal hits.');
   btn(box,'Use pickaxe',()=>{c.weapon='';done()});
@@ -1430,6 +1433,8 @@ function loadWorld(kind) {
   mpPill();spawnMobs();showBed();controls();rebuildWinter();refreshHUD();
   spawnNPCs();
   if (king) { scene.remove(king.g); king = null; }
+  if (golem) { scene.remove(golem.g); golem = null; hideBossBar(); }
+  for (const mn of golemMinions) scene.remove(mn.g); golemMinions = [];
   if (fallStar) { scene.remove(fallStar.g); fallStar = null; }
   caveHintShown = false;
   save();
@@ -1543,9 +1548,12 @@ function makePickaxe(tier) {
    pommel. Tier shading: stone matte, iron bright, crystal glowing.
    Grip centre at origin, blade up +y (same convention as pickaxe). */
 const SWORD_MAT = {
+  'Wood sword':    { blade: 0xb08954, edge: 0xd9b77c, fuller: 0x8a6a3e, guard: 0x6d4c2f, grip: 0x54381e, gem: 0xa8874f, emissive: 0x000000 },
   'Stone sword':   { blade: 0x9a9a96, edge: 0xc9c9c2, fuller: 0x6f6f6a, guard: 0x7a5a33, grip: 0x5d4023, gem: 0x8a8a84, emissive: 0x000000 },
   'Iron sword':    { blade: 0xd7e3ea, edge: 0xffffff, fuller: 0x9fb4c0, guard: 0xc9a24d, grip: 0x4a3421, gem: 0x3f7fbf, emissive: 0x11161a },
   'Crystal sword': { blade: 0x4fe8dc, edge: 0xc8fff6, fuller: 0x1fa8a0, guard: 0x8a5adf, grip: 0x3a2a5d, gem: 0xff5fd2, emissive: 0x0d4a46 },
+  'Gold sword':    { blade: 0xffd54f, edge: 0xfff3b0, fuller: 0xd9a821, guard: 0x8a6d1f, grip: 0x4a3421, gem: 0xff7043, emissive: 0x1a1206 },
+  'Diamond sword': { blade: 0x7df9ff, edge: 0xe6ffff, fuller: 0x37c8d9, guard: 0x546e7a, grip: 0x37474f, gem: 0xffffff, emissive: 0x0a2e33 },
 };
 function makeSword(name) {
   const m = SWORD_MAT[name] || SWORD_MAT['Stone sword'];
@@ -1737,6 +1745,43 @@ function makeSlime() {
   g.add(box(0.09, 0.12, 0.02, 0x1b5e20, 0.14, 0.38, 0.36));
   return g;
 }
+/* fun2: Dusk Runner — low, long quadruped, crimson eyes, head at +z
+   like every enemy model. Original box art, no borrowed assets. */
+function makeRunner() {
+  const g = new THREE.Group();
+  g.add(box(0.55, 0.42, 1.05, 0x6d213c, 0, 0.52, 0));
+  g.add(box(0.4, 0.36, 0.4, 0x8e2f4a, 0, 0.62, 0.68));
+  g.add(box(0.07, 0.09, 0.02, 0xff5252, -0.11, 0.68, 0.89));
+  g.add(box(0.07, 0.09, 0.02, 0xff5252, 0.11, 0.68, 0.89));
+  g.add(box(0.1, 0.34, 0.1, 0xb03a55, 0, 0.92, 0.55));
+  g.add(box(0.09, 0.5, 0.09, 0x8e2f4a, 0, 0.6, -0.62));
+  const legs = [];
+  [[-0.18, 0.38], [0.18, 0.38], [-0.18, -0.38], [0.18, -0.38]].forEach(p => {
+    const leg = box(0.11, 0.42, 0.11, 0x4a1428, p[0], 0.21, p[1]);
+    legs.push(leg); g.add(leg);
+  });
+  g.userData.legs = legs;
+  return g;
+}
+/* fun2: Stone Brute — massive grey humanoid, amber eyes, a crystal
+   shard grown out of one shoulder. Head top ~2.37 (body box h 2.2). */
+function makeBrute() {
+  const g = new THREE.Group();
+  const legs = [];
+  for (const s of [-1, 1]) {
+    const leg = box(0.34, 0.8, 0.36, 0x616161, s * 0.24, 0.4, 0);
+    legs.push(leg); g.add(leg);
+  }
+  g.add(box(1.15, 1.0, 0.62, 0x757575, 0, 1.3, 0));
+  g.add(box(1.3, 0.3, 0.7, 0x616161, 0, 1.85, 0));
+  for (const s of [-1, 1]) g.add(box(0.3, 0.95, 0.32, 0x6d6d6d, s * 0.78, 1.32, 0));
+  g.add(box(0.52, 0.5, 0.52, 0x8d8d8d, 0, 2.12, 0));
+  g.add(box(0.09, 0.1, 0.02, 0xffb300, -0.13, 2.16, 0.27));
+  g.add(box(0.09, 0.1, 0.02, 0xffb300, 0.13, 2.16, 0.27));
+  const shard = box(0.3, 0.62, 0.3, 0x4fe8dc, 0.52, 2.2, -0.08); shard.rotation.z = -0.35; g.add(shard);
+  g.userData.legs = legs;
+  return g;
+}
 function groundY(x, z) {  // terrain surface, ignoring leaves/logs (NPCs don't climb trees)
   for (let y = L.H - 1; y >= 0; y--) {
     const id = getB(Math.floor(x), y, Math.floor(z));
@@ -1771,16 +1816,21 @@ function spawnMobs() {
     mobs.push({ g, kind, dir: dir0, t: rng() * 4, hop: 0, faceOff: -Math.PI / 2, steer: 0, steerT: 0,
       body: L.makeMobBody(g.position.x, g.position.y, g.position.z, { r: 0.34, h: 0.8, heading: dir0 }) });
   }
-  for (let i = 0; i < 5; i++) {
-    const species=['Slime','Zombie','Spider','Slime','Skeleton'][i];
-    const g = species==='Slime'?makeSlime():enemy(species);
+  /* fun2: 7 night hunters — the classic five plus the Dusk Runner
+     (fast, fragile) and the Stone Brute (slow tank). Stats come from
+     L.HOSTILES; hp scales with the night menace at spawn time and is
+     re-rolled on every respawn, so deep night bites harder. */
+  const spawnMenace = L.nightMenace(dayT);
+  for (let i = 0; i < 7; i++) {
+    const species=['Slime','Zombie','Spider','Slime','Skeleton','Runner','Brute'][i];
+    const g = species==='Slime'?makeSlime():species==='Runner'?makeRunner():species==='Brute'?makeBrute():enemy(species);
     g.userData.species=species;
     if(i===0||i===3){g.userData.thorn=true;g.add(box(.68,.24,.68,0x542a79,0,.7,0));for(const x of [-.23,.23])g.add(box(.12,.32,.12,0xff7171,x,.95,0));}
     const x = 8 + rng() * (L.W - 16), z = 8 + rng() * (L.D - 16);
     g.position.set(x, surfaceY(x, z), z);
     g.visible = false; scene.add(g);
-    const hp=species==='Zombie'?6:species==='Skeleton'?4:3;
-    const dims = species==='Slime' ? { r: 0.36, h: 0.6 } : species==='Spider' ? { r: 0.45, h: 0.7 } : { r: 0.34, h: 1.8 }; // mobmove-v1
+    const hp=L.hostileHp(species, spawnMenace);
+    const dims = species==='Slime' ? { r: 0.36, h: 0.6 } : species==='Spider' ? { r: 0.45, h: 0.7 } : species==='Runner' ? { r: 0.34, h: 0.85 } : species==='Brute' ? { r: 0.55, h: 2.2 } : { r: 0.34, h: 1.8 }; // mobmove-v1
     mobs.push({ g, kind: 'slime', dir: 0, t: rng() * 2, hop: 0, hp, maxHp:hp, hitCd: 0, flashT: 0, respawnT: 0, faceOff: 0, steer: 0, steerT: 0,
       body: L.makeMobBody(g.position.x, g.position.y, g.position.z, dims) }); // combat-fix-v1 + mobmove-v1
   }
@@ -2733,6 +2783,35 @@ function addInv(id, n, silent) {
   S.inv[id] = (S.inv[id] || 0) + n;
   if (!silent) renderHotbar();
 }
+/* fun2: opening a shrine chest in the home world is a one-time
+   discovery (banner + coins/xp from L.discoverSecret). The chest
+   itself respawns daily like every chest; the discovery does not. */
+function maybeDiscoverSecret(x, y, z) {
+  if (S.worldKind !== 'meadow' || !world || !world.secrets) return;
+  const idx = L.secretIndexAt(world.secrets, x, y, z);
+  if (idx < 0) return;
+  const d = L.discoverSecret(S, idx);
+  if (!d) return;
+  S.stats.secrets = (S.stats.secrets || 0) + 1;
+  banner('🔮 Secret found: ' + world.secrets[idx].name + '! +' + d.coins + ' 🪙');
+  sfx.rare();
+  toast('A hidden shrine, found by exploring — ' + L.ensureSecrets(S).length + ' of ' + world.secrets.length + ' secrets', 3200);
+}
+/* fun2: Secret Compass HUD — while the crafted compass (item 110) is
+   in the bag, a small pill under the goal line points at the nearest
+   undiscovered shrine of the home world. DOM is touched only when
+   the text actually changes. */
+let compassText = '';
+function updateCompass() {
+  const el = $('compass'); if (!el) return;
+  let txt = '';
+  if ((S.inv[110] || 0) > 0 && S.worldKind === 'meadow' && world && world.secrets && !room) {
+    const heading = Math.atan2(-Math.sin(player.yaw), -Math.cos(player.yaw));
+    const c = L.compassFor(S, world.secrets, player.pos, heading);
+    txt = c ? '🧭 ' + c.arrow + ' ' + Math.round(c.dist) + ' · ' + c.secret.name : '🧭 All secrets found ✨';
+  }
+  if (txt !== compassText) { compassText = txt; el.textContent = txt; el.style.display = txt ? 'block' : 'none'; }
+}
 function breakBlock(hit) {
   if(room&&raidModel?.visible&&player.pos.distanceTo(raidModel.position)<reach()+1&&aimedAt(raidModel.position))return;
   if(room)return roomEdit(hit.x,hit.y,hit.z,0);
@@ -2744,6 +2823,7 @@ function breakBlock(hit) {
     S.coins += loot.coins;
     for (const id in loot.blocks) addInv(+id, loot.blocks[id], true);
     S.stats.chests++; S.stats.mined++; addXp(30); chainEvent('chest');
+    maybeDiscoverSecret(hit.x, hit.y, hit.z); // fun2: shrine chests are discoveries
     burst(hit.x + 0.5, hit.y + 0.8, hit.z + 0.5, 0xffd740, 42, 4.5);
     burst(hit.x + 0.5, hit.y + 0.8, hit.z + 0.5, 0xe040fb, 24, 3.5);
     sfx.chest();
@@ -3576,6 +3656,170 @@ function despawnKing(reward) {
     sfx.kingDown(); refreshAll(); save(); checkQuests();
   }
 }
+/* fun2: Crystal Golem — the second boss. Guardian of the Crystal
+   Cave chamber: it wakes when a player steps into the chamber, and
+   fights with a telegraphed ground slam (jump or get out of the
+   ring) plus crystal-slime minions below half HP. The King Slime
+   stays the roaming night boss; this one holds a place. */
+let golem = null, golemCooldown = 20, golemMinions = [], bossBar = null;
+function bossBarEl() {
+  if (bossBar) return bossBar;
+  const d = document.createElement('div');
+  d.id = 'bossbar';
+  d.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%);width:min(430px,86vw);z-index:40;background:rgba(16,10,28,.72);border:2px solid #4fe8dc;border-radius:12px;padding:6px 10px;color:#fff;font:600 13px system-ui;text-align:center;display:none';
+  d.innerHTML = '<div><span class="bb-name"></span></div><div style="height:9px;background:#2b2140;border-radius:5px;margin-top:4px;overflow:hidden"><div class="bb-fill" style="height:100%;width:100%;background:linear-gradient(90deg,#4fe8dc,#b388ff);transition:width .15s"></div></div>';
+  document.body.appendChild(d);
+  bossBar = d; return d;
+}
+function showBossBar(name, frac) {
+  const el = bossBarEl();
+  el.style.display = 'block';
+  el.querySelector('.bb-name').textContent = name;
+  el.querySelector('.bb-fill').style.width = Math.max(0, frac * 100) + '%';
+}
+function hideBossBar() { if (bossBar) bossBar.style.display = 'none'; }
+function makeGolemMesh() {
+  const g = new THREE.Group();
+  const legs = [];
+  for (const s of [-1, 1]) {
+    const leg = box(0.42, 0.9, 0.44, 0x5e35b1, s * 0.3, 0.45, 0);
+    legs.push(leg); g.add(leg);
+  }
+  const torso = box(1.5, 1.3, 0.9, 0x7e57c2, 0, 1.55, 0); torso.material.emissive.setHex(0x1d0b38); g.add(torso);
+  const core = box(0.5, 0.5, 0.2, 0x4fe8dc, 0, 1.6, 0.48); core.material.emissive.setHex(0x1a5a54); g.add(core);
+  for (const s of [-1, 1]) {
+    g.add(box(0.36, 1.15, 0.38, 0x673ab7, s * 0.98, 1.5, 0));
+    const spike = box(0.26, 0.8, 0.26, 0x4fe8dc, s * 0.62, 2.5, 0); spike.rotation.z = -s * 0.4; g.add(spike);
+  }
+  g.add(box(0.66, 0.6, 0.66, 0x9575cd, 0, 2.5, 0));
+  g.add(box(0.1, 0.12, 0.02, 0x80ffff, -0.16, 2.56, 0.34));
+  g.add(box(0.1, 0.12, 0.02, 0x80ffff, 0.16, 2.56, 0.34));
+  g.userData.legs = legs;
+  return g;
+}
+function spawnGolem() {
+  const c = world.cave && world.cave.chamber; if (!c || golem) return;
+  const g = makeGolemMesh();
+  g.position.set(c.x, c.y, c.z);
+  scene.add(g);
+  golem = { g, hp: L.GOLEM.hp, maxHp: L.GOLEM.hp, hitCd: 0, slamT: 3.5, telegraphT: 0, minionsSpawned: false, steer: 0, steerT: 0, faceOff: 0, dir: 0, t: 0, walkPhase: 0,
+    body: L.makeMobBody(c.x, c.y, c.z, { r: 0.8, h: 2.7 }) };
+  banner('🔮 The Crystal Golem wakes!');
+  toast('It guards the cave crystals — when it rises, JUMP or run from the slam!', 4200);
+  sfx.kingDown();
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('warning');
+}
+function despawnGolem(reward) {
+  if (!golem) return;
+  for (const mn of golemMinions) scene.remove(mn.g);
+  golemMinions = [];
+  burst(golem.g.position.x, golem.g.position.y + 1.4, golem.g.position.z, 0x4fe8dc, 70, 6);
+  burst(golem.g.position.x, golem.g.position.y + 1.8, golem.g.position.z, 0xb388ff, 40, 4.5);
+  scene.remove(golem.g); golem = null; golemCooldown = 240;
+  hideBossBar();
+  if (reward) {
+    const r = L.GOLEM.reward;
+    S.coins += r.coins; S.stats.golems = (S.stats.golems || 0) + 1; chainEvent('golem');
+    addInv(20, r.crystals, true); addInv(14, r.glow, true);
+    addXp(120);
+    banner('🔮 Crystal Golem shattered! +' + r.coins + ' 🪙');
+    sfx.kingDown(); refreshAll(); save(); checkQuests();
+  }
+}
+function updateGolem(dt, now, night) {
+  if (!world || S.worldKind !== 'meadow' || room) { if (golem) despawnGolem(false); return; }
+  const c = world.cave && world.cave.chamber; if (!c) return;
+  const inChamber = Math.hypot(player.pos.x - c.x, player.pos.z - c.z) < 6.5 && Math.abs(player.pos.y - c.y) < 5;
+  if (!golem) {
+    if (inChamber && golemCooldown <= 0 && startedPlaying) spawnGolem();
+    return;
+  }
+  const gl = golem;
+  const dx = player.pos.x - gl.body.pos.x, dz = player.pos.z - gl.body.pos.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist > 34) { despawnGolem(false); toast('🔮 The Golem crumbles back into the cave wall…', 2400); return; }
+  gl.hitCd -= dt;
+  const enraged = L.golemEnraged(gl.hp, gl.maxHp);
+  if (enraged && !gl.minionsSpawned) {
+    gl.minionsSpawned = true;
+    for (let i = 0; i < 2; i++) {
+      const mg = makeSlime(); mg.children[0].material.color.setHex(0x4fe8dc);
+      const mx = gl.body.pos.x + (i ? 2 : -2), mz = gl.body.pos.z + (i ? -1 : 1);
+      mg.position.set(mx, surfaceY(mx, mz), mz); scene.add(mg);
+      golemMinions.push({ g: mg, hp: 3, maxHp: 3, hitCd: 0, flashT: 0, steer: 0, steerT: 0, faceOff: 0, dir: 0, t: 0, walkPhase: 0,
+        body: L.makeMobBody(mx, mg.position.y, mz, { r: 0.36, h: 0.6 }) });
+    }
+    toast('🔮 The Golem cracks — crystal slimes spill out!', 2600);
+  }
+  if (gl.telegraphT > 0) {
+    gl.telegraphT -= dt;
+    gl.g.position.y = gl.body.pos.y + Math.sin(Math.min(1, 1 - gl.telegraphT / L.GOLEM.telegraph) * Math.PI) * 0.35;
+    if (gl.telegraphT <= 0) {
+      burst(gl.body.pos.x, gl.body.pos.y + 0.3, gl.body.pos.z, 0x4fe8dc, 42, 5);
+      sfx.boom();
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('warning');
+      if (player.onGround && dist <= L.GOLEM.slamRadius) {
+        damage(L.GOLEM.slamDmg, 'golem slam', gl.g.position);
+        player.vel.y = Math.max(player.vel.y, 6);
+      } else if (dist <= L.GOLEM.slamRadius + 1.6) toast('💥 The slam shakes the cave!', 1200);
+      gl.slamT = L.golemSlamInterval(gl.hp, gl.maxHp);
+    }
+  } else {
+    gl.slamT -= dt;
+    const speed = enraged ? L.GOLEM.enrageSpeed : L.GOLEM.speed;
+    driveMob(gl, Math.atan2(dx, dz), dist > 2.3 ? speed : 0, speed, dt, { hopH: 0.05, turnInPlace: true, noSep: true });
+    if (gl.slamT <= 0 && dist <= L.GOLEM.slamRadius + 1.6) {
+      gl.telegraphT = L.GOLEM.telegraph;
+      toast('🔮 The Golem rises — JUMP or run!', 1500);
+      sfx.pop();
+    }
+    if (dist < 2.3 && gl.hitCd <= 0 && Math.abs(player.pos.y - gl.body.pos.y) < 2.6) {
+      damage(L.GOLEM.meleeDmg, 'golem', gl.g.position); gl.hitCd = 1.1;
+    }
+  }
+  // bonk: hold MINE while aiming at the golem, in range (King pattern)
+  if ((breakHeld || keys.KeyX) && dist < reach() + 1.2 && gl.hitCd <= 0) {
+    const d = lookDir();
+    const toG = Math.atan2(dx, dz);
+    const diff = Math.abs(((Math.atan2(-d.x, -d.z) - toG) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+    if (diff < 0.85 && clearShot(gl.g.position)) {
+      gl.hp = Math.max(0, gl.hp - strikePower(dist)); gl.hitCd = 0.42;
+      sfx.kingHit(); triggerSwing(true, 0.42);
+      burst(gl.g.position.x, gl.g.position.y + 1.8, gl.g.position.z, 0x4fe8dc, 16, 3.6);
+      L.moveBody(getPhys, gl.body.pos, -Math.sin(toG) * 0.3, 0, -Math.cos(toG) * 0.3, { r: gl.body.r, h: gl.body.h });
+      gl.body.speed = 0;
+      gl.g.position.set(gl.body.pos.x, gl.body.pos.y, gl.body.pos.z);
+      toast('🔮 Crystal Golem HP ' + gl.hp + ' / ' + gl.maxHp, 900);
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+      if (gl.hp <= 0) { despawnGolem(true); return; }
+    }
+  }
+  showBossBar('🔮 CRYSTAL GOLEM', gl.hp / gl.maxHp);
+  for (let i = golemMinions.length - 1; i >= 0; i--) {
+    const mn = golemMinions[i];
+    mn.hitCd -= dt; if (mn.flashT > 0) mn.flashT -= dt;
+    const mdx = player.pos.x - mn.body.pos.x, mdz = player.pos.z - mn.body.pos.z;
+    const mdist = Math.hypot(mdx, mdz);
+    if ((breakHeld || keys.KeyX) && mdist < reach() && mn.hitCd <= 0 && aimedAt(mn.g.position) && clearShot(mn.g.position)) {
+      mn.hp = Math.max(0, mn.hp - strikePower(mdist)); mn.hitCd = 0.42; mn.flashT = 0.22;
+      sfx.kingHit(); triggerSwing(true, 0.42);
+      L.moveBody(getPhys, mn.body.pos, -(mdx / Math.max(0.4, mdist)) * 0.55, 0, -(mdz / Math.max(0.4, mdist)) * 0.55, { r: mn.body.r, h: mn.body.h });
+      mn.body.speed = 0; mn.g.position.copy(mn.body.pos);
+      if (mn.hp <= 0) {
+        burst(mn.g.position.x, mn.g.position.y + 0.5, mn.g.position.z, 0x4fe8dc, 24, 4);
+        scene.remove(mn.g); golemMinions.splice(i, 1);
+        S.coins += 15; toast('Crystal slime shattered! +15 🪙', 1200); refreshHUD(); save();
+      }
+      continue;
+    }
+    driveMob(mn, Math.atan2(mdx, mdz), mdist > 1.1 ? 2.8 : 0, 2.8, dt, { hopH: 0.3 });
+    if (mdist < 1.15 && mn.body.grounded && Math.abs(player.pos.y - mn.body.pos.y) < 1.5) {
+      damage(2, 'crystal slime', mn.g.position);
+      L.moveBody(getPhys, mn.body.pos, -(mdx / Math.max(0.4, mdist)) * 1.2, 0, -(mdz / Math.max(0.4, mdist)) * 1.2, { r: mn.body.r, h: mn.body.h });
+      mn.body.speed = 0; mn.g.position.copy(mn.body.pos);
+    }
+  }
+}
 // grinch-raid-v1: giant Grinch boss steals the presents under the tree.
 let grinch = null, grinchCooldown = 25, snowballs = [], grinchBar = null;
 function grinchBarEl() {
@@ -4027,6 +4271,8 @@ function updateEvents(dt, sunH, now) {
     }
   }
   updateGrinch(dt, now, night);
+  golemCooldown -= dt;
+  updateGolem(dt, now, night);
   // falling star
   starCooldown -= dt;
   if (!fallStar && night && starCooldown <= 0 && Math.random() < dt / 30) spawnStar();
@@ -4479,6 +4725,18 @@ function renderProfile() {
     L.MILESTONES.map(m=>`<p>${S.milestones && S.milestones[m.level] ? '✅' : '🔒'} ${m.icon} ${m.name} · Level ${m.level}</p>`).join('')+
     (nxMs?`<p>Next: ${nxMs.icon} ${nxMs.name} at Level ${nxMs.level} · ${lv.into}/${lv.need} XP towards Level ${lv.level+1}</p>`:'<p>All level rewards unlocked!</p>');
   body.appendChild(msCard);
+  // fun2: weekly leaderboard card (blocks mined this week)
+  submitWeekly();
+  const lbCard=document.createElement('section');lbCard.className='profile-card';
+  const myWeek=L.weekProgress(S);
+  let lbHtml=`<h3>🏆 Weekly leaderboard</h3><p>Most blocks mined this week · a fresh board every Monday (UTC) · friendly only, no prizes</p><p>You: <b>${myWeek}</b> blocks mined${weeklyBoard&&weeklyBoard.me&&weeklyBoard.me.rank?' · #'+weeklyBoard.me.rank+' of '+weeklyBoard.total:''}</p>`;
+  if(weeklyBoard&&weeklyBoard.top&&weeklyBoard.top.length){
+    lbHtml+=weeklyBoard.top.map((e,i)=>`<p>${i+1}. ${e.you?'<b>':''}${e.name} · ${e.score}${e.you?'</b>':''}</p>`).join('');
+  } else {
+    lbHtml+=`<p>${inTelegram?'The board fills in as players submit their week.':'Open BlockCraft inside Telegram to join the board.'}</p>`;
+  }
+  lbCard.innerHTML=lbHtml;
+  body.appendChild(lbCard);
   const store=document.createElement('button');store.className='profile-action secondary';store.textContent='Shop · guaranteed outfit chests';store.onclick=()=>{shopTab='outfits';renderShop();openSheet('sheet-shop');};body.appendChild(store);
   const events=document.createElement('button');events.className='profile-action secondary';events.textContent='🎁 Event gifts'+(gmReady?' · GM':'');events.onclick=()=>{shopTab='events';renderShop();openSheet('sheet-shop');syncEvents();};body.appendChild(events);
 }
@@ -4519,6 +4777,28 @@ async function trackPlayer(){
     if(Number.isSafeInteger(data.players)){playersTotal=data.players;
       if($('sheet-profile').classList.contains('open'))renderProfile();}
   }catch(e){/* counter is best-effort; the game never waits on it */}
+}
+/* fun2: weekly leaderboard — submit my blocks-mined-this-week (the
+   baseline pattern in L.weekProgress) with the signed initData; the
+   server board answers with the top 10 + my rank. Best-effort like
+   the player counter: the game never waits on it. Submits at boot,
+   when the profile opens, and at most every 5 minutes while the
+   score keeps growing. */
+let weeklyBoard = null, weeklySubmittedAt = 0, weeklyLastScore = -1;
+async function submitWeekly(force) {
+  if (!inTelegram) return;
+  const score = L.weekProgress(S);
+  const nowMs = Date.now();
+  if (!force && score === weeklyLastScore && nowMs - weeklySubmittedAt < 300000) return;
+  weeklySubmittedAt = nowMs; weeklyLastScore = score;
+  try {
+    const response = await fetch('./api/leaderboard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+      body: JSON.stringify({ action: 'submit', initData: tg.initData, name: L.cleanName(S.playerName) || (tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.first_name) || '', score }),
+      signal: AbortSignal.timeout(10000) });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (data && data.ok) { weeklyBoard = data; if ($('sheet-profile').classList.contains('open')) renderProfile(); }
+  } catch (e) { /* leaderboard is best-effort; the game never waits on it */ }
 }
 async function eventRequest(action,extra={}) {
   if(!inTelegram)throw Error('Open BlockCraft in Telegram');
@@ -5131,6 +5411,9 @@ function step(now) {
 
   // mobs
   const night = sunH < -0.05;
+  const menace = L.nightMenace(dayT); // fun2: deep night strengthens hunters
+  if (menace === 2 && step._menace !== 2 && startedPlaying) toast('🌑 Deep night — the hunters grow stronger…', 3200);
+  step._menace = menace;
   for (const m of mobs) {
     if (m.kind === 'slime') {
       const species=m.g.userData.species||'Slime';
@@ -5142,7 +5425,7 @@ function step(now) {
       if (m.respawnT > 0) {   // dead: hidden, respawn elsewhere later
         m.respawnT -= dt; m.g.visible = false;
         if (m.respawnT <= 0) {
-          m.hp = m.maxHp;
+          m.maxHp = L.hostileHp(species, menace); m.hp = m.maxHp; // fun2: respawn rolls the current menace
           const rx = 8 + Math.random() * (L.W - 16), rz = 8 + Math.random() * (L.D - 16);
           const ry = L.columnTopY(getPhys, rx, rz, L.H); // mobmove-v1: body is the truth
           m.body.pos.set(rx, ry === null ? surfaceY(rx, rz) : ry, rz);
@@ -5159,9 +5442,10 @@ function step(now) {
         sfx.kingHit(); triggerSwing(true, 0.42); // swing-sync-v1: chop = hit cooldown
         burst(m.g.position.x, m.g.position.y + 0.5, m.g.position.z, 0x69f0ae, 14, 3.2);
         const kb = Math.max(0.4, dist);
+        const kbF = L.hostileDef(species).kb; // fun2: the Brute shrugs off pushes (0.25), the Runner flies (1.2)
         // mobmove-v1: knockback is a swept push of the body — it can
         // never shove the mob into a wall or onto a treetop.
-        L.moveBody(getPhys, m.body.pos, -(dx / kb) * 0.55, 0, -(dz / kb) * 0.55, { r: m.body.r, h: m.body.h });
+        L.moveBody(getPhys, m.body.pos, -(dx / kb) * 0.55 * kbF, 0, -(dz / kb) * 0.55 * kbF, { r: m.body.r, h: m.body.h });
         m.body.speed = 0;
         m.g.position.copy(m.body.pos);
         if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
@@ -5171,7 +5455,7 @@ function step(now) {
           S.coins += 8; addInv(104, 1, true);
           if(species!=='Slime')camp().hunters=(camp().hunters||0)+1;
           if(species==='Slime')S.stats.slimes = (S.stats.slimes || 0) + 1;
-          toast(species+' defeated! +8 🪙 + Slime Gel', 1600);
+          toast(L.hostileDef(species).name+' defeated! +8 🪙 + Slime Gel', 1600);
           sfx.rare(); m.respawnT = 25; m.g.visible = false;
           refreshAll(); save();
         } else {
@@ -5183,8 +5467,11 @@ function step(now) {
       // physics — gravity, max 1-block step, steering around walls.
       // The old hop cycle wrote y = surfaceY (column top), which is
       // what teleported mobs onto canopies and rooftops.
-      const chaseSpeed = species === 'Spider' ? 3.1 : 2.6;
-      driveMob(m, Math.atan2(dx, dz), dist > 1.1 ? chaseSpeed : 0, chaseSpeed, dt,
+      // fun2: speed from L.HOSTILES; the Dusk Runner zigzags as it closes in.
+      const chaseSpeed = L.hostileDef(species).speed;
+      let chaseDir = Math.atan2(dx, dz);
+      if (species === 'Runner') chaseDir += Math.sin(now * 0.011 + (m.walkPhase || 0) * 2.3) * 0.55;
+      driveMob(m, chaseDir, dist > 1.1 ? chaseSpeed : 0, chaseSpeed, dt,
         { hopH: species === 'Slime' ? 0.3 : 0.14, turnInPlace: true });
       if (species === 'Slime' && m.flashT <= 0) { // squash synced to the travel phase
         const sq = Math.abs(Math.sin(m.walkPhase || 0));
@@ -5193,7 +5480,7 @@ function step(now) {
       const ndx = player.pos.x - m.body.pos.x, ndz = player.pos.z - m.body.pos.z;
       const ndist = Math.hypot(ndx, ndz);
       if (ndist < 1.15 && m.body.grounded && Math.abs(player.pos.y - m.body.pos.y) < 1.5) { // bounce the player, friendly
-        if(species!=='Slime'||m.g.userData.thorn){damage(species==='Zombie'?4:3,species,m.g.position);combatUntil=performance.now()+8000;}
+        if(species!=='Slime'||m.g.userData.thorn){damage(L.hostileDamage(species, menace),species,m.g.position);combatUntil=performance.now()+8000;}
         if(species==='Slime'){player.vel.y=7;sfx.pop();toast('🟢 Slime bounce!')}
         const kb2 = Math.max(0.4, ndist); // swept bounce-off, never into a wall
         L.moveBody(getPhys, m.body.pos, -(ndx / kb2) * 1.2, 0, -(ndz / kb2) * 1.2, { r: m.body.r, h: m.body.h });
@@ -5258,8 +5545,10 @@ function step(now) {
   for(let i=popMeshes.length-1;i>=0;i--){ const p=popMeshes[i]; p.t+=dt; const k=Math.max(0,1-p.t/0.22);
     p.m.scale.set(k,k,k); p.m.material.opacity=0.85*k;
     if(k<=0){ scene.remove(p.m); popMeshes.splice(i,1); } }
+  updateCompass();
   updateEvents(dt, sunH, now);atmosphere(dt,now);
   // vitals tick
+  if (startedPlaying) submitWeekly(); // fun2: throttled inside (5 min / score change)
   hurtCd = Math.max(0, hurtCd - dt);
   hungerT += dt * 0.14;
   if (hungerT > 26) { hungerT = 0; if (S.hunger > 0) { S.hunger--; refreshHUD(); save(); } }
@@ -5433,7 +5722,7 @@ if (shotMode === 'mining') {
   }
 }
 referralInit();
-mpConnect(); mpPill(); initWardrobeCloud(); syncEvents(); trackPlayer();
+mpConnect(); mpPill(); initWardrobeCloud(); syncEvents(); trackPlayer(); submitWeekly(true);
 if(giftPrefill){shopTab='events';renderShop();openSheet('sheet-shop');}
 requestAnimationFrame(step);
 
