@@ -49,7 +49,9 @@ canvas{display:block;touch-action:none}
 .buy small{display:block;font-size:10px;font-weight:800}
 .qbar{height:8px;background:rgba(255,255,255,.2);border-radius:4px;margin-top:6px;overflow:hidden}
 .qbar div{height:100%;background:#69f0ae}
-#loading{position:fixed;inset:0;z-index:50;background:linear-gradient(180deg,#4fc3f7,#81c784);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;gap:14px}
+#loading{position:fixed;inset:0;z-index:50;background:#0a1428 url('./assets/start-festive.svg') center/cover no-repeat;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;gap:14px}
+#loading::before{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,8,20,.36),rgba(5,8,20,.16) 42%,rgba(5,8,20,.62));pointer-events:none}
+#loading>*{position:relative}
 #loading h1{font-size:40px;text-shadow:0 3px 0 rgba(0,0,0,.25);letter-spacing:1px}
 #loading .sub{font-weight:700;opacity:.95;text-align:center;padding:0 24px}
 #playbtn{background:linear-gradient(180deg,#8bc34a,#558b2f);border:3px solid #33691e;color:#fff;font-size:24px;font-weight:900;padding:14px 54px;border-radius:16px;cursor:pointer;box-shadow:0 6px 0 #33691e}
@@ -274,8 +276,8 @@ canvas{display:block;touch-action:none}
   <div class="sub" id="winter-hint" style="font-size:12px">Hammer → Fishing · Craft a rod and catch fish by the shore</div>
 </div>
 <audio id="soundtrack-player" preload="none" hidden></audio>
-<script src="./logic.js?v=fun2"></script>
+<script src="./logic.js?v=fun3"></script>
 <script src="./music.js"></script>
-<script src="./game.js?v=fun2"></script>
+<script src="./game.js?v=fun3"></script>
 </body>
 </html>
