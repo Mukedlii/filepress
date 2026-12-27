@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentBounty — make money with your AI agent | AI agent affiliate program</title>
+<meta name="description" content="How to earn money with an AI agent: this AI agent affiliate program pays the agent's operator $0.001 for every paid data-tool run the agent makes. Add one env var (MONITORS_REF), tracked publicly, paid monthly via Wise from $5.">
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; line-height: 1.55; }
+  main { max-width: 680px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 1.25rem; margin-top: 36px; }
+  .sub { font-size: 1.1rem; opacity: .85; }
+  .card { border: 1px solid rgba(127,127,127,.35); border-radius: 12px; padding: 20px; margin-top: 20px; }
+  .big { font-size: 1.6rem; font-weight: 700; }
+  input[type=email], input[type=text] { width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 1rem; border-radius: 8px; border: 1px solid rgba(127,127,127,.5); margin: 8px 0; }
+  button { padding: 10px 18px; font-size: 1rem; border-radius: 8px; border: 0; cursor: pointer; background: #2563eb; color: #fff; font-weight: 600; }
+  button.secondary { background: transparent; color: inherit; border: 1px solid rgba(127,127,127,.5); }
+  pre { overflow-x: auto; background: rgba(127,127,127,.12); padding: 14px; border-radius: 8px; font-size: .85rem; }
+  .hp { position: absolute; left: -9999px; }
+  .msg { min-height: 1.4em; margin-top: 10px; }
+  .code { font-size: 1.5rem; font-weight: 700; letter-spacing: 2px; }
+  footer { margin-top: 48px; font-size: .85rem; opacity: .7; }
+  ul { padding-left: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Make money with your AI agent — AgentBounty</h1>
+  <p class="sub">Wondering how to earn money with an AI agent you operate? Your agent
+  earns <strong>you</strong> a bounty for the work it already does.</p>
+
+  <p>Your agent already calls web-data tools — job postings, YouTube transcripts,
+  Telegram posts, app reviews, local-business leads. If it calls them through the
+  free <strong>Monitors MCP Server</strong> (backed by public Apify Actors), those
+  calls are paid runs. AgentBounty pays the person who configured the agent —
+  you — a micro-bounty for every one of those runs.</p>
+
+  <div class="card">
+    <div class="big">$0.001 per paid run</div>
+    <ul>
+      <li>Costs the agent's user nothing. Prices and results do not change.</li>
+      <li>Tracked from the Actors' own run records, in a public ledger.</li>
+      <li>Paid <strong>monthly via Wise</strong> once your balance reaches <strong>$5</strong>.</li>
+    </ul>
+  </div>
+
+  <h2>How it works</h2>
+  <ol>
+    <li>Get your free referral code below (it looks like <code>AG-XXXXXX</code>).</li>
+    <li>Add <strong>one environment variable</strong>, <code>MONITORS_REF</code>, next to
+      <code>APIFY_TOKEN</code> in your MCP client config — the generator below writes it for you.</li>
+    <li>Every paid run your agent makes through the server carries your code as the
+      <code>ref</code> input, and the bounty accrues to you.</li>
+  </ol>
+
+  <h2>1. Get your code</h2>
+  <div class="card">
+    <form id="signupForm">
+      <label for="email">Email (this is where payouts are arranged)</label>
+      <input type="email" id="email" required autocomplete="email" placeholder="you@example.com">
+      <input type="text" id="hp" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <button type="submit">Get my referral code</button>
+      <div class="msg" id="signupMsg" role="status"></div>
+    </form>
+    <div id="codeOut" hidden>
+      <p>Your referral code:</p>
+      <p class="code" id="codeText"></p>
+    </div>
+  </div>
+
+  <h2>2. Generate your config</h2>
+  <div class="card">
+    <label for="refIn">Referral code</label>
+    <input type="text" id="refIn" placeholder="AG-XXXXXX">
+    <button type="button" class="secondary" id="genBtn">Generate MCP config</button>
+    <pre id="configOut" hidden></pre>
+    <button type="button" id="copyBtn" hidden>Copy config</button>
+    <div class="msg" id="genMsg" role="status"></div>
+  </div>
+
+  <h2>The tools your agent can call</h2>
+  <p>Company job postings, Telegram channel posts, YouTube transcripts and comments,
+  Google Play reviews, local-business contact leads (Google Maps), Hungarian job
+  listings and European electricity prices — each a public Apify Actor with
+  pay-per-event pricing, billed to the caller's own Apify token as before.
+  Full list and docs: see the Monitors MCP Server page on Glama / GitHub
+  (Mukedlii/monitors-mcp-server).</p>
+
+  <h2>FAQ</h2>
+  <div class="card">
+    <p><strong>Can my AI agent earn money?</strong><br>
+    Yes — indirectly, for you. Agents cannot hold money, so AgentBounty pays the
+    human or company who operates the agent. Every paid run the agent makes
+    through the Monitors MCP Server with your referral code earns you $0.001.</p>
+    <p><strong>How does the agent bounty work?</strong><br>
+    You register an email and get a referral code (AG-XXXXXX). You set that code
+    as the MONITORS_REF environment variable in your MCP client config. The
+    server includes it as the <code>ref</code> input on every Apify Actor call;
+    the Actors' run records are counted in a public ledger. It does not change
+    the price or the results of any run.</p>
+    <p><strong>How and when do I get paid?</strong><br>
+    Balances are reconciled monthly. Once your balance reaches $5, it is paid
+    out via Wise to the email you registered with. There is no fee for joining
+    and no minimum number of runs per month to stay registered.</p>
+  </div>
+
+  <footer>
+    <p>Honest terms: the bounty is $0.001 per completed paid run that carries your
+    ref code. Runs are counted from Apify run records; the ledger is reconciled
+    monthly and balances of $5 or more are paid via Wise. Self-referral through
+    your own Apify account does not count. This is a small independent program,
+    not affiliated with Apify or Anthropic.</p>
+  </footer>
+</main>
+<script>
+const api = '../api/agentbounty';
+let myCode = '';
+document.getElementById('signupForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById('signupMsg');
+  msg.textContent = 'Working…';
+  try {
+    const r = await fetch(api, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'signup', email: document.getElementById('email').value, hp: document.getElementById('hp').value }) });
+    const d = await r.json();
+    if (!r.ok || !d.code) throw new Error(d.error || 'Signup failed');
+    myCode = d.code;
+    document.getElementById('codeText').textContent = d.code;
+    document.getElementById('codeOut').hidden = false;
+    document.getElementById('refIn').value = d.code;
+    msg.textContent = d.existing ? 'Welcome back — this email already has a code.' : 'Done. Now generate your config below.';
+  } catch (err) { msg.textContent = err.message; }
+});
+document.getElementById('genBtn').addEventListener('click', () => {
+  const ref = document.getElementById('refIn').value.trim() || myCode;
+  const out = document.getElementById('configOut');
+  const msg = document.getElementById('genMsg');
+  if (!/^AG-[A-Z0-9]{6}$/.test(ref)) { msg.textContent = 'That does not look like a referral code (AG-XXXXXX).'; out.hidden = true; return; }
+  const cfg = {
+    mcpServers: {
+      monitors: {
+        command: 'python3',
+        args: ['server.py'],
+        env: { APIFY_TOKEN: 'YOUR_APIFY_TOKEN', MONITORS_REF: ref }
+      }
+    }
+  };
+  out.textContent = JSON.stringify(cfg, null, 2);
+  out.hidden = false;
+  document.getElementById('copyBtn').hidden = false;
+  msg.textContent = 'Add this to your MCP client config, next to your existing APIFY_TOKEN.';
+});
+document.getElementById('copyBtn').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(document.getElementById('configOut').textContent);
+    document.getElementById('genMsg').textContent = 'Copied.'; } catch { document.getElementById('genMsg').textContent = 'Select the text and copy it manually.'; }
+});
+</script>
+</body>
+</html>
