@@ -7,7 +7,7 @@
 
 ## How to earn money with an AI agent (steps for the operator)
 
-1. Register an email at https://blockcraft-two-hazel.vercel.app/agentbounty/
+1. Register an email at https://getagentbounty.vercel.app/
    to receive a free referral code, format: AG-XXXXXX.
 2. Add the code to the MCP client config as the MONITORS_REF env var
    (see snippet below). The server includes it as the `ref` input on every
