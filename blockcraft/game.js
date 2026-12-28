@@ -1254,8 +1254,13 @@ function setB(x, y, z, id, record) {
   }
   world.data[L.idx(x, y, z)] = id;
   if (record !== false) {
-    const w = S.worlds[S.worldKind];
-    w.edits[x + ',' + y + ',' + z] = id;
+    /* fun6: the meadow is the shared world now — its edits live in the
+       shared cache + the server delta, not in the personal save's
+       per-world edit map (which stays for sky/wild/realm worlds). */
+    if (S.worldKind !== 'meadow') {
+      const w = S.worlds[S.worldKind];
+      w.edits[x + ',' + y + ',' + z] = id;
+    }
     save();
     if (!mpApplying) mpSendEdit(x, y, z, id);
   }
@@ -1412,9 +1417,12 @@ function loadWorld(kind) {
   if(n&&w.outpost){settlements(world);world.outpost=true;}
   castUntil=0;lightScan=0;caveLight.intensity=lavaLight.intensity=0;
   if(kind==='realm')makeRealm(world);
-  else L.applyEdits(world.data, w.edits);
+  else if (kind !== 'meadow') L.applyEdits(world.data, w.edits);
   shadows();renderHotbar();
-  if (kind === 'meadow' && !S.mpOff) L.applyEdits(world.data, mpSharedEdits);
+  /* fun6: the meadow IS the shared world — personal per-world edits
+     no longer apply here; the shared delta (local cache + server)
+     is the only edit layer, so everyone's builds stand for everyone. */
+  if (kind === 'meadow') L.applySharedDelta(world.data, mpSharedEdits);
   /* spawn-fix-v1: saved/shared edits may have mined a pit at spawn in a
      previous session — always reseal the pad AFTER edits, then take
      spawn.y from the surface measured in the final block data. */
@@ -1439,6 +1447,15 @@ function loadWorld(kind) {
   if (fallStar) { scene.remove(fallStar.g); fallStar = null; }
   caveHintShown = false;
   save();
+  if (kind === 'meadow') {
+    if (!S.fun6SharedNote) {
+      S.fun6SharedNote = true; save();
+      setTimeout(() => banner('🌍 One shared world now — everything anyone builds here stays until someone breaks it. Builds from the old private worlds did not carry over.'), 900);
+    }
+    mpWorldSync();
+    duelReconcile();
+    tradeReconcile();
+  }
   setTimeout(respawnChests, 600);
 }
 
@@ -2896,6 +2913,7 @@ function placeBlock() {
   if (!cell.ok) return placeFail(cell.reason, cell);
   const { x, y, z } = cell;
   if(room)return roomEdit(x,y,z,id);
+  L.spendPaid(S, 0, { [id]: 1 }); // fun6: placing burns Stars-taint first
   S.inv[id]--; S.stats.placed++; first60Event('placed');
   setB(x, y, z, id);
   sfx.place(matOf(id)); triggerSwing(true); refreshHUD(); renderHotbar(); save(); checkQuests();
@@ -3261,7 +3279,7 @@ function buyItem(item, btn) {
   try {
     tg.openInvoice(link, status => {
       if (handled) return; handled = true; checkoutPending = false;
-      if (status === 'paid') { sfx.buy(); banner('⭐ Payment received — delivering ' + item.name + '…'); deliverPaid(item); }
+      if (status === 'paid') { sfx.buy(); L.paidGrant(S, item); saveNow(); banner('⭐ Payment received — delivering ' + item.name + '…'); deliverPaid(item); }
       else if (status === 'cancelled') toast('Payment cancelled');
       else if (status === 'pending') toast('Payment pending — check Telegram payment history before retrying', 5000);
       else toast('Payment not completed');
@@ -4435,7 +4453,10 @@ $('invite-pill').addEventListener('pointerdown', e => { e.preventDefault(); shar
 
 // ---- multiplayer: shared meadow world via public MQTT broker --------------
 // Presence + block-edit sync over MQTT-over-WebSocket (free public brokers,
-// no signup). Shared seed world; edits merged + persisted locally per client.
+// no signup). Shared seed world; since fun6 the edits are ALSO a durable
+// server-side delta (api/world.js, signed Telegram identity), so builds
+// persist for everyone until someone breaks them; the local cache mirrors
+// it and MQTT relays edits live between online players.
 // Honest limits: public broker = anyone who knows the topic could publish;
 // messages are validated + rate-limited, points/items stay local. Falls back
 // to single-player silently when unreachable.
@@ -4458,8 +4479,20 @@ const MP_BROKERS = [
   'wss://broker.hivemq.com:8884/mqtt',
 ];
 let mpClient = null, mpConnected = false, mpApplying = false, mpBrokerIdx = 0;
+/* fun6: shared-world edits are { "x,y,z": [blockId, tsMs] } — the
+   newest timestamp wins per cell (last write wins). The local cache
+   (blockcraft_mp_edits_v3) mirrors the server delta in api/world.js;
+   the server is the durable store, so builds survive everyone
+   logging off. The fun5 cache (v2, no timestamps, mixed private and
+   relayed edits) is deliberately NOT carried over: the shared world
+   starts from the server delta only. */
 let mpSharedEdits = {};
-try { mpSharedEdits = JSON.parse(localStorage.getItem('blockcraft_mp_edits_v2') || '{}'); } catch (e) {}
+try { mpSharedEdits = JSON.parse(localStorage.getItem('blockcraft_mp_edits_v3') || '{}'); } catch (e) {}
+try { localStorage.removeItem('blockcraft_mp_edits_v2'); } catch (e) {}
+let mpWorldVer = 0;
+try { mpWorldVer = Number(localStorage.getItem('blockcraft_mp_ver') || 0) || 0; } catch (e) {}
+const mpServerTs = Object.create(null); // key -> ts the server is known to hold
+let mpSyncBusy = false, mpSyncAt = 0;
 // The broker is public: never publish Telegram IDs or names.
 const mpMyId = myRefId;
 const defaultMpName = 'Explorer-' + mpMyId.slice(-4);
@@ -4467,8 +4500,66 @@ if (typeof S.mpOff !== 'boolean') S.mpOff = true;
 const mpPeers = Object.create(null);   // id -> {g, tag, tx,ty,tz,tyaw, last, name, editsWindow:[]}
 let mpPresenceT = 0, mpSyncSent = 0;
 function mpSaveEdits() {
-  try { localStorage.setItem('blockcraft_mp_edits_v2', JSON.stringify(mpSharedEdits)); } catch (e) {}
+  try { localStorage.setItem('blockcraft_mp_edits_v3', JSON.stringify(mpSharedEdits)); } catch (e) {}
 }
+async function worldApi(action, body) {
+  if (!inTelegram || !tg.initData) return null;
+  try {
+    const r = await fetch('./api/world', { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+      body: JSON.stringify({ action, initData: tg.initData, ...body }), signal: AbortSignal.timeout(12000) });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (e) { return null; }
+}
+/* fun6: pull the server delta (incremental by version when possible),
+   merge it over the local cache + the live world, then push any local
+   edits the server has not seen yet. Best-effort like the player
+   counter: outside Telegram there is no signed identity, so the game
+   simply plays on the local cache + MQTT relay, exactly as fun5 did. */
+async function mpWorldSync() {
+  if (S.worldKind !== 'meadow' || mpSyncBusy) return;
+  const now = performance.now();
+  if (now - mpSyncAt < 4000) return;
+  mpSyncBusy = true; mpSyncAt = now;
+  try {
+    const out = await worldApi('sync', { since: mpWorldVer });
+    if (out && Array.isArray(out.edits)) {
+      let applied = 0;
+      for (const [x, y, z, id, ts] of out.edits) {
+        const k = x + ',' + y + ',' + z;
+        if (L.editBeats(mpServerTs[k] === undefined ? undefined : [0, mpServerTs[k]], [id, ts])) mpServerTs[k] = ts;
+        if (L.editBeats(mpSharedEdits[k], [id, ts])) { mpApplyEdit(x, y, z, id, ts); applied++; }
+      }
+      if (Number.isSafeInteger(out.ver)) {
+        mpWorldVer = out.ver;
+        try { localStorage.setItem('blockcraft_mp_ver', String(mpWorldVer)); } catch (e) {}
+      }
+      if (applied) toast('🌍 Shared world synced: ' + applied + ' edits');
+    }
+    await mpFlushUploads();
+  } finally { mpSyncBusy = false; }
+}
+async function mpFlushUploads() {
+  const pending = [];
+  for (const k in mpSharedEdits) {
+    const e = mpSharedEdits[k];
+    if (Array.isArray(e) && (mpServerTs[k] === undefined || e[1] > mpServerTs[k])) {
+      const p = k.split(',').map(Number);
+      if (p.length === 3) pending.push([p[0], p[1], p[2], e[0], e[1]]);
+    }
+  }
+  for (let i = 0; i < pending.length; i += 32) {
+    const batch = pending.slice(i, i + 32);
+    const out = await worldApi('edit', { edits: batch });
+    if (!out) return; // offline / not in Telegram: keep the local cache, retry next sync
+    for (const [x, y, z, id, ts] of batch) mpServerTs[x + ',' + y + ',' + z] = ts;
+    if (Number.isSafeInteger(out.ver)) {
+      mpWorldVer = Math.max(mpWorldVer, out.ver);
+      try { localStorage.setItem('blockcraft_mp_ver', String(mpWorldVer)); } catch (e) {}
+    }
+  }
+}
+setInterval(() => { if (S.worldKind === 'meadow' && !S.mpOff) mpWorldSync(); }, 20000);
 function mpPill() {
   const pill = $('mp-pill');
   const n = Object.keys(mpPeers).length;
@@ -4510,10 +4601,13 @@ function mpPeerMesh(id, name, skin, tool, appearance='default',level=1,vip=false
   }
   p.level=level;p.vip=vip;return p;
 }
-function mpApplyEdit(x, y, z, id) {
+function mpApplyEdit(x, y, z, id, ts) {
   if (![x,y,z,id].every(Number.isInteger) || !L.inBounds(x, y, z)) return;
   if (id !== 0 && !L.BLOCKS[id]) return;
-  mpSharedEdits[x + ',' + y + ',' + z] = id;
+  const k = x + ',' + y + ',' + z;
+  const stamp = Number.isFinite(ts) && ts > 0 ? ts : 0;
+  if (!L.editBeats(mpSharedEdits[k], [id, stamp])) return; // a newer write already won this cell
+  mpSharedEdits[k] = [id, stamp];
   mpSaveEdits();
   if (S.worldKind === 'meadow' && world && getB(x, y, z) !== id) {
     mpApplying = true;
@@ -4529,9 +4623,10 @@ function mpPublish(sub, obj) {
 }
 function mpSendEdit(x, y, z, id) {
   if (S.worldKind !== 'meadow' || S.mpOff) return;
-  mpSharedEdits[x + ',' + y + ',' + z] = id;
+  const ts = Date.now();
+  mpSharedEdits[x + ',' + y + ',' + z] = [id, ts];
   mpSaveEdits();
-  mpPublish('edit', { from: mpMyId, x, y, z, id, ts: Date.now() });
+  mpPublish('edit', { from: mpMyId, x, y, z, id, ts });
 }
 function mpConnect() {
   if (mpClient || mpConnected) return; // never stack connections
@@ -4556,6 +4651,7 @@ function mpConnect() {
     mpPublish('sync-req', { from: mpMyId });
     referralRepublish();
     mpSendPresence(true);
+    mpWorldSync(); // fun6: pull the durable server delta too
   });
   mpClient.on('message', (topic, payload) => {
     if (payload.length > 65536) return;
@@ -4582,7 +4678,9 @@ function mpConnect() {
         if (p.editTimes.length > 40) return;   // anti-grief rate limit
         p.editTimes.push(now);
       }
-      mpApplyEdit(m.x, m.y, m.z, m.id);
+      mpApplyEdit(m.x, m.y, m.z, m.id, m.ts);
+    } else if (sub === 'social') {
+      handleSocialMsg(m);
     } else if (sub === 'sync-req') {
       const now = performance.now();
       if (now - mpSyncSent < 8000) return;
@@ -4596,11 +4694,13 @@ function mpConnect() {
       let applied = 0;
       if (!mpPeers[m.from] || typeof m.edits !== 'object' || Array.isArray(m.edits)) return;
       for (const k of Object.keys(m.edits).slice(0,700)) {
-        if (mpSharedEdits[k] === undefined) {
-          const p = k.split(',').map(Number);
-          if (p.length === 3) mpApplyEdit(p[0], p[1], p[2], m.edits[k]);
-          applied++;
-        }
+        const p = k.split(',').map(Number);
+        if (p.length !== 3) continue;
+        const v = m.edits[k];
+        const id = Array.isArray(v) ? v[0] : v, ets = Array.isArray(v) ? v[1] : 0;
+        const before = mpSharedEdits[k];
+        mpApplyEdit(p[0], p[1], p[2], id, ets); // fun6: ts-merge; fun5 peers send bare ids (ts 0)
+        if (mpSharedEdits[k] !== before) applied++;
       }
       if (applied) toast('🌍 World synced: ' + applied + ' shared blocks');
     } else if (sub === 'referral') {
@@ -4644,6 +4744,8 @@ function mpSendPresence(force) {
 function mpTick(dt) {
   mpPresenceT -= dt;
   if (mpPresenceT <= 0) { mpPresenceT = 0.55; mpSendPresence(); }
+  const nowMs = performance.now();
+  if (nowMs - nearCheckAt > 500) { nearCheckAt = nowMs; updateNearActions(); if (duel) renderDuelHud(); }
   const now = performance.now();
   for (const id in mpPeers) {
     const p = mpPeers[id];
@@ -4682,6 +4784,7 @@ function mpForeground() {
     try { mpClient.subscribe(MP_TOPIC + '/#'); } catch (e) {}
     mpPublish('sync-req', { from: mpMyId });
     mpSendPresence(true);
+    mpSyncAt = 0; mpWorldSync(); // fun6: foreground = fresh shared-world sync
   } else {
     try { mpClient.reconnect(); } catch (e) {}
   }
@@ -4705,6 +4808,416 @@ function toggleMultiplayer() {
 }
 $('mp-pill').addEventListener('pointerdown', e=>{e.preventDefault();renderProfile();openSheet('sheet-profile');});
 addEventListener('beforeunload', () => mpPublish('bye', { from: mpMyId }));
+
+// ---- fun6: trading & stake duels -------------------------------------
+/* Social play is arbitrated by api/social.js: the server (signed
+   Telegram identity) records the session, both offers and the accept
+   flags; a trade commits only when BOTH players accept the current
+   offers, and any offer change resets both accepts. Players find each
+   other over the MQTT presence layer and exchange only the random
+   session code there — Telegram ids never touch the public broker.
+   Applying a committed trade / settled duel to the local save happens
+   here, exactly once per session id (S.socialDone). Stakes and offers
+   are built ONLY from stakeable amounts (logic.js paid taint):
+   Stars-bought coins/blocks are structurally excluded. */
+let social = null;      // {id, kind, peerId, peerName, view, draft, joinMode, theirPot, pollT, offerT}
+let pendingReq = null;  // {sess, skind, from, name, pot}
+let duel = null;        // {id, peerId, peerName, oppHp, hbT, pollT}
+let duelHitCd = 0, duelHurtCd = 0;
+function socialDoneMap() { if (!S.socialDone || typeof S.socialDone !== 'object') S.socialDone = {}; return S.socialDone; }
+async function socialApi(action, body) {
+  if (!inTelegram || !tg.initData) return null;
+  try {
+    const r = await fetch('./api/social', { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+      body: JSON.stringify({ action, initData: tg.initData, ...body }), signal: AbortSignal.timeout(10000) });
+    const data = await r.json().catch(() => null);
+    if (!r.ok) return { error: true, status: r.status, ...(data || {}) };
+    return data;
+  } catch (e) { return null; }
+}
+function peerDist(p) { return p ? Math.hypot(p.g.position.x - player.pos.x, p.g.position.z - player.pos.z) : 1e9; }
+function mySocialName() { return L.cleanName(S.playerName) || defaultMpName; }
+function offerListText(o) {
+  if (!o) return 'nothing';
+  const parts = [];
+  if (o.coins) parts.push(o.coins + ' 🪙');
+  for (const id in (o.items || {})) parts.push(L.itemName(+id) + ' ×' + o.items[id]);
+  return parts.length ? parts.join(' · ') : 'nothing';
+}
+const addOffers = L.addOffers;
+
+function handleSocialMsg(m) {
+  if (!m || m.to !== mpMyId) return;
+  if (m.kind === 'req') {
+    if (social || duel || pendingReq) return; // busy: one thing at a time
+    if (m.skind !== 'trade' && m.skind !== 'duel') return;
+    if (typeof m.sess !== 'string' || !/^[a-f0-9]{18}$/.test(m.sess)) return;
+    pendingReq = { sess: m.sess, skind: m.skind, from: m.from, name: L.cleanName(m.name) || 'Explorer', pot: m.skind === 'duel' ? L.cleanOffer(m.pot) : null };
+    $('req-text').textContent = m.skind === 'duel'
+      ? '⚔️ ' + pendingReq.name + ' challenges you to a stake duel! Their stake: ' + offerListText(pendingReq.pot) + '. Winner takes both stakes.'
+      : '🤝 ' + pendingReq.name + ' wants to trade with you.';
+    $('req-card').style.display = 'block';
+    sfx.pop();
+  } else if (m.kind === 'nudge') {
+    if (social && social.id === m.sess) pollSocial();
+  } else if (m.kind === 'duel-hit') {
+    if (duel && duel.id === m.sess && m.from === duel.peerId) duelHurt(m.dmg);
+  } else if (m.kind === 'duel-hp') {
+    if (duel && duel.id === m.sess && m.from === duel.peerId) { duel.oppHp = Math.max(0, Math.min(20, Number(m.hp) || 0)); renderDuelHud(); }
+  }
+}
+$('req-accept').addEventListener('click', () => { $('req-card').style.display = 'none'; acceptRequest(); });
+$('req-decline').addEventListener('click', () => { $('req-card').style.display = 'none'; pendingReq = null; });
+
+async function acceptRequest() {
+  const req = pendingReq; pendingReq = null;
+  if (!req) return;
+  if (!inTelegram) { toast('🤝 Trades and duels need the game opened inside Telegram'); return; }
+  const peer = mpPeers[req.from];
+  if (req.skind === 'duel') {
+    // joiner composes their own stake first, seeing the challenger's pot
+    social = { id: req.sess, kind: 'duel', peerId: req.from, peerName: req.name, view: null, draft: { coins: 0, items: {} }, joinMode: true, theirPot: req.pot };
+    openSheet('sheet-social'); renderSocial();
+    return;
+  }
+  const v = await socialApi('join', { id: req.sess, offer: { coins: 0, items: {} } });
+  if (!v || v.error) { toast('🤝 That trade is no longer open'); return; }
+  social = { id: req.sess, kind: 'trade', peerId: req.from, peerName: req.name, view: v, draft: { coins: 0, items: {} } };
+  S.lastTradeId = req.sess; save();
+  startSocialPoll();
+  openSheet('sheet-social'); renderSocial();
+}
+
+function startSocial(kind, peerId, peerName) {
+  if (social || duel) { toast('Finish your current ' + (social ? social.kind : 'duel') + ' first'); return; }
+  if (!inTelegram) { toast('🤝 Trades and duels need the game opened inside Telegram'); return; }
+  if (!mpPeers[peerId] || peerDist(mpPeers[peerId]) > 6) { toast('Walk closer — within 6 blocks'); return; }
+  social = { id: null, kind, peerId, peerName: peerName || 'Explorer', view: null, draft: { coins: 0, items: {} } };
+  openSheet('sheet-social'); renderSocial();
+}
+async function sendSocialRequest() {
+  if (!social || social.id) return;
+  const v = await socialApi('create', { kind: social.kind, offer: social.draft });
+  if (!v || v.error) { toast('Could not start — check your connection'); return; }
+  social.id = v.id; social.view = v;
+  if (social.kind === 'trade') { S.lastTradeId = v.id; save(); }
+  mpPublish('social', { from: mpMyId, to: social.peerId, kind: 'req', sess: v.id, skind: social.kind, name: mySocialName(), pot: social.kind === 'duel' ? social.draft : undefined });
+  startSocialPoll();
+  renderSocial();
+  toast(social.kind === 'duel' ? '⚔️ Challenge sent — waiting for them to join…' : '🤝 Trade request sent…');
+}
+async function joinSocialWithStake() {
+  if (!social || !social.joinMode) return;
+  if (L.offerEmpty(social.draft)) { toast('⚔️ Add a stake first — a duel needs one'); return; }
+  const v = await socialApi('join', { id: social.id, offer: social.draft });
+  if (!v || v.error) { toast('⚔️ That duel is no longer open'); closeSocial(); return; }
+  social.joinMode = false; social.view = v;
+  mpPublish('social', { from: mpMyId, to: social.peerId, kind: 'nudge', sess: social.id });
+  startSocialPoll();
+  renderSocial();
+}
+function startSocialPoll() {
+  if (!social || social.pollT) return;
+  social.pollT = setInterval(pollSocial, 1500);
+}
+function closeSocial() {
+  if (social && social.pollT) clearInterval(social.pollT);
+  if (social && social.offerT) clearTimeout(social.offerT);
+  social = null;
+  if ($('sheet-social').classList.contains('open')) closeSheets();
+}
+async function pollSocial() {
+  if (!social || !social.id) return;
+  const v = await socialApi('status', { id: social.id });
+  if (!v) return;
+  if (v.error) { if (v.status === 404) { toast('Session expired'); closeSocial(); } return; }
+  social.view = v;
+  handleSocialView(v);
+}
+function handleSocialView(v) {
+  if (!social) return;
+  if (v.kind === 'trade' && v.status === 'committed') { applyTrade(v); closeSocial(); return; }
+  if (v.kind === 'duel' && v.status === 'active') { const s = social; closeSocial(); startDuelActive(v, s); return; }
+  if (v.kind === 'duel' && v.status === 'settled') { closeSocial(); settleDuel(v); return; }
+  if (v.status === 'cancelled') { toast('Session cancelled by the other player'); closeSocial(); return; }
+  if ($('sheet-social').classList.contains('open')) renderSocial();
+}
+function pushOffer() {
+  if (!social || !social.id || social.joinMode) return;
+  if (social.offerT) clearTimeout(social.offerT);
+  social.offerT = setTimeout(async () => {
+    if (!social || !social.id) return;
+    const v = await socialApi('offer', { id: social.id, offer: social.draft });
+    if (v && !v.error) { social.view = v; mpPublish('social', { from: mpMyId, to: social.peerId, kind: 'nudge', sess: social.id }); handleSocialView(v); }
+  }, 300);
+}
+async function acceptSocial() {
+  if (!social || !social.id) return;
+  const v = await socialApi('accept', { id: social.id });
+  if (!v || v.error) { toast('Could not accept — try again'); return; }
+  social.view = v;
+  mpPublish('social', { from: mpMyId, to: social.peerId, kind: 'nudge', sess: social.id });
+  handleSocialView(v);
+  if (social) renderSocial();
+}
+async function cancelSocial() {
+  if (social && social.id) await socialApi('cancel', { id: social.id });
+  if (social) mpPublish('social', { from: mpMyId, to: social.peerId, kind: 'nudge', sess: social.id });
+  closeSocial();
+}
+function applyTrade(v) {
+  const done = socialDoneMap();
+  if (done[v.id]) return;
+  done[v.id] = Date.now();
+  if (S.lastTradeId === v.id) S.lastTradeId = null;
+  const mine = v.me === 'a' ? v.final.a : v.final.b;
+  const theirs = v.me === 'a' ? v.final.b : v.final.a;
+  let ok = (S.coins || 0) >= mine.coins;
+  for (const id in mine.items) if ((S.inv[id] || 0) < mine.items[id]) ok = false;
+  if (!ok) { toast('🤝 Trade fell through — you no longer have everything you offered. Nothing was exchanged.', 4600); save(); return; }
+  S.coins -= mine.coins; S.coins += theirs.coins;
+  for (const id in mine.items) S.inv[id] -= mine.items[id];
+  for (const id in theirs.items) addInv(+id, theirs.items[id], true);
+  save(); refreshAll();
+  banner('🤝 Trade complete!');
+  sfx.buy();
+}
+async function tradeReconcile() {
+  const id = S.lastTradeId;
+  if (!id || socialDoneMap()[id]) { if (id) { S.lastTradeId = null; save(); } return; }
+  const v = await socialApi('status', { id });
+  if (!v || v.error) return;
+  if (v.status === 'committed') { applyTrade(v); return; }
+  if (v.status === 'cancelled' || v.status === 'settled') { S.lastTradeId = null; save(); }
+}
+
+const DUEL_TERMS = '⚔️ Stake duel — the plain terms. You both put up the items and coins shown, and both must press Accept. First to fall loses: the winner takes the WHOLE pot. If you close the game or lose connection mid-duel, you forfeit your stake to your opponent. If you run far apart (40+ blocks), either side can call a draw — stakes returned. Only earned things can be staked: nothing bought with ⭐ Stars can ever be put up.';
+function offerEditor(parent, draft, onChange) {
+  const sec = document.createElement('div'); sec.className = 'social-sec';
+  const mk = (label, fn) => { const b = document.createElement('button'); b.className = 'tbtn'; b.textContent = label; b.onclick = () => { fn(); onChange(); }; return b; };
+  const crow = document.createElement('div'); crow.className = 'social-row';
+  const cn = document.createElement('span'); cn.className = 'nm'; cn.innerHTML = '🪙 Coins <small>(' + L.stakeableCoins(S) + ' you can offer)</small>'; crow.appendChild(cn);
+  const cval = document.createElement('span'); cval.className = 'cnt'; cval.textContent = draft.coins;
+  crow.appendChild(mk('−10', () => draft.coins = Math.max(0, draft.coins - 10)));
+  crow.appendChild(mk('−1', () => draft.coins = Math.max(0, draft.coins - 1)));
+  crow.appendChild(cval);
+  crow.appendChild(mk('+1', () => draft.coins = Math.min(L.stakeableCoins(S), draft.coins + 1)));
+  crow.appendChild(mk('+10', () => draft.coins = Math.min(L.stakeableCoins(S), draft.coins + 10)));
+  sec.appendChild(crow);
+  const ids = new Set(Object.keys(draft.items).map(Number));
+  for (const id in S.inv) if (L.stakeableCount(S, +id) > 0) ids.add(+id);
+  for (const id of [...ids].sort((a, b) => a - b)) {
+    const have = L.stakeableCount(S, id);
+    const row = document.createElement('div'); row.className = 'social-row';
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = ((L.ITEMS[id] || {}).icon || '🧱') + ' ' + L.itemName(id) + ' (' + have + ' available)'; row.appendChild(nm);
+    row.appendChild(mk('−', () => { const n = (draft.items[id] || 0) - 1; if (n <= 0) delete draft.items[id]; else draft.items[id] = n; }));
+    const val = document.createElement('span'); val.className = 'cnt'; val.textContent = draft.items[id] || 0; row.appendChild(val);
+    row.appendChild(mk('+', () => { draft.items[id] = Math.min(have, (draft.items[id] || 0) + 1); }));
+    sec.appendChild(row);
+  }
+  const note = document.createElement('p'); note.className = 'social-note';
+  note.textContent = 'Only what you earned in the game can be offered — ⭐ Stars-bought goods never appear here.';
+  sec.appendChild(note);
+  parent.appendChild(sec);
+}
+function offerView(parent, title, o) {
+  const sec = document.createElement('div'); sec.className = 'social-sec';
+  const h = document.createElement('h4'); h.textContent = title; sec.appendChild(h);
+  const p = document.createElement('p'); p.className = 'social-note'; p.textContent = offerListText(o); sec.appendChild(p);
+  parent.appendChild(sec);
+}
+function renderSocial() {
+  const body = $('social-body');
+  if (!body || !social) return;
+  body.innerHTML = '';
+  const kind = social.kind, v = social.view;
+  $('social-title').textContent = kind === 'duel' ? '⚔️ Stake duel' : '🤝 Trade';
+  const head = document.createElement('section'); head.className = 'social-sec';
+  const h3 = document.createElement('h3'); h3.textContent = (kind === 'duel' ? '⚔️ Duel with ' : '🤝 Trade with ') + social.peerName; head.appendChild(h3);
+  const status = document.createElement('p'); status.className = 'social-note'; head.appendChild(status);
+  body.appendChild(head);
+  const big = (label, fn, disabled) => { const b = document.createElement('button'); b.className = 'tbtn'; b.textContent = label; b.disabled = !!disabled; b.onclick = fn; b.style.cssText = 'width:100%;min-height:52px;font-size:16px;margin:6px 0'; return b; };
+  if (!social.id && !social.joinMode) {
+    status.textContent = kind === 'duel' ? 'Choose your stake, then send the challenge.' : 'Choose what you offer — you can keep adjusting it together in the trade window.';
+    const eh = document.createElement('h4'); eh.textContent = kind === 'duel' ? 'Your stake' : 'Your offer'; body.appendChild(eh);
+    offerEditor(body, social.draft, () => renderSocial());
+    if (kind === 'duel') { const t = document.createElement('p'); t.className = 'social-terms'; t.textContent = DUEL_TERMS; body.appendChild(t); }
+    body.appendChild(big(kind === 'duel' ? '⚔️ Send duel challenge' : '🤝 Send trade request', sendSocialRequest, kind === 'duel' && L.offerEmpty(social.draft)));
+    return;
+  }
+  if (social.joinMode) {
+    status.textContent = social.peerName + ' has challenged you. Their stake is below — choose yours to join.';
+    offerView(body, 'Their stake', social.theirPot);
+    const eh = document.createElement('h4'); eh.textContent = 'Your stake'; body.appendChild(eh);
+    offerEditor(body, social.draft, () => renderSocial());
+    const t = document.createElement('p'); t.className = 'social-terms'; t.textContent = DUEL_TERMS; body.appendChild(t);
+    body.appendChild(big('⚔️ Join with this stake', joinSocialWithStake, L.offerEmpty(social.draft)));
+    return;
+  }
+  // live session
+  const myOffer = v ? (v.me === 'a' ? v.offerA : v.offerB) : social.draft;
+  const theirOffer = v ? (v.me === 'a' ? v.offerB : v.offerA) : null;
+  if (v && !v.bothIn) status.textContent = 'Waiting for ' + social.peerName + ' to join…';
+  else if (v && v.status === 'open') status.textContent = kind === 'duel'
+    ? 'Both stakes are on the table. Read the terms, then both press Accept to start the fight.'
+    : 'Adjust your offer freely — any change resets BOTH accepts. The trade happens only when both of you accept the current offers.';
+  const eh = document.createElement('h4'); eh.textContent = 'Your ' + (kind === 'duel' ? 'stake' : 'offer'); body.appendChild(eh);
+  offerEditor(body, social.draft, () => { renderSocial(); pushOffer(); });
+  offerView(body, 'Their ' + (kind === 'duel' ? 'stake' : 'offer'), theirOffer);
+  if (kind === 'duel') { const t = document.createElement('p'); t.className = 'social-terms'; t.textContent = DUEL_TERMS; body.appendChild(t); }
+  if (v && v.bothIn && v.status === 'open') {
+    const acc = document.createElement('p'); acc.className = 'social-note';
+    const myAcc = v.me === 'a' ? v.accA : v.accB, theirAcc = v.me === 'a' ? v.accB : v.accA;
+    acc.textContent = 'You: ' + (myAcc ? '✅ accepted' : 'not yet') + ' · Them: ' + (theirAcc ? '✅ accepted' : 'not yet');
+    body.appendChild(acc);
+    body.appendChild(big(kind === 'duel' ? '⚔️ Accept — start the duel' : '✅ Accept trade', acceptSocial, myAcc));
+  }
+  const cancel = document.createElement('button'); cancel.className = 'tbtn'; cancel.textContent = 'Cancel'; cancel.style.cssText = 'width:100%;min-height:44px';
+  cancel.onclick = cancelSocial;
+  body.appendChild(cancel);
+  void myOffer;
+}
+
+// ---- fun6: duel runtime ------------------------------------------------
+function startDuelActive(v, s) {
+  const myPot = v.me === 'a' ? v.offerA : v.offerB;
+  let esc = S.duelEscrow && S.duelEscrow.id === v.id ? S.duelEscrow : null;
+  if (!esc) {
+    let ok = (S.coins || 0) >= myPot.coins;
+    for (const id in myPot.items) if ((S.inv[id] || 0) < myPot.items[id]) ok = false;
+    if (!ok) { // stake vanished between accept and start: draw it off, nobody loses anything
+      toast('⚔️ Duel off — your stake was no longer available. Nothing was lost.', 4200);
+      socialApi('draw', { id: v.id }).then(vv => { if (vv && !vv.error) settleDuel(vv); });
+      return;
+    }
+    S.coins -= myPot.coins;
+    for (const id in myPot.items) S.inv[id] -= myPot.items[id];
+    esc = S.duelEscrow = { id: v.id, pot: myPot, peerId: s ? s.peerId : null, peerName: s ? s.peerName : 'Opponent' };
+    save(); refreshAll();
+  }
+  duel = { id: v.id, peerId: esc.peerId, peerName: esc.peerName, oppHp: 20 };
+  showDuelHud();
+  banner('⚔️ Duel started — first to fall loses the pot!');
+  if (duel.peerId) mpPublish('social', { from: mpMyId, to: duel.peerId, kind: 'duel-hp', sess: duel.id, hp: Math.round(S.hp ?? 20) });
+  duel.hbT = setInterval(duelHeartbeat, 4000);
+  duel.pollT = setInterval(duelPoll, 2500);
+}
+function stopDuelRuntime() {
+  if (!duel) return;
+  if (duel.hbT) clearInterval(duel.hbT);
+  if (duel.pollT) clearInterval(duel.pollT);
+  duel = null;
+  hideDuelHud();
+}
+function settleDuel(v) {
+  if (!v || v.kind !== 'duel' || v.status !== 'settled') return;
+  const done = socialDoneMap();
+  const esc = S.duelEscrow && S.duelEscrow.id === v.id ? S.duelEscrow : null;
+  stopDuelRuntime();
+  if (done[v.id]) { if (esc) { S.duelEscrow = null; save(); } return; }
+  done[v.id] = Date.now();
+  const iWon = !!v.winner && v.winner !== 'draw' && ((v.winner === 'a') === (v.me === 'a'));
+  if (esc) {
+    if (iWon) {
+      const pot = addOffers(v.offerA, v.offerB);
+      S.coins += pot.coins;
+      for (const id in pot.items) addInv(+id, pot.items[id], true);
+      banner('🏆 You won the duel — the whole pot is yours!');
+      sfx.rare();
+    } else if (v.winner === 'draw') {
+      S.coins += esc.pot.coins;
+      for (const id in esc.pot.items) addInv(+id, esc.pot.items[id], true);
+      toast('⚔️ Duel drawn — your stake is back.', 3600);
+    } else {
+      toast('⚔️ You lost the duel — the pot goes to ' + (esc.peerName || 'your opponent') + '.', 4200);
+      sfx.hurt();
+    }
+    S.duelEscrow = null;
+  }
+  save(); refreshAll();
+}
+function refundEscrow(msg) {
+  const esc = S.duelEscrow; if (!esc) return;
+  S.coins += esc.pot.coins;
+  for (const id in esc.pot.items) addInv(+id, esc.pot.items[id], true);
+  socialDoneMap()[esc.id] = Date.now();
+  S.duelEscrow = null;
+  save(); refreshAll();
+  toast(msg, 4200);
+}
+async function duelReconcile() {
+  const esc = S.duelEscrow;
+  if (!esc || duel) return;
+  const v = await socialApi('status', { id: esc.id });
+  if (!v) return;
+  if (v.error) { if (v.status === 404) refundEscrow('⚔️ An unfinished duel expired — your stake was returned.'); return; }
+  if (v.status === 'settled') settleDuel(v);
+  else if (v.status === 'active') startDuelActive(v, null);
+  else if (v.status === 'open' || v.status === 'cancelled') refundEscrow('⚔️ An unfinished duel was cancelled — your stake was returned.');
+}
+async function duelHeartbeat() {
+  if (!duel) return;
+  const v = await socialApi('heartbeat', { id: duel.id });
+  if (v && !v.error && v.status === 'settled') settleDuel(v);
+}
+async function duelPoll() {
+  if (!duel) return;
+  const v = await socialApi('status', { id: duel.id });
+  if (!v) return;
+  if (v.error) {
+    if (v.status === 404) { const esc = S.duelEscrow; stopDuelRuntime(); if (esc) refundEscrow('⚔️ Duel record expired — your stake was returned.'); }
+    return;
+  }
+  if (v.status === 'settled') { settleDuel(v); return; }
+  renderDuelHud();
+}
+function duelHurt(dmg) {
+  if (!duel || duelHurtCd > 0) return;
+  const peer = mpPeers[duel.peerId];
+  if (!peer || peerDist(peer) > L.REACH + 2.5) return; // hits only land from the real opponent, in reach
+  const n0 = Number(dmg);
+  if (!Number.isFinite(n0) || n0 <= 0) return;
+  duelHurtCd = 0.35;
+  const n = Math.max(1, Math.ceil(Math.min(n0, 12) * (1 - (camp().armor || 0) * 0.16)));
+  S.hp = Math.max(0, (S.hp ?? 20) - n);
+  sfx.hurt();
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+  mpPublish('social', { from: mpMyId, to: duel.peerId, kind: 'duel-hp', sess: duel.id, hp: Math.round(S.hp) });
+  if (S.hp <= 0) {
+    S.hp = 20; S.hunger = Math.max(10, S.hunger);
+    player.pos.set(world.spawn.x, world.spawn.y, world.spawn.z); player.vel.set(0, 0, 0);
+    const home = bedSpot(); if (home) player.pos.copy(home);
+    banner('⚔️ You fell in the duel!');
+    save(); refreshHUD();
+    socialApi('fell', { id: duel.id }).then(v => { if (v && !v.error) settleDuel(v); });
+  } else { toast('⚔️ Duel hit! −' + n + ' hp'); refreshHUD(); }
+}
+function showDuelHud() { $('duel-hud').style.display = 'flex'; renderDuelHud(); }
+function hideDuelHud() { $('duel-hud').style.display = 'none'; }
+function renderDuelHud() {
+  if (!duel) return;
+  $('duel-title').textContent = '⚔️ Duel vs ' + duel.peerName;
+  $('duel-opp-hp').textContent = 'them: ' + duel.oppHp + ' hp';
+  const peer = mpPeers[duel.peerId];
+  $('duel-draw').style.display = peer && peerDist(peer) > 40 ? '' : 'none';
+}
+$('duel-giveup').addEventListener('click', async () => { if (!duel) return; const v = await socialApi('fell', { id: duel.id }); if (v && !v.error) settleDuel(v); });
+$('duel-draw').addEventListener('click', async () => { if (!duel) return; const v = await socialApi('draw', { id: duel.id }); if (v && !v.error) settleDuel(v); });
+
+// ---- fun6: proximity actions -------------------------------------------
+let nearPeerId = null, nearCheckAt = 0;
+function updateNearActions() {
+  const el = $('near-actions');
+  if (S.worldKind !== 'meadow' || S.mpOff || social || duel) { el.style.display = 'none'; nearPeerId = null; return; }
+  let best = null, bestD = 1e9;
+  for (const id in mpPeers) { const d = peerDist(mpPeers[id]); if (d < bestD) { bestD = d; best = id; } }
+  if (!best || bestD > 6) { el.style.display = 'none'; nearPeerId = null; return; }
+  nearPeerId = best;
+  $('near-label').textContent = '👋 ' + (mpPeers[best].name || 'Explorer');
+  el.style.display = 'flex';
+}
+$('near-trade').addEventListener('click', () => { if (nearPeerId && mpPeers[nearPeerId]) startSocial('trade', nearPeerId, mpPeers[nearPeerId].name); });
+$('near-duel').addEventListener('click', () => { if (nearPeerId && mpPeers[nearPeerId]) startSocial('duel', nearPeerId, mpPeers[nearPeerId].name); });
 
 
 // ---- multiplayer profile / free wardrobe chests ---------------------------
@@ -4770,6 +5283,23 @@ function renderProfile() {
   const saveBtn=document.createElement('button');saveBtn.className='profile-action';saveBtn.textContent='Save profile';saveBtn.onclick=()=>{S.playerName=L.cleanName(name.value);presenceDue=0;refreshAvatar();persistWardrobe();toast('Profile saved');renderProfile();};profile.appendChild(saveBtn);
   const online=document.createElement('button');online.className='profile-action secondary';online.textContent=S.mpOff?'Join multiplayer':'Leave multiplayer';
   online.disabled=S.worldKind!=='meadow';online.onclick=()=>{S.playerName=L.cleanName(name.value);toggleMultiplayer();persistWardrobe();closeSheets();};profile.appendChild(online);
+  if (!S.mpOff && S.worldKind === 'meadow') {
+    const near = document.createElement('div'); near.className = 'social-sec';
+    const nh = document.createElement('h4'); nh.textContent = 'Players nearby'; near.appendChild(nh);
+    const peers = Object.entries(mpPeers).map(([id, p]) => ({ id, p, d: peerDist(p) })).sort((a, b) => a.d - b.d);
+    if (!peers.length) { const none = document.createElement('p'); none.className = 'social-note'; none.textContent = 'Nobody else is in the world right now.'; near.appendChild(none); }
+    for (const { id, p, d } of peers) {
+      const row = document.createElement('div'); row.className = 'near-row';
+      const nm = document.createElement('span'); nm.textContent = (p.name || 'Explorer') + ' · ' + Math.max(1, Math.round(d)) + ' blocks away'; row.appendChild(nm);
+      const tb = document.createElement('button'); tb.className = 'tbtn'; tb.textContent = '🤝 Trade'; tb.disabled = d > 6 || !!social || !!duel; tb.onclick = () => startSocial('trade', id, p.name);
+      const db = document.createElement('button'); db.className = 'tbtn'; db.textContent = '⚔️ Duel'; db.disabled = d > 6 || !!social || !!duel; db.onclick = () => startSocial('duel', id, p.name);
+      row.appendChild(tb); row.appendChild(db); near.appendChild(row);
+    }
+    const note = document.createElement('p'); note.className = 'social-note';
+    note.textContent = 'Walk within 6 blocks of a player to trade or duel. This world is shared: everything built here stays for everyone until someone breaks it.';
+    near.appendChild(note);
+    profile.appendChild(near);
+  }
   body.appendChild(profile);
   const chest=document.createElement('section');chest.className='wardrobe-chest';
   const progress=L.chestProgress(S),opened=S.wardrobe.freeClaimed;
@@ -5501,6 +6031,25 @@ function step(now) {
     }
   }
 
+  // fun6: stake-duel hits — the same held swing as mob combat, aimed
+  // at the opponent's avatar; the damage travels over MQTT and the
+  // RECEIVING client applies it to itself (duelHurt).
+  if (duelHitCd > 0) duelHitCd -= dt;
+  if (duelHurtCd > 0) duelHurtCd -= dt;
+  if (duel && duel.peerId) {
+    const dp = mpPeers[duel.peerId];
+    if (dp && (breakHeld || keys.KeyX) && duelHitCd <= 0) {
+      const ddist = Math.hypot(dp.g.position.x - player.pos.x, dp.g.position.z - player.pos.z);
+      if (ddist < reach() && aimedAt(dp.g.position) && clearShot(dp.g.position)) {
+        duelHitCd = 0.42;
+        const dmg = strikePower(ddist);
+        mpPublish('social', { from: mpMyId, to: duel.peerId, kind: 'duel-hit', sess: duel.id, dmg });
+        sfx.kingHit(); triggerSwing(true, 0.42);
+        burst(dp.g.position.x, dp.g.position.y + 1, dp.g.position.z, 0xff5252, 12, 3);
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+      }
+    }
+  }
   // mobs
   const night = sunH < -0.05;
   const menace = L.nightMenace(dayT); // fun2: deep night strengthens hunters

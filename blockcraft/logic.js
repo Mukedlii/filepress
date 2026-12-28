@@ -112,6 +112,7 @@
   }
   function doCraft(state, recipe) {
     if (!canCraft(state, recipe)) return false;
+    spendPaid(state, 0, recipe.needs); // fun6: crafting burns Stars-taint first
     for (const id in recipe.needs) state.inv[id] -= recipe.needs[id];
     for (const id in recipe.gives) state.inv[id] = (state.inv[id] || 0) + recipe.gives[id];
     return true;
@@ -1806,6 +1807,7 @@
   function buyMarket(s, id) {
     const offer = MARKET.find(o => o.id === id);
     if (!offer || !Number.isFinite(s.coins) || s.coins < offer.cost) return false;
+    spendPaid(s, offer.cost); // fun6: market spending burns Stars-taint first
     s.coins -= offer.cost;
     for (const [id, count] of Object.entries(offer.blocks)) s.inv[id] = (s.inv[id] || 0) + count;
     return true;
@@ -2131,6 +2133,94 @@
     }
     return out;
   }
+  /* ---- fun6: shared world + social (trading & stake duels) ----------
+     Pure helpers shared by game.js, api/world.js and api/social.js.
+     PAID TAINT: fungibles (coins / inventory blocks) granted by a real
+     Telegram Stars purchase are remembered in s.paid. Stakeable and
+     tradeable amounts are always balance MINUS taint, so Stars-bought
+     goods can never be staked or traded away — structurally, not by
+     UI hiding. Normal-play spending burns the taint first (spendPaid),
+     so the lock shrinks as the bought goods are actually used up.
+     Non-fungible Stars goods (skins, pets, tools, outfits, worlds)
+     never enter s.inv / s.coins at all, so they can never be offered. */
+  const SOCIAL = { TRADE_MAX_ITEMS: 8, OFFER_MAX_COINS: 1000000, OFFER_MAX_EACH: 999, DUEL_FORFEIT_MS: 12000 };
+  function ensurePaid(s) {
+    if (!s.paid || typeof s.paid !== 'object' || Array.isArray(s.paid)) s.paid = { coins: 0, blocks: {} };
+    if (!Number.isFinite(s.paid.coins) || s.paid.coins < 0) s.paid.coins = 0;
+    if (!s.paid.blocks || typeof s.paid.blocks !== 'object' || Array.isArray(s.paid.blocks)) s.paid.blocks = {};
+    return s.paid;
+  }
+  function paidGrant(s, item) {
+    if (!item || !(Number(item.stars) > 0) || !item.grant) return false;
+    const g = item.grant, p = ensurePaid(s); let tainted = false;
+    if (g.coins) { p.coins += g.coins; tainted = true; }
+    if (g.blocks) for (const id in g.blocks) { p.blocks[id] = (p.blocks[id] || 0) + g.blocks[id]; tainted = true; }
+    return tainted;
+  }
+  function spendPaid(s, coins, items) {
+    const p = ensurePaid(s);
+    if (coins > 0) p.coins = Math.max(0, p.coins - coins);
+    if (items) for (const id in items) {
+      if (p.blocks[id]) { p.blocks[id] = Math.max(0, p.blocks[id] - items[id]); if (!p.blocks[id]) delete p.blocks[id]; }
+    }
+  }
+  function stakeableCoins(s) { const p = ensurePaid(s); return Math.max(0, (Number(s.coins) || 0) - p.coins); }
+  function stakeableCount(s, id) { const p = ensurePaid(s); return Math.max(0, ((s.inv && s.inv[id]) || 0) - ((p.blocks && p.blocks[id]) || 0)); }
+  function cleanOffer(o) {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    const coins = o.coins === undefined ? 0 : o.coins;
+    if (!Number.isSafeInteger(coins) || coins < 0 || coins > SOCIAL.OFFER_MAX_COINS) return null;
+    const items = {};
+    if (o.items !== undefined) {
+      if (!o.items || typeof o.items !== 'object' || Array.isArray(o.items)) return null;
+      let kinds = 0;
+      for (const k in o.items) {
+        const id = Number(k), n = o.items[k];
+        if (!Number.isSafeInteger(id) || !(BLOCKS[id] || ITEMS[id])) return null;
+        if (!Number.isSafeInteger(n) || n < 1 || n > SOCIAL.OFFER_MAX_EACH) return null;
+        items[id] = n; if (++kinds > SOCIAL.TRADE_MAX_ITEMS) return null;
+      }
+    }
+    return { coins, items };
+  }
+  function offerEquals(a, b) {
+    if (!a || !b || a.coins !== b.coins) return false;
+    const ka = Object.keys(a.items), kb = Object.keys(b.items);
+    if (ka.length !== kb.length) return false;
+    return ka.every(k => a.items[k] === b.items[k]);
+  }
+  function offerEmpty(o) { return !!o && o.coins === 0 && Object.keys(o.items).length === 0; }
+  function addOffers(a, b) {
+    const items = { ...((a && a.items) || {}) };
+    for (const id in ((b && b.items) || {})) items[id] = (items[id] || 0) + b.items[id];
+    return { coins: ((a && a.coins) || 0) + ((b && b.coins) || 0), items };
+  }
+  function offerFits(s, o) {
+    const c = cleanOffer(o); if (!c) return false;
+    if (c.coins > stakeableCoins(s)) return false;
+    for (const id in c.items) if (c.items[id] > stakeableCount(s, id)) return false;
+    return true;
+  }
+  /* Shared-world edit merge: entries are [blockId, tsMs]; the newer
+     timestamp wins, ties keep the incumbent unless the id differs
+     (two devices, same millisecond — the differing write is later in
+     wall-clock arrival order on at least one side). Applying a delta
+     to world data is a pure set per cell, so it is idempotent. */
+  function editBeats(cur, inc) {
+    if (!Array.isArray(inc)) return false;
+    if (!Array.isArray(cur)) return true;
+    return inc[1] > cur[1] || (inc[1] === cur[1] && inc[0] !== cur[0]);
+  }
+  function applySharedDelta(data, edits) {
+    let n = 0;
+    for (const k in edits) {
+      const p = k.split(',').map(Number);
+      if (p.length !== 3) continue;
+      const e = edits[k], id = Array.isArray(e) ? e[0] : e;
+      if (inBounds(p[0], p[1], p[2]) && (id === 0 || BLOCKS[id])) { data[idx(p[0], p[1], p[2])] = id; n++; }
+    }
+    return n;
+  }
   function cleanMode(m) { return m === 'place' ? 'place' : 'mine'; }
   function modeVisibility(m) {
     return cleanMode(m) === 'place'
@@ -2143,6 +2233,7 @@
            CHAIN, CHAIN_FINAL, ensureChain, chainCurrent, chainStageProgress, chainReqProgress, chainOnEvent, chainSettle,
            localDayKey, DAILY_CHALLENGES, ensureDailyChallenge, dailyChallengeProgress, dailyChallengeStreak, completeDailyChallenge,
            MILESTONES, ensureMilestones, nextMilestone, milestoneForGrant,
+           SOCIAL, ensurePaid, paidGrant, spendPaid, stakeableCoins, stakeableCount, cleanOffer, offerEquals, offerEmpty, offerFits, addOffers, editBeats, applySharedDelta,
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
            surfaceY, sealSpawnPad,
            raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,

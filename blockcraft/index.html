@@ -159,7 +159,7 @@ canvas{display:block;touch-action:none}
 #underwater{position:fixed;inset:0;z-index:8;pointer-events:none;display:none;background:linear-gradient(180deg,rgba(10,80,180,.42),rgba(4,40,120,.55))}
 #airbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 196px);z-index:26;pointer-events:none;font-size:15px;letter-spacing:2px;text-shadow:0 1px 4px #000;display:none}
 </style>
-<link rel="stylesheet" href="./turbo.css?v=fun5">
+<link rel="stylesheet" href="./turbo.css?v=fun6">
 <style>
 #btn-quests.yuletide{box-shadow:0 0 0 2px #ffd26b inset;background:#872741;color:#ffefb3}
 .sheet .winter-card{border:2px solid #edc372;background:radial-gradient(ellipse at 92% 0%,#8f2441,transparent 42%),linear-gradient(150deg,#134f48,#0a2731);padding:16px}
@@ -249,6 +249,9 @@ canvas{display:block;touch-action:none}
 </div>
 <div id="hotbar"></div>
 <div id="flypill">🪽 FLYING — hold JUMP to rise, DOWN to land</div>
+<div class="hud" id="near-actions" style="display:none"><span id="near-label"></span><button class="tbtn" id="near-trade">🤝 Trade</button><button class="tbtn" id="near-duel">⚔️ Duel</button></div>
+<div id="req-card" style="display:none"><p id="req-text"></p><div class="trow"><button class="tbtn" id="req-decline">Decline</button><button class="tbtn" id="req-accept">Accept</button></div></div>
+<div id="duel-hud" style="display:none"><b id="duel-title">⚔️ Duel</b><span id="duel-opp-hp"></span><button class="tbtn" id="duel-draw" style="display:none">Call a draw</button><button class="tbtn" id="duel-giveup">🏳 Give up</button></div>
 <div id="underwater"></div><div id="airbar"></div><div id="toast"></div><div id="banner"></div>
 
 <div class="sheet" id="sheet-profile"><header><button class="tbtn" data-close>← Back</button><h2>Profile &amp; wardrobe</h2></header><div class="body" id="profile-body"></div></div>
@@ -256,6 +259,7 @@ canvas{display:block;touch-action:none}
 <div class="sheet" id="sheet-quests"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-trophy"/></svg> Expeditions</h2></header><div class="body" id="quests-body"></div></div>
 <div class="sheet" id="sheet-craft"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-hammer"/></svg> Survival</h2></header><div class="body" id="craft-body"></div></div>
 <div class="sheet" id="sheet-inv"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-bag"/></svg> Inventory</h2><div class="pill" id="inv-coins"><svg class="ic"><use href="#i-coin"/></svg><span>0</span></div></header><div class="body" id="inv-body"></div></div>
+<div class="sheet" id="sheet-social"><header><button class="tbtn" data-close>← Back</button><h2 id="social-title">🤝 Trade</h2></header><div class="body" id="social-body"></div></div>
 
 <div class="sheet" id="sheet-audio"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-sound"/></svg> Audio</h2></header>
 <div class="body">
@@ -279,8 +283,8 @@ canvas{display:block;touch-action:none}
   <div class="sub" id="winter-hint" style="font-size:12px">Hammer → Fishing · Craft a rod and catch fish by the shore</div>
 </div>
 <audio id="soundtrack-player" preload="none" hidden></audio>
-<script src="./logic.js?v=fun5"></script>
+<script src="./logic.js?v=fun6"></script>
 <script src="./music.js"></script>
-<script src="./game.js?v=fun5"></script>
+<script src="./game.js?v=fun6"></script>
 </body>
 </html>
