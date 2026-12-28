@@ -724,7 +724,7 @@ function survivalTabs(body,tab){
   button.className='shop-tab'+(id===tab?' active':'');
   button.setAttribute('aria-pressed',String(id===tab));button.dataset.page=id;
   button.textContent=id;button.appendChild(symbol);
-  button.onclick=()=>id==='Craft'?renderCraft():survival(id);
+  button.onclick=()=>{if(id==='Craft')renderCraft();else survival(id);body.scrollTop=0;};
   nav.appendChild(button);
  }
  body.appendChild(nav);body.scrollTop=0;
@@ -1114,14 +1114,14 @@ async function realm(action,code=room?.code,vote,extra=false,message=''){
    if(active.hp&& !room.hp)banner('Raid won! The citadel is safe.');
    if(action==='sync'&&$('team-feed'))renderFeed($('team-feed'),data);
    else if($('sheet-craft').classList.contains('open')){
-    const top=$('craft-body').scrollTop;survival('Realms');$('craft-body').scrollTop=top;
+    survival('Realms'); // scroll-keep-v1: survival() now preserves craft-body scroll itself
    }
   }
  }catch(e){if(action!=='sync'||queued.length)toast(e.message||'Sync failed');}
  finally{busyRoom=false;nextSync=Date.now()+(room?.size>1||queued.length?4000:10000);}
 }
 function survival(tab='Explore'){
- const body=$('craft-body'),c=camp();body.innerHTML='';
+ const body=$('craft-body'),c=camp();const keepTop=scrollKeep(body);body.innerHTML='';
  const el=(parent,tag,t,cl='')=>{const a=document.createElement(tag);a.className=cl;a.textContent=t;parent.appendChild(a);return a};
  const btn=(p,t,f,disabled=false)=>{const a=el(p,'button',t,'profile-action secondary');a.disabled=disabled;a.onclick=f;return a};
  fishTimer=null;survivalTabs(body,tab);
@@ -1132,7 +1132,7 @@ function survival(tab='Explore'){
   const cost=Object.entries(needs).map(([k,n])=>L.itemName(k)+' ×'+n).join(' + ');
   btn(box,label+(cost?' · '+cost:''),()=>{if(!L.canCraft(S,{needs}))return;for(const k in needs)S.inv[k]-=needs[k];fn();done()},disabled||!L.canCraft(S,{needs}));
  };
- if(room&&tab!=='Realms'){title('Creative realm');btn(box,'Manage realm or leave',()=>survival('Realms'));return;}
+ if(room&&tab!=='Realms'){title('Creative realm');btn(box,'Manage realm or leave',()=>survival('Realms'));scrollRestore(body,keepTop);return;}
  if(tab==='Fishing')fishingPanel({box,btn,el,note,title,done});
  if(tab==='Settings')settingsUI({box,btn,title,note,done});
  if(tab==='Trail')adventureUI({box,btn,el,note,title,trade,done});
@@ -1224,6 +1224,7 @@ function survival(tab='Explore'){
   }
   teamUI({box,note,title,el,btn});
  }
+ scrollRestore(body,keepTop);
 }
 function shadows(){
  if(!renderer.shadowMap)return;
@@ -3398,6 +3399,17 @@ pressBtn('btn-help', () => showTutorial(0));
 addEventListener('resize', () => { if (tutStep >= 0) tutRing(L.TUTORIAL[tutStep].target); });
 
 // ---- sheets: shop / quests / craft -------------------------------------------
+/* scroll-keep-v1 (Mark 2026-12-28 23:41): sheet lists are rebuilt with
+   innerHTML='' after every action (craft, buy, trade, store/take, equip...).
+   Emptying the body collapses its scroll height, so the browser clamps
+   scrollTop to 0 and long lists (74 craft recipes) jump back to the top
+   after every tap. Every sheet render now snapshots its scroll body with
+   scrollKeep() BEFORE clearing and restores it at the end with
+   scrollRestore(); if the list got shorter, the browser clamps the
+   restored value itself. Deliberate navigation (shop tab switch, craft
+   filter switch) still resets to the top explicitly at its call site. */
+function scrollKeep(body) { return body ? body.scrollTop : 0; }
+function scrollRestore(body, top) { if (body && top) body.scrollTop = top; }
 function releaseInputs() {
   Object.keys(keys).forEach(k => keys[k] = false);
   joyId = null; joyVec = {x:0,y:0}; knob.style.transform = 'translate(-50%, -50%)';
@@ -3470,7 +3482,7 @@ async function deliverPaid(item) {
 }
 function renderShop() {
   refreshHUD();
-  const body = $('shop-body'); body.innerHTML = '';
+  const body = $('shop-body'); const keepTop = scrollKeep(body); body.innerHTML = '';
   const worldCard = document.createElement('div');
   worldCard.className = 'card';
   worldCard.innerHTML = `${itemArt("sky_island","🌍")}<div class="tx"><b>World: ${room?'Realm':S.worldKind.startsWith('wild-')?'Frontier':S.worldKind === 'sky' ? 'Sky Island 🏝️' : 'Meadow 🌳'}</b>
@@ -3531,9 +3543,10 @@ function renderShop() {
   note.style.cssText = 'opacity:.75;font-size:12px;text-align:center;margin-top:6px';
   note.textContent = 'All items are in-game only. Coins and items have no monetary value.';
   body.appendChild(note);
+  scrollRestore(body, keepTop);
 }
 function renderQuests() {
-  const body = $('quests-body'); body.innerHTML = '';body.scrollTop=0;winterCard(body);
+  const body = $('quests-body'); const keepTop = scrollKeep(body); body.innerHTML = '';winterCard(body);
   const e = L.ensureExpeditions(S);
   const claimed = L.EXPEDITIONS.filter(q => e.claimed[q.id]).length;
   const heroCard = document.createElement('div'); heroCard.className = 'expedition-hero';
@@ -3609,13 +3622,14 @@ function renderQuests() {
   st.innerHTML = `<div class="ic">📊</div><div class="tx"><b>Your stats</b>
     <p>Mined ${S.stats.mined} · Placed ${S.stats.placed} · Diamonds ${S.stats.diamonds} · Coins ${S.coins}</p></div>`;
   body.appendChild(st);
+  scrollRestore(body, keepTop);
 }
 function invIcon(id) {
   if (L.ITEMS[id]) return '<div class="ic">' + L.ITEMS[id].icon + '</div>';
   return '<div class="ic"><img src="' + tileDataURL(L.BLOCKS[id].tile) + '"></div>';
 }
 function renderInventory() {
-  const body = $('inv-body'); body.innerHTML = '';
+  const body = $('inv-body'); const keepTop = scrollKeep(body); body.innerHTML = '';
   const wardrobe=document.createElement('button');wardrobe.className='profile-action secondary';wardrobe.textContent='Profile & wardrobe';wardrobe.onclick=()=>{renderProfile();openSheet('sheet-profile');};body.appendChild(wardrobe);
   const info = document.createElement('p');
   info.style.cssText = 'opacity:.85;font-size:13px;margin-bottom:10px';
@@ -3652,9 +3666,10 @@ function renderInventory() {
     toolDef().name + '</b><p>Mining speed ×' + toolDef().speed +
     ' · Level ' + L.levelForXp(S.xp || 0).level + ' · ' + (S.xp || 0) + ' XP</p></div>';
   body.appendChild(tool);
+  scrollRestore(body, keepTop);
 }
 function renderCraft() {
-  const body = $('craft-body'); body.innerHTML = '';
+  const body = $('craft-body'); const keepTop = scrollKeep(body); body.innerHTML = '';
   fishTimer=null;survivalTabs(body,'Craft');
   const gridTitle = document.createElement('h3');
   gridTitle.textContent = '🧩 Recipes';
@@ -3662,7 +3677,7 @@ function renderCraft() {
   body.appendChild(gridTitle);
   const filter=document.createElement('select');filter.className='profile-action secondary';
   for(const name of ['Essentials','Building colours']){const o=document.createElement('option');o.textContent=name;filter.appendChild(o)}
-  filter.selectedIndex=renderCraft.decor?1:0;filter.onchange=()=>{renderCraft.decor=filter.selectedIndex===1;renderCraft()};body.appendChild(filter);
+  filter.selectedIndex=renderCraft.decor?1:0;filter.onchange=()=>{renderCraft.decor=filter.selectedIndex===1;renderCraft();body.scrollTop=0;};body.appendChild(filter);
   for (const r of L.RECIPES.filter(r=>r.id.startsWith('decor')===!!renderCraft.decor)) {
     const card = document.createElement('div'); card.className = 'card';
     const needs = Object.keys(r.needs).map(id =>
@@ -3729,6 +3744,7 @@ function renderCraft() {
     card.appendChild(btn);body.appendChild(card);
   }
   const pickBtn=document.createElement('button');pickBtn.className='profile-action secondary';pickBtn.textContent='⛏️ Use pickaxe';pickBtn.onclick=()=>{c.weapon='';heldKey='';refreshAvatar();save();renderCraft()};body.appendChild(pickBtn);
+  scrollRestore(body, keepTop);
 }
 pressBtn('btn-shop', () => { renderShop(); openSheet('sheet-shop'); syncEvents(); });
 pressBtn('btn-quests', () => { renderQuests(); openSheet('sheet-quests'); });
@@ -4887,7 +4903,7 @@ function renderFun7Chest() {
   if (getB(x, y, z) !== 148) { closeSheets(); return; }
   const meta = fun7MetaGet(x, y, z);
   const chest = L.cleanChestInv(meta && meta.t === 'chest' ? meta.inv : {});
-  const body = $('fun7-body'); body.innerHTML = '';
+  const body = $('fun7-body'); const keepTop = scrollKeep(body); body.innerHTML = '';
   const note = document.createElement('p');
   note.style.cssText = 'opacity:.85;font-size:13px;margin-bottom:10px';
   note.textContent = 'Shared storage: anyone can open this chest and take from it — there is no lock. Tap a stack to move the whole stack.';
@@ -4912,6 +4928,7 @@ function renderFun7Chest() {
       if (moved) { fun7MetaSet(x, y, z, { t: 'chest', inv: ch }); sfx.place(matOf(id)); refreshAll(); save(); renderFun7Chest(); }
     }));
   }
+  scrollRestore(body, keepTop);
 }
 function fun7OpenChest(x, y, z) { fun7ChestCell = [x, y, z]; renderFun7Chest(); fun7OpenSheet('🧰 Storage Chest'); }
 function fun7OpenSign(x, y, z) {
@@ -4948,7 +4965,7 @@ function fun7CanAfford(o) {
 function renderFun7Trader(role) {
   const def = L.traderDef(role); if (!def) return;
   const t = L.ensureTrader(S, role), lvl = L.traderLevel(t.trades || 0);
-  const body = $('fun7-body'); body.innerHTML = '';
+  const body = $('fun7-body'); const keepTop = scrollKeep(body); body.innerHTML = '';
   const head = document.createElement('div'); head.className = 'card';
   head.innerHTML = '<div class="ic">🤝</div><div class="tx"><b></b><p></p></div>';
   head.querySelector('b').textContent = def.name + ' · ' + def.title + ' · NPC';
@@ -4973,6 +4990,7 @@ function renderFun7Trader(role) {
     p.textContent = '🔒 ' + locked + ' better offer' + (locked > 1 ? 's' : '') + ' unlock at trader level ' + (lvl + 1) + ' (' + (lvl === 1 ? 4 : 10) + ' trades).';
     body.appendChild(p);
   }
+  scrollRestore(body, keepTop);
   fun7OpenSheet('🤝 ' + def.title + ' — ' + def.name);
 }
 
@@ -5553,7 +5571,12 @@ function offerView(parent, title, o) {
   const p = document.createElement('p'); p.className = 'social-note'; p.textContent = offerListText(o); sec.appendChild(p);
   parent.appendChild(sec);
 }
-function renderSocial() {
+function renderSocial() { // scroll-keep-v1 wrapper: the offer editor re-renders on every +/-
+  const body = $('social-body'); const keepTop = scrollKeep(body);
+  renderSocialInner();
+  scrollRestore(body, keepTop);
+}
+function renderSocialInner() {
   const body = $('social-body');
   if (!body || !social) return;
   body.innerHTML = '';
@@ -5792,7 +5815,7 @@ function equipWardrobe(id) {
 }
 function renderProfile() {
   L.ensureWardrobe(S);
-  const body=$('profile-body');body.innerHTML='';
+  const body=$('profile-body');const keepTop=scrollKeep(body);body.innerHTML='';
   const profile=document.createElement('section');profile.className='profile-card';
   const equipped=L.outfitById(S.skin)||{...SKINS[S.skin]||SKINS.default,rarity:'common',name:'Current outfit'};
   profile.innerHTML=`<div class="profile-top">${outfitPreview(equipped)}<div><h3>Player profile</h3><p>${equipped.name||'Explorer'} · ${L.outfitBonus(S).description}</p></div></div><label for="profile-name">Public nickname</label>`;
@@ -5877,6 +5900,7 @@ function renderProfile() {
   body.appendChild(lbCard);
   const store=document.createElement('button');store.className='profile-action secondary';store.textContent='Shop · guaranteed outfit chests';store.onclick=()=>{shopTab='outfits';renderShop();openSheet('sheet-shop');};body.appendChild(store);
   const events=document.createElement('button');events.className='profile-action secondary';events.textContent='🎁 Event gifts'+(gmReady?' · GM':'');events.onclick=()=>{shopTab='events';renderShop();openSheet('sheet-shop');syncEvents();};body.appendChild(events);
+  scrollRestore(body,keepTop);
 }
 function renderOutfitStore(body) {
   const title=document.createElement('h3');title.className='section-label';title.textContent='Guaranteed outfit chests';body.appendChild(title);
