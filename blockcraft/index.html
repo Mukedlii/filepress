@@ -34,8 +34,8 @@ canvas{display:block;touch-action:none}
 .abtn{width:62px;height:62px;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(0,0,0,.45);color:#fff;font-size:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer}
 .abtn small{font-size:8px;font-weight:900;letter-spacing:.5px}
 .abtn:active,.abtn.on{background:rgba(255,213,79,.75);color:#000}
-#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 150px);transform:translateX(-50%);z-index:40;background:rgba(0,0,0,.72);color:#fff;padding:6px 12px;border-radius:11px;font-weight:800;font-size:12.5px;display:none;text-align:center;max-width:76vw;border:1.5px solid rgba(255,255,255,.3)}
-#banner{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 196px);transform:translateX(-50%);z-index:41;color:#ffd54f;font-size:19px;font-weight:900;text-shadow:0 2px 8px #000;display:none;text-align:center;pointer-events:none}
+#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 252px);transform:translateX(-50%);z-index:40;background:rgba(0,0,0,.72);color:#fff;padding:6px 12px;border-radius:11px;font-weight:800;font-size:12.5px;display:none;text-align:center;max-width:76vw;border:1.5px solid rgba(255,255,255,.3)}
+#banner{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 290px);transform:translateX(-50%);z-index:41;color:#ffd54f;font-size:19px;font-weight:900;text-shadow:0 2px 8px #000;display:none;text-align:center;pointer-events:none}
 .sheet{position:fixed;inset:0;z-index:30;background:rgba(10,14,24,.97);display:none;flex-direction:column;color:#fff}
 .sheet.open{display:flex}
 .sheet header{display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 10px}
@@ -81,7 +81,7 @@ canvas{display:block;touch-action:none}
 #xpfill{height:100%;width:0;background:linear-gradient(90deg,#69f0ae,#00e676)}
 #mp-pill{pointer-events:auto}
 #mp-pill.on{border-color:#69f0ae;color:#b9f6ca}
-#flypill{display:none;position:fixed;top:calc(env(safe-area-inset-top,0px) + 64px);left:50%;transform:translateX(-50%);z-index:30;background:linear-gradient(180deg,#69f0ae,#00c853);color:#06351c;font:800 13px system-ui;padding:7px 14px;border-radius:999px;border:2px solid #d9ffe6;box-shadow:0 4px 18px rgba(0,200,83,.45);pointer-events:none}
+#flypill{display:none;position:fixed;top:calc(env(safe-area-inset-top,0px) + 212px);left:50%;transform:translateX(-50%);z-index:30;background:linear-gradient(180deg,#69f0ae,#00c853);color:#06351c;font:800 13px system-ui;padding:7px 14px;border-radius:999px;border:2px solid #d9ffe6;box-shadow:0 4px 18px rgba(0,200,83,.45);pointer-events:none}
 #flypill.show{display:block}
 .invgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
 .invcell{background:rgba(255,255,255,.09);border:2px solid rgba(255,255,255,.18);border-radius:14px;padding:8px 4px;text-align:center;cursor:pointer;position:relative}
@@ -159,7 +159,7 @@ canvas{display:block;touch-action:none}
 #underwater{position:fixed;inset:0;z-index:8;pointer-events:none;display:none;background:linear-gradient(180deg,rgba(10,80,180,.42),rgba(4,40,120,.55))}
 #airbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 196px);z-index:26;pointer-events:none;font-size:15px;letter-spacing:2px;text-shadow:0 1px 4px #000;display:none}
 </style>
-<link rel="stylesheet" href="./turbo.css?v=fun6">
+<link rel="stylesheet" href="./turbo.css?v=fun7">
 <style>
 #btn-quests.yuletide{box-shadow:0 0 0 2px #ffd26b inset;background:#872741;color:#ffefb3}
 .sheet .winter-card{border:2px solid #edc372;background:radial-gradient(ellipse at 92% 0%,#8f2441,transparent 42%),linear-gradient(150deg,#134f48,#0a2731);padding:16px}
@@ -173,6 +173,11 @@ canvas{display:block;touch-action:none}
 #btn-careful{position:fixed;left:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 234px);z-index:29;min-width:94px;min-height:44px;background:#10282de6;color:white;font:800 12px system-ui;letter-spacing:1px;border:1px solid #96c8c0;border-radius:16px;touch-action:none}
 #btn-unstuck{display:none;position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 300px);z-index:30;min-width:110px;min-height:48px;background:#b71c1ce6;color:#fff;font:800 13px system-ui;letter-spacing:1px;border:2px solid #ffcdd2;border-radius:16px;touch-action:none;box-shadow:0 4px 14px rgba(0,0,0,.4)}
 #btn-unstuck.show{display:block}
+.fun7row{display:flex;gap:8px}
+#btn-use,#btn-drop{width:60px;height:52px}
+#btn-use span,#btn-drop span{font-size:21px;line-height:1}
+#sheet-fun7 input{color:#10222b;background:#fff;border:2px solid rgba(255,255,255,.35)}
+#sheet-fun7 h3{margin:4px 0 8px}
 #btn-careful[aria-pressed=true]{background:#d7ffa2;color:#123629}
 @media(max-height:540px){#btn-careful{bottom:calc(env(safe-area-inset-bottom,0px) + 180px)}}
 </style>
@@ -235,6 +240,10 @@ canvas{display:block;touch-action:none}
 <button type="button" id="btn-unstuck">🛟 UNSTUCK</button>
 <div id="joy"><div id="joyknob"></div></div>
 <div class="controls">
+  <div class="fun7row">
+    <button class="abtn" id="btn-use" style="display:none"><span>🚪</span><small>USE</small></button>
+    <button class="abtn" id="btn-drop"><span>🫳</span><small>DROP</small></button>
+  </div>
   <div class="flybtns" id="flybtns">
     <button class="flybtn" id="btn-fly-down"><svg class="ic"><use href="#i-down"/></svg><small>DOWN</small></button>
     <button class="flybtn" id="btn-fly-up"><svg class="ic"><use href="#i-up"/></svg><small>UP</small></button>
@@ -260,6 +269,7 @@ canvas{display:block;touch-action:none}
 <div class="sheet" id="sheet-craft"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-hammer"/></svg> Survival</h2></header><div class="body" id="craft-body"></div></div>
 <div class="sheet" id="sheet-inv"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-bag"/></svg> Inventory</h2><div class="pill" id="inv-coins"><svg class="ic"><use href="#i-coin"/></svg><span>0</span></div></header><div class="body" id="inv-body"></div></div>
 <div class="sheet" id="sheet-social"><header><button class="tbtn" data-close>← Back</button><h2 id="social-title">🤝 Trade</h2></header><div class="body" id="social-body"></div></div>
+<div class="sheet" id="sheet-fun7"><header><button class="tbtn" data-close>← Back</button><h2 id="fun7-title">Fun7</h2></header><div class="body" id="fun7-body"></div></div>
 
 <div class="sheet" id="sheet-audio"><header><button class="tbtn" data-close>← Back</button><h2><svg class="ic"><use href="#i-sound"/></svg> Audio</h2></header>
 <div class="body">
@@ -283,8 +293,8 @@ canvas{display:block;touch-action:none}
   <div class="sub" id="winter-hint" style="font-size:12px">Hammer → Fishing · Craft a rod and catch fish by the shore</div>
 </div>
 <audio id="soundtrack-player" preload="none" hidden></audio>
-<script src="./logic.js?v=fun6"></script>
+<script src="./logic.js?v=fun7"></script>
 <script src="./music.js"></script>
-<script src="./game.js?v=bossbar1"></script>
+<script src="./game.js?v=fun7"></script>
 </body>
 </html>

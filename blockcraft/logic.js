@@ -126,6 +126,247 @@
   const PLACEABLE = [2, 3, 4, 5, 7, 8, 9, 14, 15, 16, 19, 20, 28, 29, 30];
 
   for(let id=31;id<=78;id++)PLACEABLE.push(id);
+
+  /* ---- fun7 (2026-12-28, Mark: "kicsit több építési lehetőséget,
+     mint a rendes Minecraftban + seftelés"): shaped building blocks.
+     All art is original (existing procedural tiles + tints); only the
+     MECHANICS follow the reference pattern. The world stores one byte
+     per cell, so every variant is its own block id (the classic
+     flattening trick):
+       slabs   79-83 bottom / 84-88 top   (mats: planks, stone,
+               stone brick, brick, sandstone)
+       stairs  111-130 = 111 + mat*4 + dir, dir 0:+x 1:-x 2:+z 3:-z
+               (the stair ASCENDS toward dir)
+       door    131-134 X-plane, 135-138 Z-plane
+               (bottom closed, bottom open, top closed, top open)
+       fence   139
+       gate    140/141 X-plane closed/open, 142/143 Z-plane
+       ladder  144-147 (plane side: -z, +z, -x, +x)
+       storage chest 148 · bed foot 149 / head 150 · sign 151
+     Ids 79-88 and 111-151 were free (items live at 101-110 and are
+     never world cells). */
+  const FUN7_MATS = [7, 3, 29, 9, 26];
+  const slabId = (mat, top) => 79 + mat + (top ? 5 : 0);
+  const slabMatOf = id => (id >= 79 && id <= 88) ? (id - 79) % 5 : -1;
+  const stairId = (mat, dir) => 111 + mat * 4 + dir;
+  const stairMatOf = id => (id >= 111 && id <= 130) ? Math.floor((id - 111) / 4) : -1;
+  const stairDirOf = id => (id >= 111 && id <= 130) ? (id - 111) % 4 : -1;
+  const STAIR_UP = { 0: [0.5, 0.5, 0, 1, 1, 1], 1: [0, 0.5, 0, 0.5, 1, 1],
+                     2: [0, 0.5, 0.5, 1, 1, 1], 3: [0, 0.5, 0, 1, 1, 0.5] };
+  FUN7_MATS.forEach((matId, m) => {
+    const tile = BLOCKS[matId].tile, nm = BLOCKS[matId].name;
+    BLOCKS[slabId(m, false)] = { name: nm + ' Slab', tile, hard: 0.8, boxes: [[0, 0, 0, 1, 0.5, 1]], drop: slabId(m, false) };
+    BLOCKS[slabId(m, true)]  = { name: nm + ' Slab (top)', tile, hard: 0.8, boxes: [[0, 0.5, 0, 1, 1, 1]], drop: slabId(m, false) };
+    for (let d = 0; d < 4; d++)
+      BLOCKS[stairId(m, d)] = { name: nm + ' Stairs', tile, hard: 0.9,
+        boxes: [[0, 0, 0, 1, 0.5, 1], STAIR_UP[d]], drop: stairId(m, 0) };
+    RECIPES.push({ id: 'slab' + m, icon: '▃', name: nm + ' Slabs ×6', needs: { [matId]: 3 }, gives: { [slabId(m, false)]: 6 } });
+    RECIPES.push({ id: 'stairs' + m, icon: '🪜', name: nm + ' Stairs ×4', needs: { [matId]: 6 }, gives: { [stairId(m, 0)]: 4 } });
+  });
+  const DOOR_TILE = 8;
+  for (const [base, plane] of [[131, 'x'], [135, 'z']]) {
+    const thin = plane === 'x' ? [0, 0, 0.44, 1, 1, 0.56] : [0.44, 0, 0, 0.56, 1, 1];
+    const swung = plane === 'x' ? [0, 0, 0.44, 0.14, 1, 1] : [0.44, 0, 0, 1, 1, 0.14];
+    BLOCKS[base]     = { name: 'Door', tile: DOOR_TILE, hard: 0.6, boxes: [thin], drop: 131, door: { part: 'bottom', plane, open: false } };
+    BLOCKS[base + 1] = { name: 'Door (open)', tile: DOOR_TILE, hard: 0.6, boxes: [swung], hit: [], passable: true, drop: 131, door: { part: 'bottom', plane, open: true } };
+    BLOCKS[base + 2] = { name: 'Door', tile: DOOR_TILE, hard: 0.6, boxes: [thin], drop: 131, door: { part: 'top', plane, open: false } };
+    BLOCKS[base + 3] = { name: 'Door (open)', tile: DOOR_TILE, hard: 0.6, boxes: [swung], hit: [], passable: true, drop: 131, door: { part: 'top', plane, open: true } };
+  }
+  function doorInfo(id) { const d = BLOCKS[id]; return d && d.door ? { id, ...d.door } : null; }
+  function doorBase(id) { const i = doorInfo(id); if (!i) return null; return (i.plane === 'x' ? 131 : 135) + (i.part === 'top' ? 2 : 0); }
+  function doorToggleId(id) { const i = doorInfo(id); if (!i) return null; return doorBase(id) + (i.open ? 0 : 1); }
+  BLOCKS[139] = { name: 'Fence', tile: 8, hard: 0.6, drop: 139,
+    boxes: [[0.375, 0, 0.375, 0.625, 1, 0.625], [0, 0.35, 0.44, 1, 0.45, 0.56], [0, 0.72, 0.44, 1, 0.82, 0.56],
+            [0.44, 0.35, 0, 0.56, 0.45, 1], [0.44, 0.72, 0, 0.56, 0.82, 1]],
+    hit: [[0.375, 0, 0.375, 0.625, 1.5, 0.625]] }; // fence post collides 1.5 high: no jumping over
+  for (const [base, plane] of [[140, 'x'], [142, 'z']]) {
+    const thin = plane === 'x' ? [0, 0.05, 0.44, 1, 0.95, 0.56] : [0.44, 0.05, 0, 0.56, 0.95, 1];
+    const swung = plane === 'x' ? [0, 0.05, 0.44, 0.14, 0.95, 1] : [0.44, 0.05, 0, 1, 0.95, 0.14];
+    BLOCKS[base]     = { name: 'Fence Gate', tile: 8, hard: 0.6, boxes: [thin], drop: 140, gate: { plane, open: false } };
+    BLOCKS[base + 1] = { name: 'Fence Gate (open)', tile: 8, hard: 0.6, boxes: [swung], hit: [], passable: true, drop: 140, gate: { plane, open: true } };
+  }
+  function gateInfo(id) { const d = BLOCKS[id]; return d && d.gate ? { id, ...d.gate } : null; }
+  function gateToggleId(id) { const i = gateInfo(id); if (!i) return null; return id + (i.open ? -1 : 1); }
+  const LADDER_PLANES = [[0.1, 0, 0, 0.9, 1, 0.1], [0.1, 0, 0.9, 0.9, 1, 1], [0, 0, 0.1, 0.1, 1, 0.9], [0.9, 0, 0.1, 1, 1, 0.9]];
+  for (let s = 0; s < 4; s++)
+    BLOCKS[144 + s] = { name: 'Ladder', tile: 5, hard: 0.3, boxes: [LADDER_PLANES[s]], hit: [], passable: true, drop: 144, ladder: s };
+  const isLadderId = id => id >= 144 && id <= 147;
+  function onLadder(get, pos) {
+    // feet cell or waist cell holds a ladder -> the body can climb
+    for (const dy of [0.1, 0.9]) {
+      const id = get(Math.floor(pos.x), Math.floor(pos.y + dy), Math.floor(pos.z));
+      if (isLadderId(id)) return true;
+    }
+    return false;
+  }
+  BLOCKS[148] = { name: 'Storage Chest', tile: 25, tint: [0.78, 0.62, 0.98], hard: 0.7, drop: 148, storage: true };
+  BLOCKS[149] = { name: 'Bed', tile: 20, tint: [0.85, 0.3, 0.34], hard: 0.4, boxes: [[0, 0, 0, 1, 0.38, 1]], drop: 149, bed: 'foot' };
+  BLOCKS[150] = { name: 'Bed (pillow)', tile: 20, tint: [0.96, 0.93, 0.88], hard: 0.4,
+    boxes: [[0, 0, 0, 1, 0.38, 1], [0.06, 0.38, 0.06, 0.94, 0.52, 0.94]], drop: 149, bed: 'head' };
+  BLOCKS[151] = { name: 'Sign', tile: 8, hard: 0.4, passable: true, hit: [], drop: 151, sign: true,
+    boxes: [[0.44, 0, 0.44, 0.56, 0.58, 0.56], [0.04, 0.55, 0.44, 0.96, 0.97, 0.56]] };
+  RECIPES.push(
+    { id: 'door', icon: '🚪', name: 'Door ×2', needs: { 7: 6 }, gives: { 131: 2 } },
+    { id: 'fence', icon: '🪵', name: 'Fence ×3', needs: { 7: 4, 101: 2 }, gives: { 139: 3 } },
+    { id: 'gate', icon: '🚧', name: 'Fence Gate', needs: { 101: 2, 7: 4 }, gives: { 140: 1 } },
+    { id: 'ladder', icon: '🪜', name: 'Ladders ×3', needs: { 101: 7 }, gives: { 144: 3 } },
+    { id: 'storagechest', icon: '🧰', name: 'Storage Chest', needs: { 7: 8 }, gives: { 148: 1 } },
+    { id: 'bed', icon: '🛏️', name: 'Bed', needs: { 109: 3, 7: 3 }, gives: { 149: 1 } },
+    { id: 'sign', icon: '🪧', name: 'Signs ×3', needs: { 7: 6, 101: 1 }, gives: { 151: 3 } },
+  );
+  for (let id = 79; id <= 88; id++) PLACEABLE.push(id);
+  for (let id = 111; id <= 151; id++) PLACEABLE.push(id);
+
+  /* ---- fun7: chest / sign metadata (pure; shared by client, tests
+     and mirrored by api/world.js validation) ----------------------- */
+  function cleanChestInv(obj) {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+    const out = {};
+    for (const k of Object.keys(obj).slice(0, 64)) {
+      const id = Number(k), n = Math.floor(Number(obj[k]));
+      if (!Number.isSafeInteger(id) || !(BLOCKS[id] || ITEMS[id])) continue;
+      if (!(n >= 1) || n > 9999) continue;
+      out[id] = n;
+      if (Object.keys(out).length >= 27) break;
+    }
+    return out;
+  }
+  function cleanSignText(v) {
+    // same character rules as cleanName, but signs get the full ~24
+    // characters (cleanName itself caps player names at 16)
+    return typeof v === 'string'
+      ? [...v.normalize('NFKC').replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ +/g, ' ').trim()].slice(0, 24).join('')
+      : '';
+  }
+  function cleanMeta(meta) {
+    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
+    if (meta.t === 'chest') return { t: 'chest', inv: cleanChestInv(meta.inv) };
+    if (meta.t === 'sign') { const text = cleanSignText(meta.text); return text ? { t: 'sign', text } : null; }
+    return null;
+  }
+  function metaBeats(cur, ts) { // cur = stored ts (or undefined); entry wins on newer ts
+    return cur === undefined || ts > cur;
+  }
+  /* Move n of id between the player bag and a chest inventory.
+     dir 'in' = bag -> chest, 'out' = chest -> bag. Pure + total:
+     returns the moved count (0 = nothing moved, nothing changed). */
+  function chestTransfer(bag, chest, id, n, dir) {
+    if (!(BLOCKS[id] || ITEMS[id])) return 0;
+    const from = dir === 'in' ? bag : chest, to = dir === 'in' ? chest : bag;
+    const move = Math.max(0, Math.min(Math.floor(n) || 0, from[id] || 0));
+    if (!move) return 0;
+    from[id] -= move; if (from[id] <= 0) delete from[id];
+    to[id] = (to[id] || 0) + move;
+    return move;
+  }
+
+  /* ---- fun7: villager traders (simplified reference pattern) ------
+     3 labelled NPC traders in the village, 3 levels each: the level
+     rises with the number of completed trades with that role (L2 at
+     4, L3 at 10), every offer has a per-day stock that refills on
+     the game's daily reset (same day key as expeditions). Prices sit
+     in the existing coin economy (quest rewards are 10-300). */
+  const TRADERS = [
+    { role: 'farmer', name: 'Piroska', title: 'Farmer', skin: 'farmer', offers: [
+      { lvl: 1, give: { items: { 107: 4 } }, get: { coins: 12 }, stock: 6 },
+      { lvl: 1, give: { coins: 20 }, get: { items: { 103: 2 } }, stock: 5 },
+      { lvl: 2, give: { items: { 109: 3 } }, get: { coins: 26 }, stock: 5 },
+      { lvl: 2, give: { coins: 45 }, get: { items: { 102: 5 } }, stock: 4 },
+      { lvl: 3, give: { coins: 90 }, get: { items: { 20: 4 } }, stock: 3 },
+    ] },
+    { role: 'smith', name: 'Bruno', title: 'Blacksmith', skin: 'miner', offers: [
+      { lvl: 1, give: { items: { 10: 5 } }, get: { coins: 15 }, stock: 6 },
+      { lvl: 1, give: { coins: 30 }, get: { items: { 105: 1 } }, stock: 5 },
+      { lvl: 2, give: { items: { 105: 2 } }, get: { coins: 55 }, stock: 4 },
+      { lvl: 2, give: { coins: 120 }, get: { items: { 108: 12 } }, stock: 3 },
+      { lvl: 3, give: { items: { 106: 1 } }, get: { coins: 95 }, stock: 3 },
+      { lvl: 3, give: { coins: 260 }, get: { items: { 13: 1 } }, stock: 2 },
+    ] },
+    { role: 'builder', name: 'Tilda', title: 'Builder', skin: 'builder', offers: [
+      { lvl: 1, give: { items: { 5: 6 } }, get: { coins: 14 }, stock: 6 },
+      { lvl: 1, give: { coins: 36 }, get: { items: { 79: 6 } }, stock: 4 },
+      { lvl: 2, give: { coins: 55 }, get: { items: { 111: 4 } }, stock: 4 },
+      { lvl: 2, give: { items: { 7: 16 } }, get: { coins: 30 }, stock: 5 },
+      { lvl: 3, give: { coins: 80 }, get: { items: { 131: 1 } }, stock: 3 },
+      { lvl: 3, give: { coins: 110 }, get: { items: { 148: 1 } }, stock: 2 },
+    ] },
+  ];
+  function traderDef(role) { return TRADERS.find(t => t.role === role) || null; }
+  function traderLevel(trades) { return trades >= 10 ? 3 : trades >= 4 ? 2 : 1; }
+  function ensureTrader(s, role, date = new Date()) {
+    if (!s.traders || typeof s.traders !== 'object') s.traders = {};
+    const day = dayKey(date);
+    let t = s.traders[role];
+    if (!t || typeof t !== 'object') t = s.traders[role] = { trades: 0, day, stock: {} };
+    if (t.day !== day) { t.day = day; t.stock = {}; }  // daily restock
+    if (!t.stock || typeof t.stock !== 'object') t.stock = {};
+    return t;
+  }
+  function traderOffers(s, role, date = new Date()) {
+    const def = traderDef(role); if (!def) return [];
+    const t = ensureTrader(s, role, date), lvl = traderLevel(t.trades || 0);
+    return def.offers.map((o, i) => ({ ...o, idx: i, locked: o.lvl > lvl,
+      left: Math.max(0, o.stock - (t.stock[i] || 0)) })).filter(o => !o.locked);
+  }
+  function doTrade(s, role, idx, date = new Date()) {
+    const def = traderDef(role); if (!def) return false;
+    const o = def.offers[idx]; if (!o) return false;
+    const t = ensureTrader(s, role, date);
+    if (o.lvl > traderLevel(t.trades || 0)) return false;
+    if ((t.stock[idx] || 0) >= o.stock) return false;
+    if (o.give.coins && (s.coins || 0) < o.give.coins) return false;
+    if (o.give.items) for (const id in o.give.items) if ((s.inv[id] || 0) < o.give.items[id]) return false;
+    if (o.give.coins) { spendPaid(s, o.give.coins); s.coins -= o.give.coins; }
+    if (o.give.items) { spendPaid(s, 0, o.give.items); for (const id in o.give.items) s.inv[id] -= o.give.items[id]; }
+    if (o.get.coins) s.coins += o.get.coins;
+    if (o.get.items) for (const id in o.get.items) s.inv[id] = (s.inv[id] || 0) + o.get.items[id];
+    t.stock[idx] = (t.stock[idx] || 0) + 1;
+    t.trades = (t.trades || 0) + 1;
+    return true;
+  }
+  /* fun7 placement/drop helpers: deterministic and unit-tested.
+     Stairs ascend toward the player's dominant horizontal look
+     direction. A slab uses the struck face: top face = bottom slab,
+     underside = top slab, side face = the half actually struck. */
+  function slabTopForHit(hit) {
+    if (!hit) return false;
+    if (hit.ny > 0) return false;
+    if (hit.ny < 0) return true;
+    return Number.isFinite(hit.py) ? (hit.py - hit.y) > 0.5 : false;
+  }
+  function stairDirFor(fx, fz) {
+    return Math.abs(fx) >= Math.abs(fz) ? (fx >= 0 ? 0 : 1) : (fz >= 0 ? 2 : 3);
+  }
+  function doorBaseForFacing(fx, fz) {
+    // Facing along X means the leaf spans Z, and vice versa.
+    return Math.abs(fx) >= Math.abs(fz) ? 135 : 131;
+  }
+  function gateBaseForHit(hit, fx, fz) {
+    if (hit && hit.nx) return 142;
+    if (hit && hit.nz) return 140;
+    return doorBaseForFacing(fx, fz) === 135 ? 142 : 140;
+  }
+  function ladderIdForHit(hit, fx, fz) {
+    // The ladder hugs the struck wall: it sits on the side of the new
+    // cell nearest the block that was hit.
+    if (hit && hit.nx > 0) return 146;
+    if (hit && hit.nx < 0) return 147;
+    if (hit && hit.nz > 0) return 144;
+    if (hit && hit.nz < 0) return 145;
+    return 144 + stairDirFor(fx, fz);
+  }
+  function bedHeadDelta(fx, fz) {
+    return Math.abs(fx) >= Math.abs(fz)
+      ? { x: fx >= 0 ? 1 : -1, z: 0 }
+      : { x: 0, z: fz >= 0 ? 1 : -1 };
+  }
+  function dropOne(state, id) {
+    if (!(BLOCKS[id] || ITEMS[id]) || !(state.inv && state.inv[id] > 0)) return false;
+    spendPaid(state, 0, { [id]: 1 }); // a gifted paid item leaves the paid ledger with it
+    state.inv[id]--;
+    if (!state.inv[id]) delete state.inv[id];
+    return true;
+  }
   const TOOLS = [
     { id: 'hand',    name: 'Hand',            speed: 1,   icon: '✋' },
     { id: 'wood',    name: 'Wood Pickaxe',    speed: 2,   icon: '⛏️', craft: { 5: 3 } },
@@ -1138,7 +1379,7 @@
     for (let i = 0; i < 128; i++) {
       const id = get(x, y, z);
       // mineable-fix-v1: passable decor (flowers/torch) IS hittable; only liquids are skipped
-      if (id && !(BLOCKS[id] && BLOCKS[id].liquid) && t > 0) return { x, y, z, nx, ny, nz, id, dist: t };
+      if (id && !(BLOCKS[id] && BLOCKS[id].liquid) && t > 0) return { x, y, z, nx, ny, nz, id, dist: t, px: ox + dx * t, py: oy + dy * t, pz: oz + dz * t };
       if (tmx < tmy && tmx < tmz) { x += stepX; t = tmx; tmx += tdx; nx = -stepX; ny = 0; nz = 0; }
       else if (tmy < tmz) { y += stepY; t = tmy; tmy += tdy; nx = 0; ny = -stepY; nz = 0; }
       else { z += stepZ; t = tmz; tmz += tdz; nx = 0; ny = 0; nz = -stepZ; }
@@ -1158,8 +1399,34 @@
   // the box around the model.
   const PLAYER_R = 0.30, PLAYER_H = 1.80;
   function isSolidId(id) {
-    return !!id && id !== 17 && !(BLOCKS[id] && BLOCKS[id].passable) &&
-           !(BLOCKS[id] && BLOCKS[id].liquid);
+    if (!id || id === 17) return false;
+    const d = BLOCKS[id];
+    if (!d || d.passable || d.liquid) return false;
+    if (d.boxes) return d.boxes.length > 0;
+    return true;
+  }
+  /* fun7: shape-aware collision. A block def may carry `boxes`:
+     cell-local [x0,y0,z0,x1,y1,z1] collision boxes (slabs, stairs,
+     doors, fences...). No `boxes` = the classic full cube; `boxes: []`
+     (plus passable) = no collision at all. `hit` overrides `boxes`
+     for collision when render and collision shapes differ (fence:
+     thin tall post collides, rails are visual only). */
+  const FULL_BOX = [[0, 0, 0, 1, 1, 1]];
+  function shapeBoxes(id) {
+    const d = BLOCKS[id];
+    if (!d) return null;
+    if (d.hit) return d.hit;
+    if (d.boxes) return d.boxes;
+    if (d.passable || d.liquid) return null;
+    return FULL_BOX;
+  }
+  function cellTopY(get, x, y, z) {
+    // highest collision-box top inside one cell (fractional for slabs)
+    const bs = shapeBoxes(get(x, y, z));
+    if (!bs || !bs.length) return null;
+    let top = -Infinity;
+    for (const b of bs) top = Math.max(top, y + b[4]);
+    return top;
   }
   const EPS = 1e-4;
   function cellRange(lo, hi) { // cells overlapped by [lo,hi], faces excluded
@@ -1169,10 +1436,18 @@
   }
   function aabbCollides(get, pos, r, h) {
     r = r === undefined ? PLAYER_R : r; h = h === undefined ? PLAYER_H : h;
-    for (const x of cellRange(pos.x - r, pos.x + r))
-      for (const y of cellRange(pos.y, pos.y + h))
-        for (const z of cellRange(pos.z - r, pos.z + r))
-          if (isSolidId(get(x, y, z))) return true;
+    const x0 = pos.x - r, x1 = pos.x + r, y0 = pos.y, y1 = pos.y + h,
+          z0 = pos.z - r, z1 = pos.z + r;
+    for (const x of cellRange(x0, x1))
+      for (const y of cellRange(y0, y1))
+        for (const z of cellRange(z0, z1)) {
+          const bs = shapeBoxes(get(x, y, z));
+          if (!bs) continue;
+          for (const b of bs)
+            if (x + b[0] < x1 - EPS && x + b[3] > x0 + EPS &&
+                y + b[1] < y1 - EPS && y + b[4] > y0 + EPS &&
+                z + b[2] < z1 - EPS && z + b[5] > z0 + EPS) return true;
+        }
     return false;
   }
   /* Analytic swept move along one axis: find the nearest solid face ahead
@@ -1194,13 +1469,34 @@
     let nearest = Infinity;
     const c0 = Math.floor(Math.min(lead, lead + amt)) - 1;
     const c1 = Math.floor(Math.max(lead, lead + amt)) + 1;
+    /* fun7: shape-aware — every collision box of every candidate cell
+       is tested, with CONTINUOUS perpendicular overlap (the body's
+       span vs the box's span), so a slab face stops the body at its
+       half height and a fence post only blocks its thin column. For
+       full cubes this reduces to exactly the old cell-face math. */
+    const perp = axis === 'x' ? [[pos.y, pos.y + h], [pos.z - r, pos.z + r]]
+               : axis === 'y' ? [[pos.x - r, pos.x + r], [pos.z - r, pos.z + r]]
+                              : [[pos.x - r, pos.x + r], [pos.y, pos.y + h]];
     for (let c = c0; c <= c1; c++)
       for (const a of spans[0]) for (const b of spans[1]) {
         const id = axis === 'x' ? get(c, a, b) : axis === 'y' ? get(a, c, b) : get(a, b, c);
-        if (!isSolidId(id)) continue;
-        const face = dir > 0 ? c : c + 1;
-        const dist = (face - lead) * dir;
-        if (dist >= -EPS && dist < nearest) nearest = dist;
+        const bs = shapeBoxes(id);
+        if (!bs) continue;
+        const cx = axis === 'x' ? c : axis === 'y' ? a : a;
+        const cy = axis === 'x' ? a : axis === 'y' ? c : b;
+        const cz = axis === 'x' ? b : axis === 'y' ? b : c;
+        for (const bx of bs) {
+          const w = [cx + bx[0], cy + bx[1], cz + bx[2], cx + bx[3], cy + bx[4], cz + bx[5]];
+          const p0 = axis === 'x' ? [w[1], w[4]] : [w[0], w[3]];
+          const p1 = axis === 'z' ? [w[1], w[4]] : [w[2], w[5]];
+          if (!(p0[0] < perp[0][1] - EPS && p0[1] > perp[0][0] + EPS)) continue;
+          if (!(p1[0] < perp[1][1] - EPS && p1[1] > perp[1][0] + EPS)) continue;
+          const face = axis === 'x' ? (dir > 0 ? w[0] : w[3])
+                     : axis === 'y' ? (dir > 0 ? w[1] : w[4])
+                                    : (dir > 0 ? w[2] : w[5]);
+          const dist = (face - lead) * dir;
+          if (dist >= -EPS && dist < nearest) nearest = dist;
+        }
       }
     const allowed = Math.max(0, Math.min(want, nearest - 0.001));
     pos[axis] += dir * allowed;
@@ -1374,8 +1670,10 @@
      open ground pushing a wall is a no-op, never a teleport. */
   function columnTopY(get, x, z, maxY) {
     const cx = Math.floor(x), cz = Math.floor(z);
-    for (let y = (maxY || H) - 1; y >= 0; y--)
-      if (isSolidId(get(cx, y, cz))) return y + 1;
+    for (let y = (maxY || H) - 1; y >= 0; y--) {
+      const t = cellTopY(get, cx, y, cz);
+      if (t !== null) return t;
+    }
     return null;
   }
   function rescuePosition(get, pos, r, h, opts) {
@@ -1488,7 +1786,10 @@
     const cx = Math.floor(x), cz = Math.floor(z);
     for (let y = H - 1; y >= 0; y--) {
       const id = get(cx, y, cz);
-      if (isSolidId(id) && id !== 5 && id !== 6 && id !== 21 && id !== 22) return y + 1;
+      if (isSolidId(id) && id !== 5 && id !== 6 && id !== 21 && id !== 22) {
+        const t = cellTopY(get, cx, y, cz);
+        if (t !== null) return t;
+      }
     }
     return null;
   }
@@ -1823,7 +2124,7 @@
       tutorialDone: false, chestDay: '', hp: 20, hunger: 20, xp: 0,
       expedition: null, dailyStreak: 0, first60: {step:0,done:false,skipped:false,stone:0,placed:0}, questsDone: {}, lastDaily: '', owned: {}, eventReceipts:{}, eventOwned:{}, sound: true,
       chain: {step:0,counts:{},done:false,finalPaid:false}, dailyCh: null, dailyChStreak: 0, dailyChLastDone: '', milestones: {},
-      week: null, secretsFound: [],
+      week: null, secretsFound: [], traders: {}, fun7Bed: null,
     };
   }
 
@@ -1931,11 +2232,16 @@
     const replaceable = !cur || cur === 17 || (BLOCKS[cur] && (BLOCKS[cur].liquid || BLOCKS[cur].passable));
     if (!replaceable) return { ok: false, reason: 'occupied', x, y, z };
     if (!(BLOCKS[id] && BLOCKS[id].passable) && player) {
-      const r = PLAYER_R;
-      if (x + 1 > player.x - r && x < player.x + r &&
-          z + 1 > player.z - r && z < player.z + r &&
-          y + 1 > player.y && y < player.y + PLAYER_H)
-        return { ok: false, reason: 'player', x, y, z };
+      if (BLOCKS[id] && BLOCKS[id].boxes) {
+        const planned = (bx, by, bz) => bx === x && by === y && bz === z ? id : 0;
+        if (aabbCollides(planned, player)) return { ok: false, reason: 'player', x, y, z };
+      } else {
+        const r = PLAYER_R;
+        if (x + 1 > player.x - r && x < player.x + r &&
+            z + 1 > player.z - r && z < player.z + r &&
+            y + 1 > player.y && y < player.y + PLAYER_H)
+          return { ok: false, reason: 'player', x, y, z };
+      }
     }
     return { ok: true, x, y, z };
   }
@@ -2241,6 +2547,7 @@
            borderGet, voidTarget, groundTopY, pitRim, inPit,
            MOB_LOCO, angDiffTo, makeMobBody, mobStep, separationForce,
            swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir,
-           EYE_H, SNEAK_H, SNEAK_EYE_H, STEP_H, REACH, FOV_DEG, NEAR_PLANE, TP_CAM_DIST, WALK_SPEED, SPRINT_SPEED, SNEAK_SPEED, GRAVITY, JUMP_APEX, JUMP_VEL, fovForAspect, defaultState, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
+           EYE_H, SNEAK_H, SNEAK_EYE_H, STEP_H, REACH, FOV_DEG, NEAR_PLANE, TP_CAM_DIST, WALK_SPEED, SPRINT_SPEED, SNEAK_SPEED, GRAVITY, JUMP_APEX, JUMP_VEL, fovForAspect, defaultState,
+           shapeBoxes, cellTopY, FUN7_MATS, slabId, slabMatOf, stairId, stairMatOf, stairDirOf, doorInfo, doorBase, doorToggleId, gateInfo, gateToggleId, isLadderId, onLadder, cleanChestInv, cleanSignText, cleanMeta, metaBeats, chestTransfer, slabTopForHit, stairDirFor, doorBaseForFacing, gateBaseForHit, ladderIdForHit, bedHeadDelta, dropOne, TRADERS, traderDef, traderLevel, ensureTrader, traderOffers, doTrade, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
 

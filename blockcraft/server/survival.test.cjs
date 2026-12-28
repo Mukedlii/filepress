@@ -1,8 +1,8 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),L=require('../logic.js'),api=require('../api/realms.js');
 test('crafting catalog and new fixed goods',()=>{
- assert.equal(L.RECIPES.length,57); // fun2: + Secret Compass recipe
- assert.equal(new Set(L.RECIPES.map(x=>x.id)).size,57);
+ assert.equal(L.RECIPES.length,74); // fun7: +17 shaped-block recipes (slabs/stairs/door/fence/gate/ladder/chest/bed/sign)
+ assert.equal(new Set(L.RECIPES.map(x=>x.id)).size,74);
  for(const recipe of L.RECIPES){
   const s=L.defaultState();s.inv={...recipe.needs};
   assert.ok(L.doCraft(s,recipe));

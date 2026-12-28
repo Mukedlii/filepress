@@ -508,12 +508,17 @@ let bedMesh=null,castUntil=0,lightScan=0,sheltered=false,boltT=0;
 const torchLight=new THREE.PointLight(0xffad56,0,9);
 scene.add(torchLight);
 function bedSpot(){
+ if(S.fun7Bed&&S.fun7Bed.world===S.worldKind&&!room){
+  const v=new THREE.Vector3(S.fun7Bed.x,S.fun7Bed.y,S.fun7Bed.z);
+  if(!collides(v)&&!getB(Math.floor(v.x),Math.floor(v.y),Math.floor(v.z)))return v;
+ }
  const b=camp().bed;if(!b||b.kind!==S.worldKind||room)return null;
  const v=new THREE.Vector3(b.x,b.y,b.z);
  return solidAt(v.x,v.y-.1,v.z)&&!collides(v)&&!getB(Math.floor(v.x),v.y,Math.floor(v.z))?v:null;
 }
 function showBed(){
  if(bedMesh){scene.remove(bedMesh);bedMesh.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose()}});bedMesh=null}
+ if(S.fun7Bed&&S.fun7Bed.world===S.worldKind)return; // block bed is already visible in the world
  const v=bedSpot();if(!v)return;
  bedMesh=new THREE.Group();bedMesh.position.copy(v);
  bedMesh.add(box(.86,.21,.97,0x67342a,0,.12,0),box(.86,.12,.94,0xc83352,0,.28,0),box(.76,.11,.29,0xfff3d9,0,.38,-.29));scene.add(bedMesh);
@@ -1253,6 +1258,7 @@ function setB(x, y, z, id, record) {
     if (Math.abs(x - pd.x) <= pd.r && Math.abs(z - pd.z) <= pd.r) return;
   }
   world.data[L.idx(x, y, z)] = id;
+  try { if (id !== 148 && id !== 151) fun7MetaForget(x, y, z); } catch (e) { /* meta store not up yet */ }
   if (record !== false) {
     /* fun6: the meadow is the shared world now — its edits live in the
        shared cache + the server delta, not in the personal save's
@@ -1330,12 +1336,63 @@ let lastChunkRebuildMs = 0;
 function buildGeometry(water, x0, z0, x1, z1) {
   const pos = [], norm = [], uv = [], col = [], ind = [];
   let vi = 0;
+  /* fun7: shaped blocks (slabs, stairs, doors, fences, ladders, beds,
+     signs) emit their own cell-local boxes instead of a full cube.
+     A face is culled only when another box (own cell or neighbour)
+     fully covers it at the same plane — partial overlaps still draw,
+     which keeps every visible surface present. Original art only:
+     the existing procedural atlas tiles + per-block tints. */
+  function emitShape(x, y, z, def) {
+    for (const b of def.boxes) {
+      for (let fi = 0; fi < 6; fi++) {
+        const f = FACES[fi];
+        const axis = f.d[0] !== 0 ? 0 : f.d[1] !== 0 ? 1 : 2;
+        const plane = f.d[axis] > 0 ? b[axis + 3] : b[axis];
+        const others = [0, 1, 2].filter(a => a !== axis);
+        const occ = [];
+        for (const ob of def.boxes) if (ob !== b) occ.push(ob);
+        const nid = getB(x + f.d[0], y + f.d[1], z + f.d[2]);
+        const nd = nid ? L.BLOCKS[nid] : null;
+        if (nd) {
+          const nboxes = nd.boxes || ((nd.passable || nd.liquid) ? [] : [[0, 0, 0, 1, 1, 1]]);
+          for (const nb of nboxes) {
+            const t = nb.slice(0, 6);
+            for (let a = 0; a < 3; a++) { t[a] = nb[a] + f.d[a]; t[a + 3] = nb[a + 3] + f.d[a]; }
+            occ.push(t);
+          }
+        }
+        let covered = false;
+        for (const ob of occ) {
+          if (ob[axis] <= plane + 1e-4 && ob[axis + 3] >= plane - 1e-4 &&
+              others.every(a => ob[a] <= b[a] + 1e-4 && ob[a + 3] >= b[a + 3] - 1e-4)) { covered = true; break; }
+        }
+        if (covered) continue;
+        const tileI = b.length > 6 ? b[6] : (f.top && def.top !== undefined ? def.top : f.bottom && def.bottom !== undefined ? def.bottom : def.tile);
+        const tu = (tileI % ATLAS_COLS) / ATLAS_COLS, tv = 1 - (Math.floor(tileI / ATLAS_COLS) + 1) / 4;
+        const ts = 1 / ATLAS_COLS, th = 1 / 4, pad = 0.002;
+        const uvs = [[tu + pad, tv + pad], [tu + pad, tv + th - pad], [tu + ts - pad, tv + th - pad], [tu + ts - pad, tv + pad]];
+        let shade = f.shade;
+        if (def.glow) shade = 1.35;
+        if (def.rainbow) shade = 1.15;
+        for (let k = 0; k < 4; k++) {
+          const c = f.c[k];
+          pos.push(x + (c[0] ? b[3] : b[0]), y + (c[1] ? b[4] : b[1]), z + (c[2] ? b[5] : b[2]));
+          norm.push(f.d[0], f.d[1], f.d[2]);
+          uv.push(uvs[k][0], uvs[k][1]);
+          if (def.tint) col.push(...def.tint.map(v => v * shade)); else col.push(shade, shade, shade);
+        }
+        ind.push(vi, vi + 1, vi + 2, vi, vi + 2, vi + 3);
+        vi += 4;
+      }
+    }
+  }
   for (let y = 0; y < L.H; y++) for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) {
     const id = world.data[L.idx(x, y, z)];
     if (!id) continue;
     const def = L.BLOCKS[id];
     const isWater = id === 17;
     if (water !== isWater) continue;
+    if (!water && def.boxes) { emitShape(x, y, z, def); continue; }
     for (const f of FACES) {
       const n = getB(x + f.d[0], y + f.d[1], z + f.d[2]);
       const nDef = n ? L.BLOCKS[n] : null;
@@ -1432,6 +1489,7 @@ function loadWorld(kind) {
     if (sy >= 0) world.spawn.y = sy + 1;
   }
   rebuildMesh();
+  fun7MetaLoadForWorld();
   player.pos.set(world.spawn.x, world.spawn.y, world.spawn.z);
   lastSafePos = { x: world.spawn.x, y: world.spawn.y, z: world.spawn.z }; // void-fix-v1
   if (world.village) { // start facing the village / open view, not a wall
@@ -1940,6 +1998,14 @@ const NPC_DEFS = [
     tips: ['Follow the river south! 🏞️', 'A waterfall hides nearby…', 'Catch falling stars 🌠'] },
   { name: 'Berta', role: 'Builder', skin: 'builder', anchor: 'spawn', act: 'build', tool: 'iron',
     tips: ['Hold PLACE to build fast 🧱', 'Craft planks from logs!', 'Torches light your house 🔦'] },
+  /* fun7: villager traders — plainly NPC, never attackable (NPCs are
+     not combat targets in this game at all), in-game coins only. */
+  { name: 'Piroska · Farmer', role: 'Farmer', skin: 'farmer', anchor: 'village', act: 'patrol', tool: 'wood', trader: 'farmer',
+    tips: ['I buy wheat and wool 🌾', 'Tap USE near me to trade', 'Better offers as we trade more!'] },
+  { name: 'Bruno · Blacksmith', role: 'Blacksmith', skin: 'miner', anchor: 'village', act: 'patrol', tool: 'iron', trader: 'smith',
+    tips: ['Coal and iron wanted 🔥', 'Tap USE near me to trade', 'Regulars unlock my best offers'] },
+  { name: 'Tilda · Builder', role: 'Builder', skin: 'builder', anchor: 'village', act: 'patrol', tool: 'iron', trader: 'builder',
+    tips: ['Slabs, stairs, doors in stock 🧱', 'Tap USE near me to trade', 'I buy logs by the stack'] },
 ];
 let npcs = [];
 function speechSprite(text) {
@@ -1978,7 +2044,7 @@ function spawnNPCs() {
     const z = Math.max(3, Math.min(L.D - 3, a.z + (i % 2) * 2));
     g.position.set(x, surfaceY(x, z), z);
     scene.add(g);
-    npcs.push({ def, g, bubble, tag, home: { x, z }, tx: x, tz: z,
+    npcs.push({ def, g, bubble, tag, trader: def.trader || null, home: { x, z }, tx: x, tz: z,
       state: 'idle', t: 0.6 + Math.random() * 2, walk: Math.random() * 6,
       tipIdx: 0, bubbleT: 0, actT: 0, vy: 0, onGround: true,
       flying: false, mineTarget: null, crack: 0, crackMesh: null,
@@ -2840,11 +2906,53 @@ function updateCompass() {
   }
   if (txt !== compassText) { compassText = txt; el.textContent = txt; el.style.display = txt ? 'block' : 'none'; }
 }
+/* fun7: paired blocks (door, bed) clear BOTH cells with a single
+   canonical drop; a mined storage chest spills its whole contents as
+   pickups (nothing is ever lost); a mined sign drops the sign and
+   its text meta is tombstoned. */
+function fun7BreakBlock(hit) {
+  const { x, y, z } = hit, id = hit.id, def = L.BLOCKS[id];
+  const spill = [];
+  const di = L.doorInfo(id);
+  if (di) {
+    const by = di.part === 'top' ? y - 1 : y;
+    setB(x, by, z, 0); setB(x, by + 1, z, 0);
+    spill.push([x + 0.5, by + 0.6, z + 0.5, 131, 1]);
+  } else if (id === 149 || id === 150) {
+    setB(x, y, z, 0);
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nid = getB(x + dx, y, z + dz);
+      if ((id === 149 && nid === 150) || (id === 150 && nid === 149)) { setB(x + dx, y, z + dz, 0); break; }
+    }
+    spill.push([x + 0.5, y + 0.6, z + 0.5, 149, 1]);
+  } else if (id === 148) {
+    const meta = fun7MetaGet(x, y, z);
+    const inv = meta && meta.t === 'chest' ? L.cleanChestInv(meta.inv) : {};
+    setB(x, y, z, 0);
+    fun7MetaSet(x, y, z, null);
+    for (const cid in inv) spill.push([x + 0.5, y + 0.7, z + 0.5, +cid, inv[cid]]);
+    spill.push([x + 0.5, y + 0.6, z + 0.5, 148, 1]);
+  } else if (id === 151) {
+    setB(x, y, z, 0);
+    fun7MetaSet(x, y, z, null);
+    spill.push([x + 0.5, y + 0.6, z + 0.5, 151, 1]);
+  }
+  for (const [px, py, pz, pid, n] of spill) spawnPickup(px, py, pz, pid, n);
+  spawnPop(x + 0.5, y + 0.5, z + 0.5, id);
+  burst(x + 0.5, y + 0.5, z + 0.5, BLOCK_COLOR[id] || 0x999999, 26, 3.8);
+  sfx.break(matOf(id)); triggerSwing(true);
+  addXp(def.coins ? 4 + def.coins : 1);
+  S.stats.mined++;
+  chainEvent('mine', id);
+  refreshHUD(); save(); checkQuests(); referralCheck();
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+}
 function breakBlock(hit) {
   if(room&&raidModel?.visible&&player.pos.distanceTo(raidModel.position)<reach()+1&&aimedAt(raidModel.position))return;
   if(room)return roomEdit(hit.x,hit.y,hit.z,0);
   L.ensureExpeditions(S);
   const def = L.BLOCKS[hit.id];
+  if (L.doorInfo(hit.id) || hit.id === 149 || hit.id === 150 || hit.id === 148 || hit.id === 151) { fun7BreakBlock(hit); return; }
   if (hit.id === 24) { // treasure chest
     setB(hit.x, hit.y, hit.z, 0);
     const loot = L.rollChest(Math.random);
@@ -2904,11 +3012,66 @@ function placeFail(reason, cell) {
   }
   return false;
 }
+/* fun7: multi-cell / variant placement plan. The inventory always
+   holds the canonical id; the placed variant (slab half, stair
+   direction, door plane + top cell, ladder side, bed head) is
+   derived from the struck face and the player's facing. */
+function fun7IsShaped(id) { return (id >= 79 && id <= 88) || (id >= 111 && id <= 151); }
+function fun7Replaceable(x, y, z) {
+  if (!L.inBounds(x, y, z)) return false;
+  const cur = getB(x, y, z);
+  return !cur || cur === 17 || !!(L.BLOCKS[cur] && (L.BLOCKS[cur].liquid || L.BLOCKS[cur].passable));
+}
+function fun7Plan(hit, id) {
+  if (!hit) return { ok: false, reason: 'no-target' };
+  const tx = hit.x + hit.nx, ty = hit.y + hit.ny, tz = hit.z + hit.nz;
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+  let cells = null;
+  if (id >= 79 && id <= 88) {
+    const m = L.slabMatOf(id);
+    cells = [{ x: tx, y: ty, z: tz, id: L.slabId(m, id >= 84 ? true : L.slabTopForHit(hit)) }];
+  } else if (id >= 111 && id <= 130) {
+    cells = [{ x: tx, y: ty, z: tz, id: L.stairId(L.stairMatOf(id), L.stairDirFor(fx, fz)) }];
+  } else if (L.doorInfo(id)) {
+    const base = L.doorBaseForFacing(fx, fz);
+    cells = [{ x: tx, y: ty, z: tz, id: base }, { x: tx, y: ty + 1, z: tz, id: base + 2 }];
+  } else if (L.gateInfo(id)) {
+    cells = [{ x: tx, y: ty, z: tz, id: L.gateBaseForHit(hit, fx, fz) }];
+  } else if (L.isLadderId(id)) {
+    cells = [{ x: tx, y: ty, z: tz, id: L.ladderIdForHit(hit, fx, fz) }];
+  } else if (id === 149 || id === 150) {
+    const d = L.bedHeadDelta(fx, fz);
+    cells = [{ x: tx, y: ty, z: tz, id: 149 }, { x: tx + d.x, y: ty, z: tz + d.z, id: 150 }];
+  } else if (id === 139 || id === 148 || id === 151) {
+    cells = [{ x: tx, y: ty, z: tz, id }];
+  }
+  if (!cells) return null;
+  for (const c of cells) {
+    if (!L.inBounds(c.x, c.y, c.z)) return { ok: false, reason: 'bounds', ...cells[0] };
+    if (!fun7Replaceable(c.x, c.y, c.z)) return { ok: false, reason: 'occupied', ...cells[0] };
+  }
+  const map = new Map(cells.map(c => [fun7Key(c.x, c.y, c.z), c.id]));
+  const planned = (x, y, z) => map.get(fun7Key(x, y, z)) || 0;
+  if (cells.some(c => !(L.BLOCKS[c.id] && L.BLOCKS[c.id].passable)) && L.aabbCollides(planned, player.pos))
+    return { ok: false, reason: 'player', ...cells[0] };
+  return { ok: true, cells };
+}
 function placeBlock() {
   L.ensureExpeditions(S);
   const hit = targetBlock();
   const id = HOTBAR[selSlot];
   if (!room && !(S.inv[id] > 0)) { toast('No ' + L.BLOCKS[id].name + ' left — mine or visit the shop 🛒'); return false; }
+  if (fun7IsShaped(id)) {
+    const plan = fun7Plan(hit, id);
+    if (!plan || !plan.ok) return placeFail(plan ? plan.reason : 'occupied', plan || hit);
+    if (room) return roomEdit(plan.cells[0].x, plan.cells[0].y, plan.cells[0].z, id);
+    L.spendPaid(S, 0, { [id]: 1 }); // fun6: placing burns Stars-taint first
+    S.inv[id]--; S.stats.placed++; first60Event('placed');
+    for (const c of plan.cells) setB(c.x, c.y, c.z, c.id);
+    sfx.place(matOf(id)); triggerSwing(true); refreshHUD(); renderHotbar(); save(); checkQuests();
+    if (id === 151) fun7OpenSign(plan.cells[0].x, plan.cells[0].y, plan.cells[0].z);
+    return true;
+  }
   const cell = L.placementFor(hit, getB, player.pos, id);
   if (!cell.ok) return placeFail(cell.reason, cell);
   const { x, y, z } = cell;
@@ -3152,6 +3315,8 @@ setActionMode(actionMode); // mode-fix-v1: HUD active state on load
 pressBtn('btn-fly-up', () => flyUpHeld = true, () => flyUpHeld = false, null, 20000);
 pressBtn('btn-unstuck', () => { doUnstuck(true); }, null, null, 20000);
 pressBtn('btn-fly-down', () => flyDownHeld = true, () => flyDownHeld = false, null, 20000);
+pressBtn('btn-use', () => fun7Use());
+pressBtn('btn-drop', () => dropSelected());
 /* fun5: flyUi is the single place that mirrors player.fly onto the
    screen (button state, label, UP/DOWN cluster, FLYING pill) — the
    bed-sleep path used to clear player.fly directly and left the UI
@@ -3160,12 +3325,13 @@ function flyUi() {
   $('btn-fly').classList.toggle('on', player.fly);
   $('fly-label').textContent = player.fly ? 'FLY ON' : 'FLY OFF';
   $('flybtns').classList.toggle('show', player.fly);
-  const pill = $('flypill'); if (pill) pill.classList.toggle('show', player.fly);
+  if (!player.fly) { const pill = $('flypill'); if (pill) pill.classList.remove('show'); clearTimeout(flyHintTimer); }
 }
 function toggleFly() {
   player.fly = !player.fly;setCareful(false);
   player.vel.y = player.fly ? 3.2 : 0;   // visible lift so FLY clearly does something
   flyUi();
+  if (player.fly) showFlyHint();
   sfx.pop();
   if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
   toast(player.fly ? 'Fly ON — hold UP / DOWN' : 'Fly OFF');
@@ -3469,6 +3635,7 @@ function renderInventory() {
        L.BLOCKS[id] ? '<small>tap → hotbar</small>' : '<small>crafting</small>');
     cell.onclick = () => {
       if (L.ITEMS[id] && L.ITEMS[id].food) { eatFood(); renderInventory(); return; }
+      if (L.ITEMS[id]) { if (dropFromInventory(id)) { toast('🫳 Dropped 1 ' + L.itemName(id) + ' in front of you'); renderInventory(); } return; }
       if (L.BLOCKS[id]) {
         HOTBAR[selSlot] = id; heldKey = '';
         sfx.pop(); renderHotbar(); renderInventory();
@@ -4569,6 +4736,340 @@ async function mpFlushUploads() {
   }
 }
 setInterval(() => { if (S.worldKind === 'meadow' && !S.mpOff) mpWorldSync(); }, 20000);
+
+/* ---- fun7: chest / sign metadata store --------------------------------
+   Shared world (meadow): the server side-store in api/world.js is the
+   durable copy (metaset/metasync, ts last-write-wins), the local
+   localStorage cache mirrors it for instant display, and an MQTT
+   'meta' relay makes changes appear immediately on other clients.
+   Other worlds: the meta lives on the world record itself
+   (S.worlds[kind].meta) and is saved with the normal save. */
+const fun7MetaMap = new Map();       // "x,y,z" -> {meta, ts}
+const fun7SignSprites = new Map();   // "x,y,z" -> THREE.Sprite
+let fun7MetaVer = 0;
+const fun7MetaPending = new Map();
+let fun7MetaPushTimer = null;
+const fun7Key = (x, y, z) => x + ',' + y + ',' + z;
+function fun7MetaGet(x, y, z) { const e = fun7MetaMap.get(fun7Key(x, y, z)); return e ? e.meta : null; }
+function fun7MetaSaveLocal() {
+  if (S.worldKind !== 'meadow') return;
+  try {
+    const entries = [];
+    for (const [k, v] of fun7MetaMap) { const q = k.split(',').map(Number); entries.push({ x: q[0], y: q[1], z: q[2], m: v.meta, ts: v.ts }); }
+    localStorage.setItem('blockcraft_mp_meta_v1', JSON.stringify({ ver: fun7MetaVer, entries }));
+  } catch (e) {}
+}
+function fun7SignSpriteRemove(x, y, z) {
+  const k = fun7Key(x, y, z), sp = fun7SignSprites.get(k);
+  if (!sp) return;
+  scene.remove(sp);
+  if (sp.material.map) sp.material.map.dispose();
+  sp.material.dispose();
+  fun7SignSprites.delete(k);
+}
+function fun7SignSpriteRefresh(x, y, z) {
+  fun7SignSpriteRemove(x, y, z);
+  const meta = fun7MetaGet(x, y, z);
+  if (!meta || meta.t !== 'sign' || !meta.text) return;
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(38,24,12,0.92)';
+  g.beginPath(); g.roundRect(4, 14, 504, 100, 14); g.fill();
+  g.strokeStyle = '#d8b28a'; g.lineWidth = 5; g.beginPath(); g.roundRect(4, 14, 504, 100, 14); g.stroke();
+  g.fillStyle = '#fff7e6'; g.font = '800 46px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(meta.text, 256, 66, 470);
+  const tex = new THREE.CanvasTexture(c);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true }));
+  sp.scale.set(0.98, 0.245, 1);
+  sp.position.set(x + 0.5, y + 0.76, z + 0.5);
+  scene.add(sp);
+  fun7SignSprites.set(fun7Key(x, y, z), sp);
+}
+function fun7ApplyMeta(x, y, z, meta, ts) {
+  if (![x, y, z].every(Number.isInteger) || !L.inBounds(x, y, z)) return false;
+  const stamp = Number.isFinite(ts) && ts > 0 ? ts : Date.now();
+  const cur = fun7MetaMap.get(fun7Key(x, y, z));
+  if (cur && !L.metaBeats(cur.ts, stamp)) return false;
+  const clean = meta ? L.cleanMeta(meta) : null;
+  if (meta && !clean) return false;
+  if (clean) fun7MetaMap.set(fun7Key(x, y, z), { meta: clean, ts: stamp });
+  else fun7MetaMap.delete(fun7Key(x, y, z));
+  if (clean && clean.t === 'sign') fun7SignSpriteRefresh(x, y, z); else fun7SignSpriteRemove(x, y, z);
+  return true;
+}
+function fun7MetaForget(x, y, z) {
+  const k = fun7Key(x, y, z);
+  if (!fun7MetaMap.has(k)) return;
+  fun7MetaMap.delete(k);
+  fun7SignSpriteRemove(x, y, z);
+  if (S.worldKind === 'meadow') fun7MetaSaveLocal();
+  else { const w = S.worlds[S.worldKind]; if (w && w.meta) { delete w.meta[k]; save(); } }
+}
+function fun7QueueMetaPush(entry) {
+  fun7MetaPending.set(fun7Key(entry.x, entry.y, entry.z), entry);
+  clearTimeout(fun7MetaPushTimer);
+  fun7MetaPushTimer = setTimeout(async () => {
+    const entries = [...fun7MetaPending.values()]; fun7MetaPending.clear();
+    if (!entries.length) return;
+    const out = await worldApi('metaset', { entries });
+    if (out && Number.isSafeInteger(out.ver)) { fun7MetaVer = Math.max(fun7MetaVer, out.ver); fun7MetaSaveLocal(); }
+  }, 350);
+}
+function fun7MetaSet(x, y, z, meta) {
+  const ts = Date.now();
+  if (!fun7ApplyMeta(x, y, z, meta, ts)) return false;
+  if (S.worldKind === 'meadow') {
+    fun7MetaSaveLocal();
+    fun7QueueMetaPush({ x, y, z, m: meta, ts });
+    mpPublish('meta', { from: mpMyId, entries: [{ x, y, z, m: meta, ts }] });
+  } else {
+    const w = S.worlds[S.worldKind];
+    if (w) {
+      w.meta = w.meta || {};
+      const clean = meta ? L.cleanMeta(meta) : null;
+      if (clean) w.meta[fun7Key(x, y, z)] = { meta: clean, ts }; else delete w.meta[fun7Key(x, y, z)];
+      save();
+    }
+  }
+  return true;
+}
+async function fun7MetaSync() {
+  if (S.worldKind !== 'meadow') return;
+  const out = await worldApi('metasync', { since: fun7MetaVer });
+  if (!out || !Array.isArray(out.entries)) return;
+  if (out.full) {
+    for (const k of [...fun7MetaMap.keys()]) { const q = k.split(',').map(Number); fun7SignSpriteRemove(q[0], q[1], q[2]); }
+    fun7MetaMap.clear();
+  }
+  for (const e of out.entries) fun7ApplyMeta(e.x, e.y, e.z, e.m === undefined ? null : e.m, e.ts);
+  if (Number.isSafeInteger(out.ver)) { fun7MetaVer = out.ver; fun7MetaSaveLocal(); }
+}
+function fun7MetaLoadForWorld() {
+  for (const k of [...fun7SignSprites.keys()]) { const q = k.split(',').map(Number); fun7SignSpriteRemove(q[0], q[1], q[2]); }
+  fun7MetaMap.clear();
+  if (S.worldKind === 'meadow') {
+    try {
+      const cache = JSON.parse(localStorage.getItem('blockcraft_mp_meta_v1') || 'null');
+      if (cache && Array.isArray(cache.entries)) {
+        fun7MetaVer = Number(cache.ver) || 0;
+        for (const e of cache.entries) if (e && e.m) fun7ApplyMeta(e.x, e.y, e.z, e.m, e.ts);
+      }
+    } catch (e) {}
+    fun7MetaSync();
+  } else {
+    const w = S.worlds[S.worldKind];
+    const meta = (w && w.meta) || {};
+    for (const k in meta) {
+      const q = k.split(',').map(Number), e = meta[k];
+      if (q.length === 3 && e && e.meta) fun7ApplyMeta(q[0], q[1], q[2], e.meta, e.ts);
+    }
+  }
+}
+setInterval(() => { if (S.worldKind === 'meadow' && !S.mpOff && !document.hidden) fun7MetaSync(); }, 20000);
+
+/* ---- fun7: sheets (storage chest / sign / trader) --------------------- */
+let fun7ChestCell = null, fun7UseAction = null, flyHintTimer = null;
+function fun7OpenSheet(title) { $('fun7-title').textContent = title; openSheet('sheet-fun7'); }
+function fun7Card(iconHtml, title, sub, btnText, onClick, disabled) {
+  const card = document.createElement('div'); card.className = 'card';
+  card.innerHTML = iconHtml + '<div class="tx"><b></b><p></p></div>';
+  card.querySelector('b').textContent = title;
+  card.querySelector('p').textContent = sub || '';
+  if (btnText) {
+    const b = document.createElement('button'); b.className = 'buy'; b.textContent = btnText;
+    b.disabled = !!disabled; b.onclick = onClick; card.appendChild(b);
+  }
+  return card;
+}
+function renderFun7Chest() {
+  if (!fun7ChestCell) return;
+  const [x, y, z] = fun7ChestCell;
+  if (getB(x, y, z) !== 148) { closeSheets(); return; }
+  const meta = fun7MetaGet(x, y, z);
+  const chest = L.cleanChestInv(meta && meta.t === 'chest' ? meta.inv : {});
+  const body = $('fun7-body'); body.innerHTML = '';
+  const note = document.createElement('p');
+  note.style.cssText = 'opacity:.85;font-size:13px;margin-bottom:10px';
+  note.textContent = 'Shared storage: anyone can open this chest and take from it — there is no lock. Tap a stack to move the whole stack.';
+  body.appendChild(note);
+  const h1 = document.createElement('h3'); h1.textContent = '🧰 In the chest'; body.appendChild(h1);
+  const chestIds = Object.keys(chest).map(Number).sort((a, b) => a - b);
+  if (!chestIds.length) { const e = document.createElement('p'); e.textContent = 'Empty.'; body.appendChild(e); }
+  for (const id of chestIds) {
+    body.appendChild(fun7Card(invIcon(id), L.itemName(id) + ' ×' + chest[id], 'Stored here', 'Take', () => {
+      const ch = L.cleanChestInv(chest);
+      const moved = L.chestTransfer(S.inv, ch, id, ch[id] || 0, 'out');
+      if (moved) { fun7MetaSet(x, y, z, { t: 'chest', inv: ch }); sfx.pickup(); refreshAll(); save(); renderFun7Chest(); }
+    }));
+  }
+  const h2 = document.createElement('h3'); h2.textContent = '🎒 Your bag'; h2.style.marginTop = '14px'; body.appendChild(h2);
+  const bagIds = Object.keys(S.inv).map(Number).filter(id => S.inv[id] > 0).sort((a, b) => a - b);
+  if (!bagIds.length) { const e = document.createElement('p'); e.textContent = 'Your bag is empty.'; body.appendChild(e); }
+  for (const id of bagIds) {
+    body.appendChild(fun7Card(invIcon(id), L.itemName(id) + ' ×' + S.inv[id], 'In your bag', 'Store', () => {
+      const ch = L.cleanChestInv(chest);
+      const moved = L.chestTransfer(S.inv, ch, id, S.inv[id] || 0, 'in');
+      if (moved) { fun7MetaSet(x, y, z, { t: 'chest', inv: ch }); sfx.place(matOf(id)); refreshAll(); save(); renderFun7Chest(); }
+    }));
+  }
+}
+function fun7OpenChest(x, y, z) { fun7ChestCell = [x, y, z]; renderFun7Chest(); fun7OpenSheet('🧰 Storage Chest'); }
+function fun7OpenSign(x, y, z) {
+  const meta = fun7MetaGet(x, y, z);
+  const body = $('fun7-body'); body.innerHTML = '';
+  const cur = document.createElement('div'); cur.className = 'card';
+  cur.innerHTML = '<div class="ic">🪧</div><div class="tx"><b>Sign text</b><p></p></div>';
+  cur.querySelector('p').textContent = meta && meta.t === 'sign' && meta.text ? '“' + meta.text + '”' : 'Blank for now.';
+  body.appendChild(cur);
+  const input = document.createElement('input');
+  input.type = 'text'; input.maxLength = 24; input.value = meta && meta.t === 'sign' ? meta.text : '';
+  input.placeholder = 'Up to 24 characters';
+  input.style.cssText = 'width:100%;padding:12px;border-radius:12px;font-size:16px;user-select:text;-webkit-user-select:text;margin-bottom:10px';
+  body.appendChild(input);
+  const saveBtn = document.createElement('button'); saveBtn.className = 'buy'; saveBtn.textContent = 'Save sign';
+  saveBtn.onclick = () => {
+    const text = L.cleanSignText(input.value);
+    fun7MetaSet(x, y, z, text ? { t: 'sign', text } : null);
+    toast(text ? '🪧 Sign updated' : '🪧 Sign cleared'); closeSheets();
+  };
+  body.appendChild(saveBtn);
+  fun7OpenSheet('🪧 Sign');
+}
+function fun7SideText(side) {
+  if (!side) return '';
+  if (side.coins) return side.coins + ' 🪙';
+  return Object.keys(side.items || {}).map(id => L.itemName(+id) + ' ×' + side.items[id]).join(' + ');
+}
+function fun7CanAfford(o) {
+  if (o.give.coins && (S.coins || 0) < o.give.coins) return false;
+  if (o.give.items) for (const id in o.give.items) if ((S.inv[id] || 0) < o.give.items[id]) return false;
+  return true;
+}
+function renderFun7Trader(role) {
+  const def = L.traderDef(role); if (!def) return;
+  const t = L.ensureTrader(S, role), lvl = L.traderLevel(t.trades || 0);
+  const body = $('fun7-body'); body.innerHTML = '';
+  const head = document.createElement('div'); head.className = 'card';
+  head.innerHTML = '<div class="ic">🤝</div><div class="tx"><b></b><p></p></div>';
+  head.querySelector('b').textContent = def.name + ' · ' + def.title + ' · NPC';
+  head.querySelector('p').textContent = 'Trader level ' + lvl + ' · ' + (t.trades || 0) + ' trades with you · stock refills each game day. In-game coins only — nothing here has real-world value.';
+  body.appendChild(head);
+  for (const o of L.traderOffers(S, role)) {
+    const firstGet = o.get.items ? +Object.keys(o.get.items)[0] : null;
+    body.appendChild(fun7Card(firstGet ? invIcon(firstGet) : '<div class="ic">🪙</div>',
+      fun7SideText(o.give) + '  →  ' + fun7SideText(o.get),
+      'Level ' + o.lvl + ' offer · ' + o.left + ' left today',
+      o.left <= 0 ? 'Sold out' : 'Trade',
+      () => {
+        if (L.doTrade(S, role, o.idx)) { sfx.buy(); toast('🤝 Trade done!'); refreshAll(); saveNow(); renderFun7Trader(role); }
+        else toast('Not enough to trade, or sold out');
+      },
+      o.left <= 0 || !fun7CanAfford(o)));
+  }
+  const locked = def.offers.filter(o => o.lvl > lvl).length;
+  if (locked) {
+    const p = document.createElement('p');
+    p.style.cssText = 'opacity:.8;font-size:13px;margin-top:8px';
+    p.textContent = '🔒 ' + locked + ' better offer' + (locked > 1 ? 's' : '') + ' unlock at trader level ' + (lvl + 1) + ' (' + (lvl === 1 ? 4 : 10) + ' trades).';
+    body.appendChild(p);
+  }
+  fun7OpenSheet('🤝 ' + def.title + ' — ' + def.name);
+}
+
+/* ---- fun7: USE button, item drop, fly hint ---------------------------- */
+function nearestTrader() {
+  let best = null, bd = 3.4;
+  for (const n of npcs) {
+    if (!n.trader || !n.g.visible) continue;
+    const d = Math.hypot(n.g.position.x - player.pos.x, n.g.position.y - player.pos.y, n.g.position.z - player.pos.z);
+    if (d < bd) { bd = d; best = n; }
+  }
+  return best;
+}
+function fun7TargetAction() {
+  const hit = targetBlock();
+  if (!hit) return null;
+  const id = hit.id, di = L.doorInfo(id), gi = L.gateInfo(id);
+  if (di) return { kind: 'door', hit, label: di.open ? '🚪 CLOSE' : '🚪 OPEN' };
+  if (gi) return { kind: 'gate', hit, label: gi.open ? '🚧 CLOSE' : '🚧 OPEN' };
+  if (id === 148) return { kind: 'chest', hit, label: '🧰 OPEN' };
+  if (id === 149 || id === 150) return { kind: 'bed', hit, label: '🛏️ SET SPAWN' };
+  if (id === 151) return { kind: 'sign', hit, label: '🪧 SIGN' };
+  return null;
+}
+function updateFun7Use() {
+  const btn = $('btn-use'); if (!btn) return;
+  if (room || document.querySelector('.sheet.open') || $('loading').style.display !== 'none') {
+    btn.style.display = 'none'; fun7UseAction = null; return;
+  }
+  const tr = nearestTrader();
+  const act = tr ? { kind: 'trader', role: tr.trader, label: '🤝 TRADE' } : fun7TargetAction();
+  fun7UseAction = act;
+  if (!act) { btn.style.display = 'none'; return; }
+  btn.style.display = 'flex';
+  const small = btn.querySelector('small');
+  if (small && small.textContent !== act.label) small.textContent = act.label;
+}
+setInterval(updateFun7Use, 250);
+function fun7Use() {
+  const a = fun7UseAction; if (!a) return;
+  if (a.kind === 'trader') { renderFun7Trader(a.role); return; }
+  const hit = targetBlock();
+  if (!hit) return;
+  const { x, y, z } = hit, id = hit.id;
+  const di = L.doorInfo(id);
+  if (di) {
+    const by = di.part === 'top' ? y - 1 : y;
+    const bId = getB(x, by, z), tId = getB(x, by + 1, z);
+    if (L.doorInfo(bId) && L.doorInfo(tId)) {
+      setB(x, by, z, L.doorToggleId(bId));
+      setB(x, by + 1, z, L.doorToggleId(tId));
+      sfx.pop(); triggerSwing(true);
+    }
+    return;
+  }
+  const gi = L.gateInfo(id);
+  if (gi) { setB(x, y, z, L.gateToggleId(id)); sfx.pop(); triggerSwing(true); return; }
+  if (id === 148) { fun7OpenChest(x, y, z); return; }
+  if (id === 149 || id === 150) {
+    S.fun7Bed = { x: x + 0.5, y: y + 1, z: z + 0.5, world: S.worldKind };
+    save(); showBed();
+    banner('🛏️ Respawn point set');
+    toast('You will wake up at this bed');
+    sfx.pop();
+    return;
+  }
+  if (id === 151) { fun7OpenSign(x, y, z); return; }
+}
+function fun7SpawnDrop(id) {
+  const f = lookDir();
+  const x = player.pos.x + f.x * 1.2, y = player.pos.y + 0.6, z = player.pos.z + f.z * 1.2;
+  spawnPickup(x, y, z, id, 1);
+  if (S.worldKind === 'meadow' && !S.mpOff)
+    mpPublish('drop', { from: mpMyId, id, n: 1, x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2) });
+}
+let lastDropAt = 0;
+function dropSelected() {
+  const now = performance.now();
+  if (now - lastDropAt < 250 || room) return;
+  const id = HOTBAR[selSlot];
+  if (!L.dropOne(S, id)) { toast('Nothing selected to drop'); return; }
+  lastDropAt = now;
+  fun7SpawnDrop(id);
+  sfx.pop(); refreshAll(); save();
+}
+function dropFromInventory(id) {
+  if (room || !L.dropOne(S, id)) return false;
+  fun7SpawnDrop(id);
+  sfx.pop(); refreshAll(); save();
+  return true;
+}
+function showFlyHint() {
+  const pill = $('flypill'); if (!pill) return;
+  pill.classList.add('show');
+  clearTimeout(flyHintTimer);
+  flyHintTimer = setTimeout(() => pill.classList.remove('show'), 3000);
+}
 function mpPill() {
   const pill = $('mp-pill');
   const n = Object.keys(mpPeers).length;
@@ -4621,6 +5122,7 @@ function mpApplyEdit(x, y, z, id, ts) {
   if (S.worldKind === 'meadow' && world && getB(x, y, z) !== id) {
     mpApplying = true;
     world.data[L.idx(x, y, z)] = id;
+    try { if (id !== 148 && id !== 151) fun7MetaForget(x, y, z); } catch (e) { /* meta store not up yet */ }
     rebuildChunkAt(x, z);
     mpApplying = false;
     burst(x + 0.5, y + 0.5, z + 0.5, BLOCK_COLOR[id] || 0xffffff, 6, 1.8);
@@ -4688,6 +5190,22 @@ function mpConnect() {
         p.editTimes.push(now);
       }
       mpApplyEdit(m.x, m.y, m.z, m.id, m.ts);
+    } else if (sub === 'meta') {
+      const p = mpPeers[String(m.from)];
+      if (!p || !Array.isArray(m.entries)) return;
+      let changed = false;
+      for (const e of m.entries.slice(0, 16)) {
+        if (!e || ![e.x, e.y, e.z].every(Number.isInteger)) continue;
+        if (fun7ApplyMeta(e.x, e.y, e.z, e.m === undefined ? null : e.m, e.ts)) changed = true;
+      }
+      if (changed) fun7MetaSaveLocal();
+    } else if (sub === 'drop') {
+      const p = mpPeers[String(m.from)];
+      if (!p) return;
+      if (!(L.BLOCKS[m.id] || L.ITEMS[m.id])) return;
+      if (![m.x, m.y, m.z].every(Number.isFinite) || m.x < 0 || m.x > L.W || m.z < 0 || m.z > L.D || m.y < 0 || m.y > L.H + 2) return;
+      if (pickups.length > 240) return;
+      spawnPickup(m.x, m.y, m.z, m.id, Math.max(1, Math.min(64, Math.floor(m.n) || 1)));
     } else if (sub === 'social') {
       handleSocialMsg(m);
     } else if (sub === 'sync-req') {
@@ -5748,6 +6266,13 @@ function step(now) {
     let targetVy = wantUp ? 4.8 : (headInWater() ? -1.7 : -0.25);
     if (airLeft <= 0) targetVy = Math.max(targetVy, 3.6);   // out of air: float up, no death
     player.vel.y += (targetVy - player.vel.y) * Math.min(1, dt * 7);
+  } else if (L.onLadder(getPlayerPhys, player.pos)) {
+    /* fun7: ladders — hold JUMP (or push the joystick up) to climb,
+       DOWN / joystick down to descend, otherwise hang in place. */
+    const up = jumpHeld || keys.Space || joyVec.y < -0.55;
+    const down = keys.ShiftLeft || keys.KeyS || keys.ArrowDown || joyVec.y > 0.55;
+    const targetVy = up ? 3.4 : down ? -3.4 : 0;
+    player.vel.y += (targetVy - player.vel.y) * Math.min(1, dt * 12);
   } else {
     player.vel.y = Math.max(-42, player.vel.y - L.GRAVITY * dt);   // terminal velocity (collision-fix-v1)
     if (jumpWanted) tryJump();

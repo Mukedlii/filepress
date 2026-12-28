@@ -25,6 +25,50 @@ const LOG = P + 'log';
 const LOG_CAP = 30000;
 const MAX_BATCH = 32;
 const INC_CAP = 4000;
+/* fun7: per-cell metadata side-store (storage-chest contents, sign
+   texts) — the edit delta itself stays id-only, exactly as fun6.
+   META hash: "x,y,z" -> JSON {m, ts} (m = cleaned meta or absent =
+   deleted). MV is a version counter, MLOG the incremental journal
+   (JSON entries, newest first). Same last-write-wins-by-ts rule. */
+const META = P + 'meta';
+const MV = P + 'mver';
+const MLOG = P + 'mlog';
+const MLOG_CAP = 5000;
+const META_INC_CAP = 2000;
+const META_MAX_BATCH = 16;
+const META_SET = `
+local applied=0
+local ver=tonumber(redis.call('GET',KEYS[3]) or '0')
+local entries=cjson.decode(ARGV[1])
+for i=1,#entries do
+  local e=entries[i]
+  local field=e.x..','..e.y..','..e.z
+  local cur=redis.call('HGET',KEYS[1],field)
+  local curTs=-1
+  if cur then local ok,dec=pcall(cjson.decode,cur); if ok and dec and dec.ts then curTs=tonumber(dec.ts) or -1 end end
+  if e.ts>=curTs then
+    ver=ver+1
+    if e.m then redis.call('HSET',KEYS[1],field,cjson.encode({m=e.m,ts=e.ts}))
+    else redis.call('HDEL',KEYS[1],field) end
+    redis.call('LPUSH',KEYS[2],cjson.encode({v=ver,x=e.x,y=e.y,z=e.z,m=e.m,ts=e.ts}))
+    applied=applied+1
+  end
+end
+redis.call('SET',KEYS[3],tostring(ver))
+redis.call('LTRIM',KEYS[2],'0',${MLOG_CAP - 1})
+return cjson.encode({ver=ver,applied=applied})
+`;
+function cleanMetaEntry(e, now) {
+  if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
+  const { x, y, z, ts } = e;
+  if (![x, y, z, ts].every(Number.isSafeInteger)) return null;
+  if (!L.inBounds(x, y, z)) return null;
+  if (ts < 1 || ts > now + 300000) return null;
+  if (e.m === null) return { x, y, z, m: null, ts };       // tombstone delete
+  const m = L.cleanMeta(e.m);
+  if (!m) return null;
+  return { x, y, z, m, ts };
+}
 
 const APPLY = `
 local applied=0
@@ -98,15 +142,53 @@ function makeHandler({ getConfig = config, makeCommand = c => restCommand(c.url,
       b = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
       if (!b || typeof b !== 'object' || Array.isArray(b) || JSON.stringify(b).length > 64000) throw Error();
     } catch { return json(res, 400, { error: 'Invalid request' }); }
-    if (b.action !== 'sync' && b.action !== 'edit') return json(res, 400, { error: 'Unknown action' });
+    if (!['sync', 'edit', 'metaset', 'metasync'].includes(b.action)) return json(res, 400, { error: 'Unknown action' });
     try {
       const user = verifyTelegram(b.initData, c.token, clock());
       if (!user) return json(res, 401, { error: 'Reopen BlockCraft inside Telegram' });
       const command = makeCommand(c);
-      const rateKey = P + 'rate:' + (b.action === 'edit' ? 'e:' : 's:') + user;
+      const rateKey = P + 'rate:' + (b.action === 'edit' ? 'e:' : b.action === 'metaset' ? 'm:' : 's:') + user;
       const n = Number(await command(['INCR', rateKey]));
       if (n === 1) await command(['EXPIRE', rateKey, '60']);
-      if (n > (b.action === 'edit' ? 30 : 40)) return json(res, 429, { error: 'Slow down' });
+      if (n > (b.action === 'edit' || b.action === 'metaset' ? 30 : 40)) return json(res, 429, { error: 'Slow down' });
+      if (b.action === 'metaset') {
+        if (!Array.isArray(b.entries) || b.entries.length < 1 || b.entries.length > META_MAX_BATCH)
+          return json(res, 400, { error: 'Invalid entries' });
+        const now = clock();
+        const entries = [];
+        for (const e of b.entries) { const ce = cleanMetaEntry(e, now); if (!ce) return json(res, 400, { error: 'Invalid entry' }); entries.push(ce); }
+        const out = await command(['EVAL', META_SET, '3', META, MLOG, MV, JSON.stringify(entries)]);
+        return json(res, 200, JSON.parse(out));
+      }
+      if (b.action === 'metasync') {
+        const since = Number.isSafeInteger(b.since) && b.since > 0 ? b.since : 0;
+        const ver = Number(await command(['GET', MV]) || 0);
+        if (since >= ver) return json(res, 200, { ver, entries: [] });
+        if (since > 0) {
+          const raw = await command(['LRANGE', MLOG, '0', String(META_INC_CAP - 1)]);
+          const entries = [];
+          let gap = false;
+          for (const line of raw || []) {
+            let e; try { e = JSON.parse(line); } catch { continue; }
+            if (!e || !Number.isSafeInteger(e.v)) continue;
+            if (e.v <= since) break;
+            entries.push({ x: e.x, y: e.y, z: e.z, m: e.m === undefined ? null : e.m, ts: e.ts });
+            if (e.v === since + 1) break;
+            if (e.v > since + 1 && entries.length >= META_INC_CAP) gap = true;
+          }
+          const oldest = entries.length ? entries[entries.length - 1] : null;
+          if (!gap && oldest && oldest.v !== undefined) { /* covered down to since+1 or the journal end */ }
+          if (!gap) return json(res, 200, { ver, entries });
+        }
+        const flat = await command(['HGETALL', META]);
+        const entries = [];
+        for (let i = 0; i + 1 < flat.length; i += 2) {
+          const p = String(flat[i]).split(',').map(Number);
+          let v; try { v = JSON.parse(String(flat[i + 1])); } catch { continue; }
+          if (p.length === 3 && v && v.m) entries.push({ x: p[0], y: p[1], z: p[2], m: v.m, ts: v.ts || 0 });
+        }
+        return json(res, 200, { ver, full: 1, entries });
+      }
       if (b.action === 'edit') {
         if (!Array.isArray(b.edits) || b.edits.length < 1 || b.edits.length > MAX_BATCH)
           return json(res, 400, { error: 'Invalid edits' });
@@ -144,4 +226,6 @@ module.exports.makeHandler = makeHandler;
 module.exports.APPLY = APPLY;
 module.exports.SYNC_INC = SYNC_INC;
 module.exports.cleanEdit = cleanEdit;
-module.exports.KEYS = { EDITS, VER, LOG };
+module.exports.cleanMetaEntry = cleanMetaEntry;
+module.exports.META_SET = META_SET;
+module.exports.KEYS = { EDITS, VER, LOG, META, MV, MLOG };
