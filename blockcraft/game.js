@@ -53,9 +53,10 @@ const legacyOwner = tg?.initDataUnsafe?.user?.id===5080373675;
 let S = L.defaultState();
 let wardrobeReady=!(inTelegram&&tg.CloudStorage), cloudWardrobe=null;
 let worldMigrated = false, localLoaded = false, cloudReady = !(inTelegram && tg.CloudStorage), startedPlaying = false;
-/* world-v2 migration: bigger 112x112 world = new terrain layout, so old
-   block edits (old coordinates) reset. Coins, inventory, tools, skins,
-   pet, quests, XP and purchases are all kept. */
+/* world migration (v2: 112x112, v3/fun5: 160x160): a bigger world =
+   new terrain layout, so old block edits (old coordinates) reset.
+   Coins, inventory, tools, skins, pet, quests, XP and purchases are
+   all kept. */
 function adoptState(parsed) {
   const old = !parsed.worldVersion || parsed.worldVersion < L.WORLD_VERSION;
   S = Object.assign(L.defaultState(), parsed);
@@ -876,7 +877,7 @@ function adventureUI({box,btn,el,note,title,trade,done}){
   note('H · '+b.kind+' · '+Math.floor(b.x)+', '+Math.floor(b.z));
   btn(box,'Return to bed',()=>{
    if(b.kind!==S.worldKind)loadWorld(b.kind);
-   const p=bedSpot();if(p){player.pos.copy(p);player.vel.set(0,0,0);player.fly=false}else toast('Bed obstructed. Set a new home.');
+   const p=bedSpot();if(p){player.pos.copy(p);player.vel.set(0,0,0);player.fly=false;flyUi()}else toast('Bed obstructed. Set a new home.');
    closeSheets();
   });
   btn(box,'Sleep until sunrise',()=>{dayT=.08;closeSheets()},!bedSpot()||player.pos.distanceTo(bedSpot())>3);
@@ -1826,12 +1827,18 @@ function spawnMobs() {
     const g = species==='Slime'?makeSlime():species==='Runner'?makeRunner():species==='Brute'?makeBrute():enemy(species);
     g.userData.species=species;
     if(i===0||i===3){g.userData.thorn=true;g.add(box(.68,.24,.68,0x542a79,0,.7,0));for(const x of [-.23,.23])g.add(box(.12,.32,.12,0xff7171,x,.95,0));}
-    const x = 8 + rng() * (L.W - 16), z = 8 + rng() * (L.D - 16);
+    /* fun5: hunters never spawn on top of the player — sample until
+       the spot is at least SPAWN_MIN_DIST from the spawn pad. */
+    let x = 8 + rng() * (L.W - 16), z = 8 + rng() * (L.D - 16);
+    for (let tries = 0; tries < 10 &&
+         Math.hypot(x - world.spawn.x, z - world.spawn.z) < L.SPAWN_MIN_DIST; tries++) {
+      x = 8 + rng() * (L.W - 16); z = 8 + rng() * (L.D - 16);
+    }
     g.position.set(x, surfaceY(x, z), z);
     g.visible = false; scene.add(g);
     const hp=L.hostileHp(species, spawnMenace);
     const dims = species==='Slime' ? { r: 0.36, h: 0.6 } : species==='Spider' ? { r: 0.45, h: 0.7 } : species==='Runner' ? { r: 0.34, h: 0.85 } : species==='Brute' ? { r: 0.55, h: 2.2 } : { r: 0.34, h: 1.8 }; // mobmove-v1
-    mobs.push({ g, kind: 'slime', dir: 0, t: rng() * 2, hop: 0, hp, maxHp:hp, hitCd: 0, flashT: 0, respawnT: 0, faceOff: 0, steer: 0, steerT: 0,
+    mobs.push({ g, kind: 'slime', dir: 0, t: rng() * 2, hop: 0, hp, maxHp:hp, hitCd: 0, flashT: 0, respawnT: 0, faceOff: 0, steer: 0, steerT: 0, aggro: false, walk: false,
       body: L.makeMobBody(g.position.x, g.position.y, g.position.z, dims) }); // combat-fix-v1 + mobmove-v1
   }
 }
@@ -2534,7 +2541,11 @@ function damage(n, why, attacker) {
   if (n <= 0 || hurtCd > 0 || player.fly) return;
   if(canGuard(attacker)){hurtCd=.65;sfx.pop();toast('🛡 Blocked',750);return}
   if(why==='fall'&&camp().rune==='drift')n=Math.ceil(n/2);
-  hurtCd = 0.7;
+  /* fun5: a landed hunter hit buys 1.05s of hunter-invulnerability
+     (HOSTILE_HURT_CD, +50% vs the general 0.7s) — chain-hits from a
+     pack no longer drain hearts back to back. Bosses/king/fall/lava
+     keep the classic 0.7s. */
+  hurtCd = L.HOSTILES[why] ? L.HOSTILE_HURT_CD : 0.7;
   /* move-fix-v1: real knockback velocity (swept in physics, so walls
      stop it) — spider chain-hits in Mark's video just drained hp. */
   if (attacker && attacker.x !== undefined) {
@@ -3123,17 +3134,37 @@ setActionMode(actionMode); // mode-fix-v1: HUD active state on load
 pressBtn('btn-fly-up', () => flyUpHeld = true, () => flyUpHeld = false, null, 20000);
 pressBtn('btn-unstuck', () => { doUnstuck(true); }, null, null, 20000);
 pressBtn('btn-fly-down', () => flyDownHeld = true, () => flyDownHeld = false, null, 20000);
-function toggleFly() {
-  player.fly = !player.fly;setCareful(false);
-  player.vel.y = player.fly ? 3.2 : 0;   // visible lift so FLY clearly does something
+/* fun5: flyUi is the single place that mirrors player.fly onto the
+   screen (button state, label, UP/DOWN cluster, FLYING pill) — the
+   bed-sleep path used to clear player.fly directly and left the UI
+   claiming FLY ON. */
+function flyUi() {
   $('btn-fly').classList.toggle('on', player.fly);
   $('fly-label').textContent = player.fly ? 'FLY ON' : 'FLY OFF';
   $('flybtns').classList.toggle('show', player.fly);
+  const pill = $('flypill'); if (pill) pill.classList.toggle('show', player.fly);
+}
+function toggleFly() {
+  player.fly = !player.fly;setCareful(false);
+  player.vel.y = player.fly ? 3.2 : 0;   // visible lift so FLY clearly does something
+  flyUi();
   sfx.pop();
   if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
   toast(player.fly ? 'Fly ON — hold UP / DOWN' : 'Fly OFF');
 }
-pressBtn('btn-fly', () => toggleFly());
+/* fun5: FLY toggles on a deliberate LONG-PRESS (>=550 ms), never on a
+   tap. The button sits in the same thumb cluster as JUMP/MINE/PLACE;
+   a stray tap used to switch fly on unnoticed, and from then on
+   every held JUMP (held constantly while building) climbed at
+   7.5 blocks/s — "suddenly flying upward". A short tap now only
+   explains itself. KeyF stays a plain press (desktop, deliberate). */
+let flyPressAt = 0;
+pressBtn('btn-fly',
+  () => { flyPressAt = performance.now(); },
+  () => {
+    if (performance.now() - flyPressAt >= 550) toggleFly();
+    else toast('🪽 Hold FLY to ' + (player.fly ? 'land' : 'fly'), 1100);
+  });
 pressBtn('btn-eat', () => eatFood());
 pressBtn('btn-careful',()=>{
  if(player.fly)return toast('Land before sneaking');
@@ -4311,13 +4342,11 @@ function updateEvents(dt, sunH, now) {
 // ---- friend invite / referral ---------------------------------------------
 /* Invite supplies are local game items, not paid entitlements.
    Public relay awards are best-effort, opt-in and not authoritative. */
-const myRefId = (() => {
-  try {
-    let g = localStorage.getItem('blockcraft_ref_id');
-    if (!g) { g = 'g' + Array.from(crypto.getRandomValues(new Uint32Array(2)), n => n.toString(36)).join(''); localStorage.setItem('blockcraft_ref_id', g); }
-    return g;
-  } catch (e) { return 'guest'; }
-})();
+/* fun5: id generation lives in logic (L.installId) — the old inline
+   version fell back to the shared constant 'guest' when localStorage
+   threw, and two 'guest' clients filtered each other out of presence
+   entirely (same `from` id = treated as self). Never a constant now. */
+const myRefId = L.installId(typeof localStorage !== 'undefined' ? localStorage : null);
 function inviteLink() {
   return 'https://t.me/BlockCraftGame_bot?startapp=ref_' + myRefId;
 }
@@ -4410,7 +4439,19 @@ $('invite-pill').addEventListener('pointerdown', e => { e.preventDefault(); shar
 // Honest limits: public broker = anyone who knows the topic could publish;
 // messages are validated + rate-limited, points/items stay local. Falls back
 // to single-player silently when unreachable.
-const MP_TOPIC = 'blockcraft/v2/meadow-20261220-bigworld'; // v2: 112x112 world, old clients stay on v1
+// PRESENCE (fun5, documented): identity = L.installId — a per-device
+// random id persisted in localStorage (session-random if storage is
+// unavailable; never a shared constant). clientId = 'bc-<id>-<random6>',
+// unique per connection. All clients meet on broker[0]; mqtt.js
+// auto-reconnects to the SAME broker (2.5 s period, keepalive 25 s);
+// the broker rotates only after 5 consecutive errors. Presence is
+// published every 0.55 s (mpTick) on MP_TOPIC/presence with position +
+// look + name/skin/tool; a peer is dropped after 7 s of silence and
+// re-created by its next presence message. Returning to the foreground
+// (visibilitychange/focus/online) re-subscribes, re-announces and
+// requests a sync immediately (mpForeground). The pill count is
+// 1 + live peers; peers render as avatars via mpPeerMesh in mpTick.
+const MP_TOPIC = 'blockcraft/v3/meadow-20261220-bigworld160'; // v3 (fun5): 160x160 world — v2 clients' terrain differs, so edits stay on separate topics per world version
 const MP_BROKERS = [
   'wss://broker.emqx.io:8084/mqtt',
   'wss://test.mosquitto.org:8081/mqtt',
@@ -4499,7 +4540,14 @@ function mpConnect() {
   try {
     mpClient = mqtt.connect(url, {
       clientId: 'bc-' + mpMyId + '-' + Math.random().toString(36).slice(2, 8),
-      keepalive: 30, connectTimeout: 7000, reconnectPeriod: 0, clean: true,
+      /* fun5: reconnectPeriod 0 -> 2500. The old setup never
+         auto-reconnected, and the error handler rotated to the NEXT
+         broker on every drop — two phones ended up on different
+         brokers (no shared traffic: no avatars, counter stuck at 1,
+         and "reconnect" looked slow). Now mqtt.js reconnects to the
+         SAME broker, so every client converges on broker[0]; the
+         broker only rotates after 5 consecutive errors. */
+      keepalive: 25, connectTimeout: 8000, reconnectPeriod: 2500, clean: true,
     });
   } catch (e) { mpPill(); return; }
   mpClient.on('connect', () => {
@@ -4565,19 +4613,25 @@ function mpConnect() {
     }
   });
   const thisClient = mpClient;
-  let failed = false;
-  const fail = () => {
-    if (failed || mpClient !== thisClient) return;
-    failed = true;
+  let errStreak = 0;
+  mpClient.on('connect', () => { errStreak = 0; });
+  /* fun5: a transient close is NOT a failure any more — mqtt.js
+     auto-reconnects to the same broker (reconnectPeriod above); we
+     only drop the Connected flag so the pill is honest. */
+  mpClient.on('close', () => {
+    if (mpClient !== thisClient) return;
     if (mpConnected) { mpConnected = false; mpPill(); }
-    try { thisClient.end(true); } catch (e) {}
-    mpClient = null; mpBrokerIdx++;
-    if (mpBrokerIdx < MP_BROKERS.length * 2 && !S.mpOff)
-      setTimeout(mpConnect, 3000);
-    else { $('mp-pill').querySelector('span').textContent = 'Solo (offline)'; }
-  };
-  mpClient.on('error', fail);
-  mpClient.on('close', fail);
+  });
+  mpClient.on('error', () => {
+    if (mpClient !== thisClient) return;
+    errStreak++;
+    if (errStreak >= 5) {   // broker genuinely unreachable: rotate once
+      errStreak = 0;
+      try { thisClient.end(true); } catch (e) {}
+      mpClient = null; mpConnected = false; mpPill(); mpBrokerIdx++;
+      if (!S.mpOff) setTimeout(mpConnect, 1500);
+    }
+  });
 }
 function mpSendPresence(force) {
   if (!mpConnected || S.worldKind !== 'meadow') return;
@@ -4608,6 +4662,33 @@ function mpTick(dt) {
     p.g.visible = S.worldKind === 'meadow';
   }
 }
+/* fun5: foreground recovery. Mark's report: after leaving the game
+   to answer a chat message and coming back, reconnecting was slow —
+   nothing re-announced on return; a socket iOS had killed in the
+   background was only noticed at the next keepalive cycle, and the
+   roster then had to refill from scratch. Now, on return: if the
+   socket is live, re-subscribe + re-announce presence + ask for a
+   world sync AT ONCE (peers keep publishing every 0.55 s, so the
+   roster is whole again within a second); if it is dead, force
+   mqtt.js to reconnect immediately instead of waiting out a timer. */
+let mpFgAt = 0;
+function mpForeground() {
+  if (S.mpOff || S.worldKind !== 'meadow') return;
+  const now = performance.now();
+  if (now - mpFgAt < 3000) return;
+  mpFgAt = now;
+  if (!mpClient) { mpConnect(); return; }
+  if (mpConnected) {
+    try { mpClient.subscribe(MP_TOPIC + '/#'); } catch (e) {}
+    mpPublish('sync-req', { from: mpMyId });
+    mpSendPresence(true);
+  } else {
+    try { mpClient.reconnect(); } catch (e) {}
+  }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) mpForeground(); });
+addEventListener('focus', mpForeground);
+addEventListener('online', mpForeground);
 function toggleMultiplayer() {
   S.mpOff = !S.mpOff; save();
   if (S.mpOff) {
@@ -5220,10 +5301,21 @@ function step(now) {
      the Unstuck button appears at 0.4 s (suspect) and a long-press
      UP in fly mode (>0.6 s, no rise) triggers the same exit. */
   {
+    /* fun5 (Mark 2026-12-28: "építés közben… egyszer csak elkezd
+       repülni felfelé"): a player who is BUILDING holds the stick
+       against the wall he is placing on — intent with zero travel,
+       which is exactly the no-progress signature, and the pit check
+       also matches a half-built corner (his own fresh walls are a
+       rim >= 2 on every side). Both auto-rescues then popped him UP
+       onto his structure, repeatedly, which reads as flying. A
+       player actively placing or mining is working, not stuck: the
+       auto-rescues stand down while he works. The manual Unstuck
+       button and the inside-solid embed rescue are NOT gated. */
+    const working = placeHeld || breakHeld || keys.KeyX || keys.KeyZ;
     const intentNow = !room && (moving || flyUpHeld || flyDownHeld || jumpHeld || !!keys.Space);
     const st = stuckTracker.update(physDt, intentNow, player.pos);
     setUnstuckBtn(st.suspect || collides(player.pos));
-    if (st.stuck && now > unstuckCooldownUntil) {
+    if (!working && st.stuck && now > unstuckCooldownUntil) {
       unstuckCooldownUntil = now + 4000;
       doUnstuck(false);
     }
@@ -5237,7 +5329,7 @@ function step(now) {
        slow by design), mining (overhead leaf work holds MINE — not a
        trap) and the realm room. */
     if (!st.stuck && st.windowDone && st.netH < 0.15 && now > unstuckCooldownUntil &&
-        !room && !player.fly && !breakHeld && !keys.KeyX && !inWater() &&
+        !room && !player.fly && !working && !inWater() &&
         lastSafePos && L.inPit(getPlayerPhys, lastSafePos)) {
       unstuckCooldownUntil = now + 4000;
       doUnstuck(false);
@@ -5426,7 +5518,14 @@ function step(now) {
         m.respawnT -= dt; m.g.visible = false;
         if (m.respawnT <= 0) {
           m.maxHp = L.hostileHp(species, menace); m.hp = m.maxHp; // fun2: respawn rolls the current menace
-          const rx = 8 + Math.random() * (L.W - 16), rz = 8 + Math.random() * (L.D - 16);
+          m.aggro = false; // fun5: a respawned hunter starts calm
+          /* fun5: never respawn within SPAWN_MIN_DIST of the player —
+             sample until clear (the map is big; 12 tries is plenty). */
+          let rx = 8 + Math.random() * (L.W - 16), rz = 8 + Math.random() * (L.D - 16);
+          for (let tries = 0; tries < 12 &&
+               Math.hypot(rx - player.pos.x, rz - player.pos.z) < L.SPAWN_MIN_DIST; tries++) {
+            rx = 8 + Math.random() * (L.W - 16); rz = 8 + Math.random() * (L.D - 16);
+          }
           const ry = L.columnTopY(getPhys, rx, rz, L.H); // mobmove-v1: body is the truth
           m.body.pos.set(rx, ry === null ? surfaceY(rx, rz) : ry, rz);
           m.body.vy = 0; m.body.speed = 0;
@@ -5468,11 +5567,26 @@ function step(now) {
       // The old hop cycle wrote y = surfaceY (column top), which is
       // what teleported mobs onto canopies and rooftops.
       // fun2: speed from L.HOSTILES; the Dusk Runner zigzags as it closes in.
+      /* fun5: aggro gate — a hunter only hunts inside AGGRO_R and
+         gives up beyond LEASH_R (L.chaseDecision). Outside aggro it
+         wanders like a friendly at strolling speed, so a night
+         player who keeps distance can build in peace; step inside
+         15 blocks and the hunt is on. */
+      m.aggro = L.chaseDecision(dist, !!m.aggro);
       const chaseSpeed = L.hostileDef(species).speed;
       let chaseDir = Math.atan2(dx, dz);
       if (species === 'Runner') chaseDir += Math.sin(now * 0.011 + (m.walkPhase || 0) * 2.3) * 0.55;
-      driveMob(m, chaseDir, dist > 1.1 ? chaseSpeed : 0, chaseSpeed, dt,
-        { hopH: species === 'Slime' ? 0.3 : 0.14, turnInPlace: true });
+      if (m.aggro) {
+        driveMob(m, chaseDir, dist > 1.1 ? chaseSpeed : 0, chaseSpeed, dt,
+          { hopH: species === 'Slime' ? 0.3 : 0.14, turnInPlace: true });
+      } else {
+        if (m.t <= 0) { m.t = 2 + Math.random() * 3; m.dir = Math.random() * Math.PI * 2; m.walk = Math.random() < 0.6; }
+        const aheadX = m.body.pos.x + Math.sin(m.dir) * 1.2, aheadZ = m.body.pos.z + Math.cos(m.dir) * 1.2;
+        if (aheadX < 2 || aheadX > L.W - 2 || aheadZ < 2 || aheadZ > L.D - 2) m.dir += Math.PI;
+        driveMob(m, m.dir, m.walk ? 0.9 : 0, 0.9, dt,
+          { hopH: species === 'Slime' ? 0.3 : 0.14, turnInPlace: true,
+            onBlocked: () => { if (Math.random() < 0.02) m.dir += Math.PI * (0.6 + Math.random() * 0.6); } });
+      }
       if (species === 'Slime' && m.flashT <= 0) { // squash synced to the travel phase
         const sq = Math.abs(Math.sin(m.walkPhase || 0));
         m.g.scale.set(1 + sq * 0.12, 1 - sq * 0.18, 1 + sq * 0.12);
@@ -5480,7 +5594,9 @@ function step(now) {
       const ndx = player.pos.x - m.body.pos.x, ndz = player.pos.z - m.body.pos.z;
       const ndist = Math.hypot(ndx, ndz);
       if (ndist < 1.15 && m.body.grounded && Math.abs(player.pos.y - m.body.pos.y) < 1.5) { // bounce the player, friendly
-        if(species!=='Slime'||m.g.userData.thorn){damage(L.hostileDamage(species, menace),species,m.g.position);combatUntil=performance.now()+8000;}
+        /* fun5: a wandering (non-aggro) hunter that bumps into the
+           player only bounces — teeth come out only on the hunt. */
+        if(m.aggro && (species!=='Slime'||m.g.userData.thorn)){damage(L.hostileDamage(species, menace),species,m.g.position);combatUntil=performance.now()+8000;}
         if(species==='Slime'){player.vel.y=7;sfx.pop();toast('🟢 Slime bounce!')}
         const kb2 = Math.max(0.4, ndist); // swept bounce-off, never into a wall
         L.moveBody(getPhys, m.body.pos, -(ndx / kb2) * 1.2, 0, -(ndz / kb2) * 1.2, { r: m.body.r, h: m.body.h });
@@ -5613,7 +5729,7 @@ $('playbtn').addEventListener('click', () => {
   unlockAudio(); sfx.buy();
   $('loading').style.display = 'none'; startMusic();
   if (worldMigrated) setTimeout(() =>
-    toast('🌍 World expanded 4x! New terrain — coins, items & quests kept', 4600), 700);
+    toast('🌍 Bigger world: 160×160! New terrain — coins, items & quests kept', 4600), 700);
   if (!hintShown) {
     hintShown = true;
     if (!S.tutorialDone) showTutorial(0);

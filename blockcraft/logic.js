@@ -41,13 +41,18 @@
   // ---- blocks -----------------------------------------------------------
   // tile = index into the procedural texture atlas (see index.html)
   const BLOCKS = {
-    1:  { name: 'Grass',   tile: 0,  top: 1,  bottom: 2, hard: 0.45, drop: 2 },
-    2:  { name: 'Dirt',    tile: 2,  hard: 0.4 },
-    3:  { name: 'Stone',   tile: 3,  hard: 1.4 },
-    4:  { name: 'Sand',    tile: 4,  hard: 0.4 },
-    5:  { name: 'Log',     tile: 5,  top: 6, bottom: 6, hard: 0.9 },
+    /* fun5 (2026-12-28, Mark: "az építés kicsit nehezen megy"): the
+       common building blocks are ~40% softer — by hand (speed 1, swing
+       0.30s) Dirt/Sand now break in 1 hit, Grass/Snow in 1, Log/Planks
+       in 2, Stone in 3 (was 2/2/2/3/3/5). Ores, Brick, Stone Brick and
+       Crystal keep their hardness: mining balance is unchanged. */
+    1:  { name: 'Grass',   tile: 0,  top: 1,  bottom: 2, hard: 0.28, drop: 2 },
+    2:  { name: 'Dirt',    tile: 2,  hard: 0.25 },
+    3:  { name: 'Stone',   tile: 3,  hard: 0.9 },
+    4:  { name: 'Sand',    tile: 4,  hard: 0.25 },
+    5:  { name: 'Log',     tile: 5,  top: 6, bottom: 6, hard: 0.55 },
     6:  { name: 'Leaves',  tile: 7,  hard: 0.18 },
-    7:  { name: 'Planks',  tile: 8,  hard: 0.8 },
+    7:  { name: 'Planks',  tile: 8,  hard: 0.5 },
     8:  { name: 'Glass',   tile: 9,  hard: 0.25, transparent: true },
     9:  { name: 'Brick',   tile: 10, hard: 1.6 },
     10: { name: 'Coal Ore',    tile: 11, hard: 1.8, coins: 2 },
@@ -59,14 +64,14 @@
     16: { name: 'Boom Block',  tile: 17, hard: 0.5, boom: true },
     17: { name: 'Water',   tile: 18, hard: Infinity, liquid: true, transparent: true },
     18: { name: 'Bedrock', tile: 19, hard: Infinity },
-    19: { name: 'Snow',    tile: 20, hard: 0.35 },
+    19: { name: 'Snow',    tile: 20, hard: 0.22 },
     20: { name: 'Crystal', tile: 21, hard: 1.0, glow: true, coins: 8 },
     21: { name: 'Pink Leaves', tile: 22, hard: 0.18, drop: 6 },
     22: { name: 'Autumn Leaves', tile: 23, hard: 0.18, drop: 6 },
     23: { name: 'Flowers', tile: 24, hard: 0.08, passable: true, drop: 23 },
     24: { name: 'Treasure Chest', tile: 25, top: 25, hard: 0.7, chest: true },
     25: { name: 'Cactus', tile: 26, hard: 0.3 },
-    26: { name: 'Sandstone', tile: 27, hard: 1.1 },
+    26: { name: 'Sandstone', tile: 27, hard: 0.8 },
     27: { name: 'Lava', tile: 28, hard: Infinity, liquid: true, glow: true, transparent: true },
     28: { name: 'Torch', tile: 29, hard: 0.1, passable: true, glow: true },
     29: { name: 'Stone Brick', tile: 30, hard: 1.8 },
@@ -627,7 +632,11 @@
 
   // ---- world generation -------------------------------------------------
   // world v2 (2026-12-20): 112x112x36 = 4x the old 56x56 area
-  const W = 112, D = 112, H = 36, SEA = 10, WORLD_VERSION = 2;
+  // world v3 (fun5, 2026-12-28): 160x160 — Mark: "nagyobb térkép
+  // kellene". Chunked 16x16 frustum-culled meshes keep the visible
+  // chunk count flat; generation is fully W/D-relative (river, lake,
+  // biome corners, cave, village, shrines all anchor to W/D).
+  const W = 160, D = 160, H = 36, SEA = 10, WORLD_VERSION = 3;
   function idx(x, y, z) { return (y * D + z) * W + x; }
   function inBounds(x, y, z) { return x >= 0 && x < W && y >= 0 && y < H && z >= 0 && z < D; }
 
@@ -1610,10 +1619,13 @@
      box 0.6x1.8 (above), eye 1.62 (sneak 1.5 tall / eye 1.27),
      step height 0.6 (slab auto-step, full block needs a jump of
      ~1.25), walk 5.4 / sprint 8.91 / sneak 2.1 blocks/s (mobile feel),
-     survival reach 4.5, FOV 70 vertical, near plane 0.05,
+     survival reach 7 (fun5, was 4.5), FOV 70 vertical, near plane 0.05,
      third-person boom 4.0 with collision shortening. */
   const EYE_H = 1.62, SNEAK_H = 1.50, SNEAK_EYE_H = 1.27;
-  const STEP_H = 0.6, REACH = 4.5, FOV_DEG = 70, NEAR_PLANE = 0.05;
+  /* fun5: reach 4.5 -> 7 — Mark found building fiddly at arm's
+     length; 7 blocks lets him place/break across a wall face or a
+     small gap without re-positioning for every block. */
+  const STEP_H = 0.6, REACH = 7, FOV_DEG = 70, NEAR_PLANE = 0.05;
   const TP_CAM_DIST = 4.0;
   const WALK_SPEED = 5.4, SPRINT_SPEED = 8.91, SNEAK_SPEED = 2.1; // gameplay-v1: pre-mech mobile feel (5.4 / x1.65 sprint / 2.1 sneak)
   const GRAVITY = 26, JUMP_APEX = 1.45;
@@ -2001,6 +2013,47 @@
   function hostileDamage(species, menace) {
     return hostileDef(species).damage + (menace >= 2 ? 1 : 0);
   }
+  /* fun5 (2026-12-28, Mark: "a szörnyek mindig támadnak"): hunters
+     used to home in from ANY distance all night — the whole map
+     converged on the player. Now they only notice the player inside
+     AGGRO_R (15 blocks; the old behaviour was effectively the full
+     ~113-block diagonal, so this is a cut of ~85% of the detection
+     area) and give up beyond LEASH_R (20). Between the two radii the
+     state is sticky, so a hunter on the edge does not flicker.
+     HOSTILE_HURT_CD: after a hunter's hit lands, the player is
+     untouchable by hunters for 1.05s (the general hurt cooldown was
+     0.7s — +50%). SPAWN_MIN_DIST: no hunter (re)spawns closer than
+     12 blocks to the player. Daylight stays as it was: hunters are
+     hidden and inert, building is safe. */
+  const AGGRO_R = 15, LEASH_R = 20, HOSTILE_HURT_CD = 1.05, SPAWN_MIN_DIST = 12;
+  function chaseDecision(dist, wasAggro) {
+    if (wasAggro) return dist <= LEASH_R;
+    return dist <= AGGRO_R;
+  }
+  /* fun5 MP identity: the presence/referral id is a per-DEVICE random
+     id, persisted in localStorage when available. The old code fell
+     back to the shared constant 'guest' when storage threw — two
+     such clients then had the SAME id, and the presence handler
+     drops anything whose `from` equals your own id, so the two
+     players filtered each other out completely (no avatars, counter
+     stuck at 1). The fallback is now a fresh random id per session:
+     never a shared constant, so two devices can never collide.
+     Device-scoped (not account-scoped) on purpose: the same person
+     on two phones is two devices in the world. */
+  function installId(storage) {
+    const gen = () => {
+      try {
+        return 'g' + Array.from(crypto.getRandomValues(new Uint32Array(2)), n => n.toString(36)).join('');
+      } catch (e) {
+        return 'g' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+      }
+    };
+    try {
+      let g = storage && storage.getItem('blockcraft_ref_id');
+      if (!g) { g = gen(); if (storage) storage.setItem('blockcraft_ref_id', g); }
+      return g;
+    } catch (e) { return gen(); }
+  }
   /* fun2: the Crystal Golem — second boss, guardian of the Crystal
      Cave chamber (the King Slime stays the roaming night boss). Its
      mechanic beyond HP: a telegraphed ground slam (rings out to
@@ -2084,7 +2137,7 @@
       ? { ghost: true, pickaxe: false, heldBlock: true, crack: false, outline: false }
       : { ghost: false, pickaxe: true, heldBlock: false, crack: true, outline: true };
   }
-  return { GEAR, gearSpeedMul, gearDamage, armourReduction, ARMOR_TIERS, armorTier, HOSTILES, hostileDef, nightMenace, hostileHp, hostileDamage, GOLEM, golemEnraged, golemSlamInterval, SECRET_REWARD, ensureSecrets, secretIndexAt, discoverSecret, nearestSecret, compassArrow, compassFor, weekKey, ensureWeek, weekProgress, GRINCH, grinchEnraged, grinchSpeedMul, grinchCdMul, grinchReward, grinchOutcome, TREE_CANOPY, treeCells, presentCell, overlayGet, groundSealCells, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
+  return { GEAR, gearSpeedMul, gearDamage, armourReduction, ARMOR_TIERS, armorTier, HOSTILES, hostileDef, nightMenace, hostileHp, hostileDamage, AGGRO_R, LEASH_R, HOSTILE_HURT_CD, SPAWN_MIN_DIST, chaseDecision, installId, GOLEM, golemEnraged, golemSlamInterval, SECRET_REWARD, ensureSecrets, secretIndexAt, discoverSecret, nearestSecret, compassArrow, compassFor, weekKey, ensureWeek, weekProgress, GRINCH, grinchEnraged, grinchSpeedMul, grinchCdMul, grinchReward, grinchOutcome, TREE_CANOPY, treeCells, presentCell, overlayGet, groundSealCells, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            CHAIN, CHAIN_FINAL, ensureChain, chainCurrent, chainStageProgress, chainReqProgress, chainOnEvent, chainSettle,

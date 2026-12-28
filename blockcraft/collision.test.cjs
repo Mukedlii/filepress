@@ -322,7 +322,7 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
   // constants
   ok(L.EYE_H === 1.62 && L.SNEAK_H === 1.50 && L.SNEAK_EYE_H === 1.27, 'eye 1.62 / sneak 1.5 eye 1.27');
   ok(L.STEP_H === 0.6, 'step height 0.6 only');
-  ok(L.REACH === 4.5, 'survival reach 4.5');
+  ok(L.REACH === 7, 'survival reach 7 (fun5, was 4.5)');
   ok(L.FOV_DEG === 70 && L.NEAR_PLANE >= 0.03 && L.NEAR_PLANE <= 0.05, 'FOV 70, near 0.03-0.05');
   ok(L.TP_CAM_DIST === 4.0, 'third-person boom 4.0');
   ok(L.WALK_SPEED === 5.4 && L.SPRINT_SPEED === 8.91 && L.SNEAK_SPEED === 2.1,
@@ -333,11 +333,11 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
      'portrait FOV widened, capped: ' + L.fovForAspect(390 / 844, false).toFixed(1));
   ok(L.fovForAspect(16 / 9, true) === 76, 'sprint FOV kick +6');
 
-  // reach raycast: block face at 4.4 hit, at 4.6 missed (reach 4.5)
+  // reach raycast: block face at 6.9 hit, at 7.1 missed (reach 7, fun5)
   {
     const get = world(box(15, 15, 10, 12, 0, 20));
-    ok(L.raycast(get, 10.6, 11.62, 10.5, 1, 0, 0, L.REACH), 'face at 4.4 within reach');
-    ok(!L.raycast(get, 10.4, 11.62, 10.5, 1, 0, 0, L.REACH), 'face at 4.6 out of reach');
+    ok(L.raycast(get, 8.1, 11.62, 10.5, 1, 0, 0, L.REACH), 'face at 6.9 within reach');
+    ok(!L.raycast(get, 7.9, 11.62, 10.5, 1, 0, 0, L.REACH), 'face at 7.1 out of reach');
   }
 
   // step 0.6: full 1-block ledge still blocks (jump required), and the
@@ -905,16 +905,16 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
 {
   // a) borderGet: outside the square (body heights) reads as solid,
   //    inside / above H / below 0 it delegates to the raw getter.
-  const raw = world(box(0, 111, 0, 9, 0, 111)); // flat slab, top y=10
+  const raw = world(box(0, L.W - 1, 0, 9, 0, L.D - 1)); // flat slab, top y=10
   const bg = L.borderGet(raw);
-  ok(bg(-1, 12, 50) === 3 && bg(112, 12, 50) === 3 && bg(50, 12, -1) === 3 && bg(50, 12, 112) === 3,
+  ok(bg(-1, 12, 50) === 3 && bg(L.W, 12, 50) === 3 && bg(50, 12, -1) === 3 && bg(50, 12, L.D) === 3,
      'border: outside cells are solid at body height');
   ok(bg(50, 12, 50) === 0 && bg(-1, 40, 50) === 0 && bg(-1, -3, 50) === 0,
      'border: delegates inside the world, above H and below 0');
   // b) the swept body stops flush at the world face, never crosses,
   //    at walk/sprint/fly/fall speeds and frame times.
   for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [30, 0.12]]) {
-    const pos = { x: 110.5, y: 10, z: 56.5 };
+    const pos = { x: L.W - 20.5, y: 10, z: 56.5 }; // fun5: start 20.5 from the face (was 110.5 at W=112); slowest case travels 21.6 in 200 steps
     for (let i = 0; i < 200; i++) {
       L.sweepAxis(bg, pos, 'x', speed * dt);
       ok(pos.x + L.PLAYER_R <= L.W + 1e-9, `border wall: body never crosses, speed=${speed} dt=${dt} step=${i}`);
