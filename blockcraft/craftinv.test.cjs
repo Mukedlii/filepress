@@ -63,4 +63,12 @@ for (const t of L.TOOLS.slice(1)) ok(!!t.craft && !t.gives, 'pickaxe ' + t.id + 
 for (const g of L.GEAR) if (g.gives) for (const id of Object.keys(g.gives))
   ok(!!L.BLOCKS[id] || !!L.ITEMS[id], 'gear ' + g.id + ' gives resolvable id ' + id);
 
+// ---- 5. fun7c extension: the REAL render-path proof -------------------
+// Mark's items were still missing on the phone after the data checks
+// above passed, so this suite now also runs fun7c.test.cjs, which
+// executes the verbatim renderInventory/renderHotbar extracted from
+// game.js on a fake DOM and counts the actually-created cells per ID
+// (plus the inv-snapshot persistence fix and the paged inventory).
+require('./fun7c.test.cjs');
+
 console.log('craftinv.test.cjs: ' + n + ' assertions passed');

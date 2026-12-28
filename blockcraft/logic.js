@@ -367,6 +367,75 @@
     if (!state.inv[id]) delete state.inv[id];
     return true;
   }
+  /* fun7c-C (Mark 2026-12-28 23:53: "DROP-ra megyek, eldobja, levonja,
+     utána újra visszaadja: −1, egyből +1"): a freshly dropped pickup
+     must NOT be magnet-collected by its own dropper at once (the
+     Minecraft pickup-delay rule). The drop rests until DROP_REST_S
+     seconds passed OR the dropper walked DROP_REST_DIST blocks away;
+     anyone else may collect it immediately. Pure + unit-tested; the
+     game loop gates its magnet/collect step on this. */
+  const DROP_REST_S = 3, DROP_REST_DIST = 2.5;
+  function pickupResting(elapsed, dist) {
+    return elapsed < DROP_REST_S && dist < DROP_REST_DIST;
+  }
+  /* fun7c-E (Mark 2026-12-28 23:55): every craftable thing gets its own
+     true-to-scale FORM — the same descriptor drives the hand viewmodel
+     and the ground pickup, so a stick is a thin rod, a torch small, a
+     slab half-height, a ladder/door large, in hand AND on the ground.
+     Boxes are unit-space [x0,y0,z0,x1,y1,z1] (optional 7th = colour);
+     block forms derive from the block def itself (its collision boxes
+     ARE its proportions, full cube by default), item forms are explicit
+     per item below — no silent generic fallback for any recipe output:
+     itemForm() returns null for unknown ids and the coverage test
+     asserts every recipe `gives` id resolves to a real form. */
+  const ITEM_FORMS = {
+    101: { boxes: [[0.45, 0, 0.45, 0.55, 1, 0.55, 0xa9743f]] },                                  // Stick: thin long rod
+    102: { boxes: [[0.28, 0, 0.28, 0.72, 0.42, 0.72, 0xd42a2a], [0.46, 0.42, 0.46, 0.54, 0.54, 0.54, 0x6b4a2a]] }, // Apple + stem
+    103: { boxes: [[0.14, 0, 0.24, 0.86, 0.30, 0.76, 0xd9a45b], [0.20, 0.30, 0.30, 0.80, 0.38, 0.70, 0xe8bc76]] }, // Bread loaf
+    104: { boxes: [[0.26, 0, 0.26, 0.74, 0.34, 0.74, 0x69c24a], [0.36, 0.34, 0.36, 0.64, 0.46, 0.64, 0x8fd96a]] }, // Slime Gel blob
+    105: { boxes: [[0.16, 0, 0.32, 0.84, 0.20, 0.68, 0xd8d8d8]] },                              // Iron bar: flat ingot
+    106: { boxes: [[0.16, 0, 0.32, 0.84, 0.20, 0.68, 0xffd93b]] },                              // Gold bar
+    107: { boxes: [[0.30, 0, 0.44, 0.40, 0.95, 0.54, 0xd9b23a], [0.46, 0, 0.30, 0.56, 0.95, 0.40, 0xe3c04a],
+                  [0.44, 0, 0.46, 0.54, 0.95, 0.56, 0xd9b23a], [0.38, 0.30, 0.38, 0.62, 0.42, 0.62, 0xb08934]] }, // Wheat sheaf
+    108: { boxes: [[0.47, 0, 0.47, 0.53, 0.92, 0.53, 0xb08954], [0.40, 0.92, 0.40, 0.60, 1, 0.60, 0xd8d8d8],
+                  [0.40, 0, 0.40, 0.60, 0.10, 0.60, 0xf2f2f2]] },                             // Arrow: shaft, head, fletching
+    109: { boxes: [[0.10, 0, 0.10, 0.90, 0.72, 0.90, 0xf2ede2]] },                              // Wool: soft bale
+    110: { boxes: [[0.18, 0, 0.18, 0.82, 0.14, 0.82, 0xb08a4e], [0.46, 0.14, 0.46, 0.54, 0.30, 0.54, 0xc62828]] }, // Secret Compass: flat case + needle
+  };
+  function itemForm(id) {
+    if (ITEMS[id]) {
+      const f = ITEM_FORMS[id];
+      return f ? { boxes: f.boxes, tile: null } : null;
+    }
+    const b = BLOCKS[id];
+    if (!b) return null;
+    return { boxes: b.boxes || [[0, 0, 0, 1, 1, 1]], tile: b.tile, tint: b.tint || null };
+  }
+  /* fun7c-A (Mark 2026-12-28 23:44/23:50: crafted bread+torch present,
+     the new fun7 items gone after a reload): the render code is proven
+     correct (fun7c render-path test), so the loss sits in persistence —
+     saveNow() only mirrors the main save to Telegram CloudStorage while
+     it is < 4000 chars; once a growing save passes that, the cloud copy
+     silently goes stale, and if the local copy is ever unavailable the
+     load path adopts that stale cloud state wholesale, rolling back
+     everything crafted since (old items survive, new ones vanish —
+     exactly the reported pattern). Fix: a compact inventory snapshot
+     (inv + coins + tool + xp, ~1 KB) that ALWAYS fits the cloud limit,
+     merged back by saveAt whenever the loaded main state is older. */
+  function invSnapshot(state) {
+    return { saveAt: state.saveAt || 0, inv: { ...(state.inv || {}) },
+             coins: state.coins || 0, tool: state.tool, xp: state.xp || 0 };
+  }
+  function applyInvSnapshot(state, snap) {
+    if (!snap || typeof snap !== 'object' || !snap.inv || typeof snap.inv !== 'object') return false;
+    if ((snap.saveAt || 0) <= (state.saveAt || 0)) return false;
+    state.inv = { ...snap.inv };
+    if (Number.isFinite(snap.coins)) state.coins = snap.coins;
+    if (snap.tool) state.tool = snap.tool;
+    if (Number.isFinite(snap.xp)) state.xp = snap.xp;
+    state.saveAt = snap.saveAt;
+    return true;
+  }
   const TOOLS = [
     { id: 'hand',    name: 'Hand',            speed: 1,   icon: '✋' },
     { id: 'wood',    name: 'Wood Pickaxe',    speed: 2,   icon: '⛏️', craft: { 5: 3 } },
@@ -2548,6 +2617,6 @@
            MOB_LOCO, angDiffTo, makeMobBody, mobStep, separationForce,
            swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir,
            EYE_H, SNEAK_H, SNEAK_EYE_H, STEP_H, REACH, FOV_DEG, NEAR_PLANE, TP_CAM_DIST, WALK_SPEED, SPRINT_SPEED, SNEAK_SPEED, GRAVITY, JUMP_APEX, JUMP_VEL, fovForAspect, defaultState,
-           shapeBoxes, cellTopY, FUN7_MATS, slabId, slabMatOf, stairId, stairMatOf, stairDirOf, doorInfo, doorBase, doorToggleId, gateInfo, gateToggleId, isLadderId, onLadder, cleanChestInv, cleanSignText, cleanMeta, metaBeats, chestTransfer, slabTopForHit, stairDirFor, doorBaseForFacing, gateBaseForHit, ladderIdForHit, bedHeadDelta, dropOne, TRADERS, traderDef, traderLevel, ensureTrader, traderOffers, doTrade, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
+           shapeBoxes, cellTopY, FUN7_MATS, slabId, slabMatOf, stairId, stairMatOf, stairDirOf, doorInfo, doorBase, doorToggleId, gateInfo, gateToggleId, isLadderId, onLadder, cleanChestInv, cleanSignText, cleanMeta, metaBeats, chestTransfer, slabTopForHit, stairDirFor, doorBaseForFacing, gateBaseForHit, ladderIdForHit, bedHeadDelta, dropOne, pickupResting, DROP_REST_S, DROP_REST_DIST, ITEM_FORMS, itemForm, invSnapshot, applyInvSnapshot, TRADERS, traderDef, traderLevel, ensureTrader, traderOffers, doTrade, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
 

@@ -72,6 +72,7 @@ function loadLocal() {
   try { const raw = localStorage.getItem('blockcraft_v1'); if (raw) { adoptState(JSON.parse(raw)); localLoaded = true; } } catch (e) {}
 }
 loadLocal();
+applyLocalInvSnapshot();
 let saveTimer = null;
 function saveNow() {
   clearTimeout(saveTimer); saveTimer = null;
@@ -81,17 +82,50 @@ function saveNow() {
   if (cloudReady && inTelegram && tg.CloudStorage && raw.length < 4000) {
     try { tg.CloudStorage.setItem('blockcraft_v1', raw, () => {}); } catch (e) {}
   }
+  /* fun7c-A: the main cloud save silently stops syncing past 4000
+     chars, so a stale cloud copy can later roll back fresh crafting.
+     The compact inventory snapshot always fits the limit — keep it
+     mirrored locally AND in the cloud on every save. */
+  try {
+    const snap = JSON.stringify(L.invSnapshot(S));
+    try { localStorage.setItem('blockcraft_inv1', snap); } catch (e) {}
+    if (cloudReady && inTelegram && tg.CloudStorage && snap.length < 4000) {
+      try { tg.CloudStorage.setItem('blockcraft_inv1', snap, () => {}); } catch (e) {}
+    }
+  } catch (e) {}
+}
+/* fun7c-A: if the loaded main state is older than the inventory
+   snapshot, the snapshot's inv/coins/tool/xp win (see L.invSnapshot). */
+function applyLocalInvSnapshot() {
+  try {
+    const raw = localStorage.getItem('blockcraft_inv1');
+    if (raw && L.applyInvSnapshot(S, JSON.parse(raw))) return true;
+  } catch (e) {}
+  return false;
 }
 function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); }
 addEventListener('pagehide', saveNow);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(); });
 if (inTelegram && tg.CloudStorage) {
+  /* fun7c-A: cloud inventory snapshot — merged whenever it is newer
+     than the main state (the main cloud save can be a stale copy from
+     before it outgrew the 4000-char cloud limit). */
+  try { tg.CloudStorage.getItem('blockcraft_inv1', (err, val) => {
+    if (err || !val || startedPlaying) return;
+    try {
+      if (L.applyInvSnapshot(S, JSON.parse(val))) {
+        if (world && !room) loadWorld(/^wild-[1-9]\d{0,6}$/.test(S.worldKind)&&S.worlds[S.worldKind]?S.worldKind:S.worldKind === 'sky' && S.unlockedSky ? 'sky' : 'meadow');
+        refreshAvatar(); refreshAll();
+      }
+    } catch (e) {}
+  }); } catch (e) {}
   try { tg.CloudStorage.getItem('blockcraft_v1', (err, val) => {
     cloudReady = true;
     if (!err && val && !startedPlaying) { try {
       const parsed = JSON.parse(val);
       if (!localLoaded || Number(parsed.saveAt || 0) > Number(S.saveAt || 0)) {
         adoptState(parsed);
+        applyLocalInvSnapshot(); // fun7c-A: a newer inv snapshot beats a stale cloud main save
         if (world&&!room) loadWorld(/^wild-[1-9]\d{0,6}$/.test(S.worldKind)&&S.worlds[S.worldKind]?S.worldKind:S.worldKind === 'sky' && S.unlockedSky ? 'sky' : 'meadow');
         refreshAvatar();refreshAll();
       }
@@ -1773,16 +1807,11 @@ function syncHeroHeld() {
   if (key === heroHeldKey && (!vis.heldBlock || hero.userData.heldBlock)) { if (hero.userData.heldBlock) hero.userData.heldBlock.visible = vis.heldBlock; return; }
   heroHeldKey = key;
   if (hero.userData.heldBlock) { hero.userData.armR.remove(hero.userData.heldBlock); hero.userData.heldBlock = null; }
-  if (vis.heldBlock && selId && L.BLOCKS[selId]) {
-    const tileI = L.BLOCKS[selId].tile;
-    const tex = atlas.tex.clone();
-    tex.repeat.set(1 / ATLAS_COLS, 1 / 4);
-    tex.offset.set((tileI % ATLAS_COLS) / ATLAS_COLS, 1 - (Math.floor(tileI / ATLAS_COLS) + 1) / 4);
-    tex.needsUpdate = true;
-    const cube = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34),
-      new THREE.MeshLambertMaterial({ map: tex }));
-    cube.position.set(0, L.GRIP_Y + 0.05, 0.16); cube.rotation.set(0.3, 0.5, 0);
-    hero.userData.armR.add(cube); hero.userData.heldBlock = cube;
+  if (vis.heldBlock && selId && L.itemForm(selId)) {
+    // fun7c-E: third-person hand shows the same true-to-scale form
+    const held = formMesh(selId, 0.38);
+    held.position.set(0, L.GRIP_Y + 0.05, 0.16); held.rotation.set(0.3, 0.5, 0);
+    hero.userData.armR.add(held); hero.userData.heldBlock = held;
   }
 }
 
@@ -2420,9 +2449,48 @@ function burst(x, y, z, color, n, spread, vyScale) {
 }
 // gameplay-v1 pickup magnet + block pop
 const pickups = [], popMeshes = [];
-function spawnPickup(x,y,z,id,n){ const m=new THREE.Mesh(new THREE.BoxGeometry(0.34,0.34,0.34),
-  new THREE.MeshBasicMaterial({color:BLOCK_COLOR[id]||0xffd740})); m.position.set(x,y,z); scene.add(m);
-  pickups.push({m,id,n,t:0}); }
+/* fun7c-E: true-to-scale forms — the SAME L.itemForm descriptor builds
+   the ground pickup here and the hand viewmodel in buildHeld, so every
+   craftable thing keeps its own proportions in both places (stick =
+   thin rod, slab = half height, door/ladder = large, bread = small). */
+const formTexCache = new Map();
+function formTileMat(tileI, tint) {
+  const key = tileI + '|' + (tint ? tint.join(',') : '');
+  if (formTexCache.has(key)) return formTexCache.get(key);
+  const tex = atlas.tex.clone();
+  tex.repeat.set(1 / ATLAS_COLS, 1 / 4);
+  tex.offset.set((tileI % ATLAS_COLS) / ATLAS_COLS, 1 - (Math.floor(tileI / ATLAS_COLS) + 1) / 4);
+  tex.needsUpdate = true;
+  const mat = new THREE.MeshLambertMaterial({ map: tex });
+  if (tint) mat.color.setRGB(tint[0], tint[1], tint[2]);
+  formTexCache.set(key, mat);
+  return mat;
+}
+function formMesh(id, fit) {
+  const f = L.itemForm(id);
+  if (!f) return null;
+  let x0 = 1, y0 = 1, z0 = 1, x1 = 0, y1 = 0, z1 = 0;
+  for (const b of f.boxes) {
+    x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); z0 = Math.min(z0, b[2]);
+    x1 = Math.max(x1, b[3]); y1 = Math.max(y1, b[4]); z1 = Math.max(z1, b[5]);
+  }
+  const maxDim = Math.max(x1 - x0, y1 - y0, z1 - z0) || 1;
+  const s = fit / maxDim, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
+  const g = new THREE.Group();
+  for (const b of f.boxes) {
+    const mat = b[6] != null ? new THREE.MeshLambertMaterial({ color: b[6] }) : formTileMat(f.tile, f.tint);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(
+      Math.max(0.02, (b[3] - b[0]) * s), Math.max(0.02, (b[4] - b[1]) * s), Math.max(0.02, (b[5] - b[2]) * s)), mat);
+    m.position.set(((b[0] + b[3]) / 2 - cx) * s, ((b[1] + b[4]) / 2 - cy) * s, ((b[2] + b[5]) / 2 - cz) * s);
+    g.add(m);
+  }
+  return g;
+}
+function spawnPickup(x,y,z,id,n,opts){ let m=formMesh(id,0.55);
+  if (!m) { m=new THREE.Mesh(new THREE.BoxGeometry(0.34,0.34,0.34),
+    new THREE.MeshBasicMaterial({color:BLOCK_COLOR[id]||0xffd740})); }
+  m.position.set(x,y,z); scene.add(m);
+  pickups.push({m,id,n,t:0,mt:0,rest:!!(opts&&opts.rest)}); }
 function spawnPop(x,y,z,id){ const m=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),
   new THREE.MeshBasicMaterial({color:BLOCK_COLOR[id]||0x999999,transparent:true,opacity:0.85}));
   m.position.set(x,y,z); scene.add(m); popMeshes.push({m,t:0}); }
@@ -2506,17 +2574,15 @@ function buildHeld() {
   const arm = box(0.13, 0.13, 0.42, (SKINS[S.skin] || SKINS.default).shirt, 0.02, -0.09, 0.14);
   arm.rotation.x = 0.35; g.add(arm);
   g.add(box(0.115, 0.13, 0.13, L.APPEARANCES[S.appearance] || (SKINS[S.skin]||SKINS.default).skin, 0, -0.02, -0.1));
-  if (actionMode === 'place' && selId && L.BLOCKS[selId]) {
-    // mode-fix-v1: held selected block, pickaxe/weapon hidden
-    const tileI = L.BLOCKS[selId].tile;
-    const tex = atlas.tex.clone();
-    tex.repeat.set(1 / ATLAS_COLS, 1 / 4);
-    tex.offset.set((tileI % ATLAS_COLS) / ATLAS_COLS, 1 - (Math.floor(tileI / ATLAS_COLS) + 1) / 4);
-    tex.needsUpdate = true;
-    const cube = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.30, 0.30),
-      new THREE.MeshLambertMaterial({ map: tex }));
-    cube.position.set(0, 0.06, -0.30); cube.rotation.set(0.4, 0.6, 0);
-    g.add(cube);
+  if (actionMode === 'place' && selId && L.itemForm(selId)) {
+    // mode-fix-v1: held selected thing, pickaxe/weapon hidden.
+    // fun7c-D/E: formMesh covers BLOCKS and ITEMS alike, true to scale —
+    // a stick selected into the hotbar now shows as a thin rod in hand
+    // (before, ITEM ids could not be held at all and the hand silently
+    // kept showing the previous block).
+    const held = formMesh(selId, 0.34);
+    held.position.set(0, 0.06, -0.30); held.rotation.set(0.4, 0.6, 0);
+    g.add(held);
   } else if(camp().weapon==='Longbow'){
     for(let i=-4;i<=4;i++)g.add(box(.045,.1,.05,0xb87836,0,i*.085,-.23+.008*i*i));
     g.add(box(.009,.7,.009,0xffe6bc,0,0,-.10));
@@ -2538,15 +2604,10 @@ function buildHeld() {
     pick.position.set(0.06, -0.09, -0.08);
     pick.rotation.set(-0.30, 0.05, 0.80);
     g.add(pick);
-  } else if (actionMode === 'place' && selId) {
-    const tileI = L.BLOCKS[selId].tile;
-    const tu = (tileI % ATLAS_COLS) / ATLAS_COLS, tv = 1 - (Math.floor(tileI / ATLAS_COLS) + 1) / 4;
-    const tex = atlas.tex.clone();
-    tex.repeat.set(1 / ATLAS_COLS, 1 / 4); tex.offset.set(tu, tv); tex.needsUpdate = true;
-    const cube = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, 0.26),
-      new THREE.MeshLambertMaterial({ map: tex }));
-    cube.position.set(0, 0.08, -0.3); cube.rotation.set(0.4, 0.6, 0);
-    g.add(cube);
+  } else if (actionMode === 'place' && selId && L.itemForm(selId)) {
+    const held = formMesh(selId, 0.30);
+    held.position.set(0, 0.08, -0.3); held.rotation.set(0.4, 0.6, 0);
+    g.add(held);
   }
   heldMesh = g; heldGroup.add(g);
 }
@@ -2599,8 +2660,16 @@ function renderHotbar() {
   HOTBAR.forEach((id, i) => {
     const d = document.createElement('div');
     d.className = 'slot' + (i === selSlot ? ' sel' : '');
-    d.style.backgroundImage = `url(${tileDataURL(L.BLOCKS[id].tile)})`;
-    d.innerHTML = `<div class="nm">${L.BLOCKS[id].name.split(' ')[0]}</div><div class="cnt">${room?'∞':S.inv[id] || 0}</div>`;
+    /* fun7c-D: ITEM ids (stick & co.) can sit in the hotbar too — they
+       have no atlas tile, so the slot shows their emoji icon instead
+       of a block face (the old code read BLOCKS[id].tile and would
+       have thrown / shown the wrong thing). */
+    if (L.ITEMS[id]) {
+      d.innerHTML = `<div class="ic" style="font-size:25px;line-height:1.15">${L.ITEMS[id].icon}</div><div class="nm">${L.ITEMS[id].name.split(' ')[0]}</div><div class="cnt">${room?'∞':S.inv[id] || 0}</div>`;
+    } else {
+      d.style.backgroundImage = `url(${tileDataURL(L.BLOCKS[id].tile)})`;
+      d.innerHTML = `<div class="nm">${L.BLOCKS[id].name.split(' ')[0]}</div><div class="cnt">${room?'∞':S.inv[id] || 0}</div>`;
+    }
     d.addEventListener('pointerdown', e => { e.preventDefault(); selSlot = i; heldKey = ''; heroHeldKey = ''; setActionMode('place'); renderHotbar(); sfx.pop(); });
     hb.appendChild(d);
   });
@@ -3061,6 +3130,9 @@ function placeBlock() {
   L.ensureExpeditions(S);
   const hit = targetBlock();
   const id = HOTBAR[selSlot];
+  /* fun7c-D: a selected ITEM (stick & co.) is held, not placed — say so
+     instead of running block placement on a non-block id. */
+  if (L.ITEMS[id]) { toast('🖐️ ' + L.ITEMS[id].name + ' is in your hand — it is a hand item, not a block'); return false; }
   if (!room && !(S.inv[id] > 0)) { toast('No ' + L.BLOCKS[id].name + ' left — mine or visit the shop 🛒'); return false; }
   if (fun7IsShaped(id)) {
     const plan = fun7Plan(hit, id);
@@ -3628,37 +3700,89 @@ function invIcon(id) {
   if (L.ITEMS[id]) return '<div class="ic">' + L.ITEMS[id].icon + '</div>';
   return '<div class="ic"><img src="' + tileDataURL(L.BLOCKS[id].tile) + '"></div>';
 }
+/* fun7c-B (Mark 2026-12-28 23:50): the bag list is PAGED — swipe
+   left/right or use the ‹ › arrows; 20 cells (5×4) per page, page dots
+   + counter below the grid. The current page survives action
+   re-renders (same spirit as scroll-keep): crafting/tapping never
+   throws you back to page 1. */
+const INV_PAGE_SIZE = 20;
+let invPage = 0;
 function renderInventory() {
   const body = $('inv-body'); const keepTop = scrollKeep(body); body.innerHTML = '';
   const wardrobe=document.createElement('button');wardrobe.className='profile-action secondary';wardrobe.textContent='Profile & wardrobe';wardrobe.onclick=()=>{renderProfile();openSheet('sheet-profile');};body.appendChild(wardrobe);
   const info = document.createElement('p');
   info.style.cssText = 'opacity:.85;font-size:13px;margin-bottom:10px';
-  info.textContent = 'Tap a block to put it in the selected hotbar slot (' +
-    (selSlot + 1) + ' of ' + HOTBAR.length + '). Tap food to eat.';
+  info.textContent = 'Tap a block or item to put it in the selected hotbar slot (' +
+    (selSlot + 1) + ' of ' + HOTBAR.length + ') — it then shows in your hand. Tap food to eat.';
   body.appendChild(info);
   const grid = document.createElement('div'); grid.className = 'invgrid';
-  const ids = (room?L.PLACEABLE.filter(id=>id!==16):Object.keys(S.inv).map(Number).filter(id => S.inv[id] > 0))
+  const allIds = (room?L.PLACEABLE.filter(id=>id!==16):Object.keys(S.inv).map(Number).filter(id => S.inv[id] > 0))
     .sort((a, b) => a - b);
+  const pages = Math.max(1, Math.ceil(allIds.length / INV_PAGE_SIZE));
+  invPage = Math.max(0, Math.min(invPage, pages - 1));
+  const ids = allIds.slice(invPage * INV_PAGE_SIZE, (invPage + 1) * INV_PAGE_SIZE);
   if (!ids.length) grid.innerHTML = '<p>Empty — go mine something ⛏️</p>';
   for (const id of ids) {
     const cell = document.createElement('div');
     cell.className = 'invcell' + (HOTBAR[selSlot] === id ? ' sel' : '');
+    cell.dataset.invId = id;
     cell.innerHTML = invIcon(id) + '<b>' + L.itemName(id) + '</b>' +
       '<div class="cnt">×' + (room?'∞':S.inv[id]) + '</div>' +
-      (L.ITEMS[id] && L.ITEMS[id].food ? '<small>tap to eat</small>' :
-       L.BLOCKS[id] ? '<small>tap → hotbar</small>' : '<small>crafting</small>');
+      (L.ITEMS[id] && L.ITEMS[id].food ? '<small>tap to eat</small>' : '<small>tap → hotbar</small>');
     cell.onclick = () => {
       if (L.ITEMS[id] && L.ITEMS[id].food) { eatFood(); renderInventory(); return; }
-      if (L.ITEMS[id]) { if (dropFromInventory(id)) { toast('🫳 Dropped 1 ' + L.itemName(id) + ' in front of you'); renderInventory(); } return; }
-      if (L.BLOCKS[id]) {
+      /* fun7c-D: ITEMS go to the hotbar like blocks (they used to DROP
+         on tap, so a stick could never be taken in hand at all). Drop
+         still exists — the DROP button drops the selected hotbar slot. */
+      if (L.ITEMS[id] || L.BLOCKS[id]) {
         HOTBAR[selSlot] = id; heldKey = '';
         sfx.pop(); renderHotbar(); renderInventory();
-        toast(L.BLOCKS[id].name + ' in hotbar slot ' + (selSlot + 1));
+        toast(L.itemName(id) + ' in hotbar slot ' + (selSlot + 1) + ' — now in your hand 🖐️');
       }
     };
     grid.appendChild(cell);
   }
   body.appendChild(grid);
+  if (pages > 1) {
+    const pager = document.createElement('div');
+    pager.className = 'invpager';
+    pager.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px';
+    const prev = document.createElement('button');
+    prev.className = 'profile-action secondary'; prev.textContent = '‹ Prev';
+    prev.disabled = invPage <= 0;
+    prev.onclick = () => { if (invPage > 0) { invPage--; renderInventory(); } };
+    const mid = document.createElement('div');
+    mid.style.cssText = 'text-align:center;font-size:13px;opacity:.9';
+    mid.textContent = 'Page ' + (invPage + 1) + ' / ' + pages;
+    const dots = document.createElement('div');
+    dots.style.cssText = 'font-size:10px;letter-spacing:3px;margin-top:2px';
+    dots.textContent = Array.from({ length: pages }, (_, i) => i === invPage ? '●' : '○').join('');
+    mid.appendChild(dots);
+    const next = document.createElement('button');
+    next.className = 'profile-action secondary'; next.textContent = 'Next ›';
+    next.disabled = invPage >= pages - 1;
+    next.onclick = () => { if (invPage < pages - 1) { invPage++; renderInventory(); } };
+    pager.appendChild(prev); pager.appendChild(mid); pager.appendChild(next);
+    body.appendChild(pager);
+    // swipe left/right on the grid turns the page (a tap is untouched:
+    // only a clearly horizontal >48px swipe counts)
+    let swipeX = null, swipeY = null;
+    grid.addEventListener('touchstart', e => {
+      const t = e.touches && e.touches[0]; swipeX = t ? t.clientX : null; swipeY = t ? t.clientY : null;
+    }, { passive: true });
+    grid.addEventListener('touchend', e => {
+      if (swipeX == null) return;
+      const t = e.changedTouches && e.changedTouches[0];
+      if (t) {
+        const dx = t.clientX - swipeX, dy = t.clientY - swipeY;
+        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) {
+          if (dx < 0 && invPage < pages - 1) { invPage++; renderInventory(); }
+          else if (dx > 0 && invPage > 0) { invPage--; renderInventory(); }
+        }
+      }
+      swipeX = null; swipeY = null;
+    }, { passive: true });
+  }
   const tool = document.createElement('div'); tool.className = 'card';
   tool.style.marginTop = '12px';
   tool.className = 'card item-card';
@@ -5062,9 +5186,12 @@ function fun7Use() {
 function fun7SpawnDrop(id) {
   const f = lookDir();
   const x = player.pos.x + f.x * 1.2, y = player.pos.y + 0.6, z = player.pos.z + f.z * 1.2;
-  spawnPickup(x, y, z, id, 1);
+  /* fun7c-C: rest on MY client (I am the dropper); the MQTT copy tells
+     peers it is a player drop — on their client it carries no rest, so
+     they can pick it up immediately. */
+  spawnPickup(x, y, z, id, 1, { rest: true });
   if (S.worldKind === 'meadow' && !S.mpOff)
-    mpPublish('drop', { from: mpMyId, id, n: 1, x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2) });
+    mpPublish('drop', { from: mpMyId, id, n: 1, rest: 1, x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2) });
 }
 let lastDropAt = 0;
 function dropSelected() {
@@ -5223,7 +5350,9 @@ function mpConnect() {
       if (!(L.BLOCKS[m.id] || L.ITEMS[m.id])) return;
       if (![m.x, m.y, m.z].every(Number.isFinite) || m.x < 0 || m.x > L.W || m.z < 0 || m.z > L.D || m.y < 0 || m.y > L.H + 2) return;
       if (pickups.length > 240) return;
-      spawnPickup(m.x, m.y, m.z, m.id, Math.max(1, Math.min(64, Math.floor(m.n) || 1)));
+      /* fun7c-C: rest only if this drop is somehow my own echo — a
+         peer's drop is collectible by me at once. */
+      spawnPickup(m.x, m.y, m.z, m.id, Math.max(1, Math.min(64, Math.floor(m.n) || 1)), { rest: !!m.rest && String(m.from) === String(mpMyId) });
     } else if (sub === 'social') {
       handleSocialMsg(m);
     } else if (sub === 'sync-req') {
@@ -6759,11 +6888,21 @@ function step(now) {
     const s = Math.max(0.2, p.life / 0.7); p.m.scale.set(s, s, s);
   }
   for(let i=pickups.length-1;i>=0;i--){ const p=pickups[i]; p.t+=dt;
+    /* fun7c-C: a freshly DROPPED pickup rests where it landed — the
+       dropper cannot magnet it straight back (L.pickupResting: 3 s or
+       2.5 blocks away). Other players never get rest on their client,
+       so they can pick it up at once. Mined pickups are unaffected. */
+    if (p.rest) {
+      const pdist = Math.hypot(player.pos.x - p.m.position.x, player.pos.z - p.m.position.z);
+      if (L.pickupResting(p.t, pdist)) { p.m.rotation.y += dt*7; continue; }
+      p.rest = false;
+    }
+    p.mt += dt;
     const tgt={x:player.pos.x,y:player.pos.y+1.1,z:player.pos.z};
-    const st=p.t<0.22?{x:p.m.position.x,y:p.m.position.y+dt*1.2,z:p.m.position.z,arrived:false}
+    const st=p.mt<0.22?{x:p.m.position.x,y:p.m.position.y+dt*1.2,z:p.m.position.z,arrived:false}
       :L.magnetStep(p.m.position,tgt,dt);
     p.m.position.set(st.x,st.y,st.z); p.m.rotation.y+=dt*7; p.m.rotation.x+=dt*4;
-    if(st.arrived||p.t>2.5){ scene.remove(p.m); pickups.splice(i,1); addInv(p.id,p.n); sfx.pickup();
+    if(st.arrived||p.mt>2.5){ scene.remove(p.m); pickups.splice(i,1); addInv(p.id,p.n); sfx.pickup();
       const hb=$('hotbar'); if(hb){hb.style.transform='scale(1.06)'; setTimeout(()=>hb.style.transform='',130);} save(); } }
   for(let i=popMeshes.length-1;i>=0;i--){ const p=popMeshes[i]; p.t+=dt; const k=Math.max(0,1-p.t/0.22);
     p.m.scale.set(k,k,k); p.m.material.opacity=0.85*k;
