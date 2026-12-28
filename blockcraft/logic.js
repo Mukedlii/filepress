@@ -411,6 +411,85 @@
     if (!b) return null;
     return { boxes: b.boxes || [[0, 0, 0, 1, 1, 1]], tile: b.tile, tint: b.tint || null };
   }
+  /* fun7e (2026-12-29, Mark 00:21, with screenshots): ONE icon source.
+     The craft list showed stock emoji from the recipe defs (every
+     stair recipe carried the ladder emoji, every slab the same white
+     bar, fence = log emoji, gate = road-barrier, chest = toolbox),
+     while the bag drew the raw material tile (Door/Fence/Gate/Sign
+     all looked like the same planks cube, stairs like plain material
+     cubes) — two surfaces, two wrong pictures, neither the item's
+     shape. itemIcon(id) is the single descriptor every surface now
+     renders (via BCIcons in itemicons.js): the item's OWN form boxes
+     (from itemForm above, so the icon matches the hand viewmodel and
+     the ground pickup) filled with its OWN tile + tint or its own
+     colours, plus a small detail layer for the shapes a box layout
+     alone cannot say: door handle + grooves, gate rails + diagonal
+     brace, chest lid line + gold latch, sign text lines, a pillow on
+     the bed; the torch, flowers, cactus and ladder get explicit
+     detail boxes (stick + flame, stems + heads, slimmer body + arm,
+     two rails + rungs) instead of the plain cube/panel their
+     collision boxes suggest. Pure data (JSON-able, deterministic) so
+     tests can prove coverage + uniqueness; returns null only for
+     unknown ids. */
+  const hex6 = n => '#' + (n >>> 0).toString(16).padStart(6, '0').slice(-6);
+  function iconBox(b, tile, tint) {
+    return { b: [b[0], b[1], b[2], b[3], b[4], b[5]],
+             tile: tile == null ? null : tile,
+             tint: tint ? [tint[0], tint[1], tint[2]] : null,
+             color: b[6] != null ? hex6(b[6]) : null };
+  }
+  function itemIcon(id) {
+    const form = itemForm(id);
+    if (!form) return null;
+    let boxes = form.boxes.map(b => iconBox(b, form.tile, form.tint));
+    const marks = [];
+    const M = (axis, at, rect, color, alpha) => marks.push({ axis, at, rect, color, alpha: alpha == null ? 1 : alpha });
+    const MP = (axis, at, poly, color, alpha) => marks.push({ axis, at, poly, color, alpha: alpha == null ? 1 : alpha });
+    if (ITEMS[id]) {
+      // hand items: the explicit ITEM_FORMS boxes carry their colours
+    } else if (id === 28) { // Torch: stick + flame (its tile art, as boxes)
+      boxes = [iconBox([0.44, 0, 0.44, 0.56, 0.55, 0.56, 0x8a5a33], null, null),
+               iconBox([0.36, 0.55, 0.36, 0.64, 0.92, 0.64, 0xff9800], null, null),
+               iconBox([0.42, 0.62, 0.42, 0.58, 1, 0.58, 0xffd54f], null, null)];
+    } else if (id === 23) { // Flowers: stem + coloured heads
+      boxes = [iconBox([0.46, 0, 0.46, 0.54, 0.55, 0.54, 0x3d7a2a], null, null),
+               iconBox([0.28, 0.55, 0.28, 0.52, 0.78, 0.52, 0xff5252], null, null),
+               iconBox([0.55, 0.60, 0.50, 0.74, 0.84, 0.69, 0xffd740], null, null),
+               iconBox([0.40, 0.68, 0.18, 0.60, 0.90, 0.38, 0xe040fb], null, null)];
+    } else if (id === 25) { // Cactus: slimmer body + one arm, own tile
+      boxes = [iconBox([0.22, 0, 0.22, 0.78, 1, 0.78], 26, null),
+               iconBox([0.02, 0.42, 0.36, 0.22, 0.58, 0.64], 26, null),
+               iconBox([0.02, 0.42, 0.36, 0.22, 0.80, 0.64], 26, null)];
+    } else if (isLadderId(id)) { // Ladder: two rails + rungs (log tile)
+      boxes = [iconBox([0.08, 0, 0, 0.22, 1, 0.12], 5, null),
+               iconBox([0.78, 0, 0, 0.92, 1, 0.12], 5, null)];
+      for (const y of [0.16, 0.40, 0.64, 0.86]) boxes.push(iconBox([0.08, y, 0, 0.92, y + 0.09, 0.12], 5, null));
+    } else {
+      const di = doorInfo(id), gi = gateInfo(id);
+      if (di) { // broad face: plane 'x' doors are thin in z (face = z), plane 'z' thin in x
+        const front = di.plane === 'x' ? 'z' : 'x';
+        M(front, 0.56, [0.76, 0.44, 0.87, 0.55], '#4a2f14');          // handle
+        M(front, 0.56, [0.08, 0.50, 0.92, 0.535], '#000000', 0.28);  // mid groove
+        M(front, 0.56, [0.08, 0.90, 0.92, 0.925], '#000000', 0.18);  // top groove
+      } else if (gi) {
+        const front = gi.plane === 'x' ? 'z' : 'x';
+        M(front, 0.56, [0.03, 0.78, 0.97, 0.90], '#5d3f1e', 0.85);   // rails
+        M(front, 0.56, [0.03, 0.10, 0.97, 0.22], '#5d3f1e', 0.85);
+        MP(front, 0.56, [[0.05, 0.22], [0.17, 0.22], [0.95, 0.78], [0.95, 0.66]], '#000000', 0.30); // diagonal brace
+      } else if (id === 24 || id === 148) { // chests: lid line + gold latch
+        M('z', 1, [0.02, 0.60, 0.98, 0.67], '#2e1c05', 0.6);
+        M('z', 1, [0.43, 0.47, 0.57, 0.67], '#ffd740');
+        M('x', 1, [0.02, 0.60, 0.98, 0.67], '#2e1c05', 0.6);
+      } else if (id === 149) { // Bed: cream pillow on the tinted base
+        boxes.push(iconBox([0.06, 0.38, 0.10, 0.42, 0.52, 0.90, 0xf7f2e6], null, null));
+      } else if (id === 151) { // Sign: two text lines on the board face
+        M('z', 0.56, [0.14, 0.78, 0.86, 0.85], '#4a2f14', 0.85);
+        M('z', 0.56, [0.14, 0.62, 0.68, 0.69], '#4a2f14', 0.85);
+      }
+    }
+    const blk = BLOCKS[id];
+    return { boxes, marks, alpha: blk && blk.transparent ? 0.55 : 1 };
+  }
   /* fun7c-A (Mark 2026-12-28 23:44/23:50: crafted bread+torch present,
      the new fun7 items gone after a reload): the render code is proven
      correct (fun7c render-path test), so the loss sits in persistence —
@@ -2617,6 +2696,6 @@
            MOB_LOCO, angDiffTo, makeMobBody, mobStep, separationForce,
            swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir,
            EYE_H, SNEAK_H, SNEAK_EYE_H, STEP_H, REACH, FOV_DEG, NEAR_PLANE, TP_CAM_DIST, WALK_SPEED, SPRINT_SPEED, SNEAK_SPEED, GRAVITY, JUMP_APEX, JUMP_VEL, fovForAspect, defaultState,
-           shapeBoxes, cellTopY, FUN7_MATS, slabId, slabMatOf, stairId, stairMatOf, stairDirOf, doorInfo, doorBase, doorToggleId, gateInfo, gateToggleId, isLadderId, onLadder, cleanChestInv, cleanSignText, cleanMeta, metaBeats, chestTransfer, slabTopForHit, stairDirFor, doorBaseForFacing, gateBaseForHit, ladderIdForHit, bedHeadDelta, dropOne, pickupResting, DROP_REST_S, DROP_REST_DIST, ITEM_FORMS, itemForm, invSnapshot, applyInvSnapshot, TRADERS, traderDef, traderLevel, ensureTrader, traderOffers, doTrade, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
+           shapeBoxes, cellTopY, FUN7_MATS, slabId, slabMatOf, stairId, stairMatOf, stairDirOf, doorInfo, doorBase, doorToggleId, gateInfo, gateToggleId, isLadderId, onLadder, cleanChestInv, cleanSignText, cleanMeta, metaBeats, chestTransfer, slabTopForHit, stairDirFor, doorBaseForFacing, gateBaseForHit, ladderIdForHit, bedHeadDelta, dropOne, pickupResting, DROP_REST_S, DROP_REST_DIST, ITEM_FORMS, itemForm, itemIcon, invSnapshot, applyInvSnapshot, TRADERS, traderDef, traderLevel, ensureTrader, traderOffers, doTrade, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
 

@@ -216,7 +216,7 @@ const stripIds = W => W.hb().children.map(c => Number(c.dataset.hbId));
   const css = fs.readFileSync(__dirname + '/turbo.css', 'utf8');
   ok(css.includes('#hotbar{overflow-x:auto') && css.includes('touch-action:pan-x'), 'turbo.css: hotbar scrolls sideways with pan-x');
   const html = fs.readFileSync(__dirname + '/index.html', 'utf8');
-  ok(html.includes('game.js?v=fun7d'), 'cache-bust is fun7d');
+  ok(html.includes('game.js?v=fun7e'), 'cache-bust is fun7e (bumped by the fun7e icon round)');
 }
 
 console.log('fun7d.test.cjs: ' + n + ' assertions passed');
