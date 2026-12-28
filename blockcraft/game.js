@@ -3711,12 +3711,21 @@ function despawnKing(reward) {
    ring) plus crystal-slime minions below half HP. The King Slime
    stays the roaming night boss; this one holds a place. */
 let golem = null, golemCooldown = 20, golemMinions = [], bossBar = null;
+/* bossbar-fix-v1: BOTH boss bars (Grinch + Crystal Golem) share this
+   placement. Mark's 2026-12-28 screenshot: the old top:64px bar sat on
+   the top HUD's second button row and covered the menu buttons. The
+   phone HUD stack ends at safe-area + ~160px (topbar rows ~85, goal
+   pill ~124, Online/Invite row ~160), so the bars now hang BELOW all
+   of it at safe-area + 168px, narrower (min(340px,78vw)) and shorter,
+   pointer-events:none and z-index 9 — under every HUD menu (z>=10),
+   so they can never cover or swallow a menu tap in any state. */
+const BOSSBAR_CSS = 'position:fixed;top:calc(env(safe-area-inset-top,0px) + 168px);left:50%;transform:translateX(-50%);width:min(340px,78vw);z-index:9;pointer-events:none;border-radius:10px;padding:4px 8px;color:#fff;font:600 12px system-ui;text-align:center;display:none';
 function bossBarEl() {
   if (bossBar) return bossBar;
   const d = document.createElement('div');
   d.id = 'bossbar';
-  d.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%);width:min(430px,86vw);z-index:40;background:rgba(16,10,28,.72);border:2px solid #4fe8dc;border-radius:12px;padding:6px 10px;color:#fff;font:600 13px system-ui;text-align:center;display:none';
-  d.innerHTML = '<div><span class="bb-name"></span></div><div style="height:9px;background:#2b2140;border-radius:5px;margin-top:4px;overflow:hidden"><div class="bb-fill" style="height:100%;width:100%;background:linear-gradient(90deg,#4fe8dc,#b388ff);transition:width .15s"></div></div>';
+  d.style.cssText = BOSSBAR_CSS + ';background:rgba(16,10,28,.72);border:1.5px solid #4fe8dc';
+  d.innerHTML = '<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span class="bb-name"></span></div><div style="height:7px;background:#2b2140;border-radius:4px;margin-top:3px;overflow:hidden"><div class="bb-fill" style="height:100%;width:100%;background:linear-gradient(90deg,#4fe8dc,#b388ff);transition:width .15s"></div></div>';
   document.body.appendChild(d);
   bossBar = d; return d;
 }
@@ -3875,8 +3884,8 @@ function grinchBarEl() {
   if (grinchBar) return grinchBar;
   const d = document.createElement('div');
   d.id = 'grinchbar';
-  d.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%);width:min(430px,86vw);z-index:40;background:rgba(20,12,16,.72);border:2px solid #7bc47f;border-radius:12px;padding:6px 10px;color:#fff;font:600 13px system-ui;text-align:center;display:none';
-  d.innerHTML = '<div>🎄 THE GRINCH <span class="gb-count"></span></div><div style="height:9px;background:#3a2b2b;border-radius:5px;margin-top:4px;overflow:hidden"><div class="gb-fill" style="height:100%;width:100%;background:linear-gradient(90deg,#69f0ae,#c62828);transition:width .15s"></div></div>';
+  d.style.cssText = BOSSBAR_CSS + ';background:rgba(20,12,16,.72);border:1.5px solid #7bc47f';
+  d.innerHTML = '<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🎄 THE GRINCH <span class="gb-count"></span></div><div style="height:7px;background:#3a2b2b;border-radius:4px;margin-top:3px;overflow:hidden"><div class="gb-fill" style="height:100%;width:100%;background:linear-gradient(90deg,#69f0ae,#c62828);transition:width .15s"></div></div>';
   document.body.appendChild(d);
   grinchBar = d; return d;
 }
