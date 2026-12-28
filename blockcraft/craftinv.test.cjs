@@ -68,7 +68,8 @@ for (const g of L.GEAR) if (g.gives) for (const id of Object.keys(g.gives))
 // above passed, so this suite now also runs fun7c.test.cjs, which
 // executes the verbatim renderInventory/renderHotbar extracted from
 // game.js on a fake DOM and counts the actually-created cells per ID
-// (plus the inv-snapshot persistence fix and the paged inventory).
+// (plus the inv-snapshot persistence fix; fun7d: the bag is a single
+// list again and the swipe lives on the main-screen quick bar).
 require('./fun7c.test.cjs');
 
 console.log('craftinv.test.cjs: ' + n + ' assertions passed');

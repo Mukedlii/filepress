@@ -2645,8 +2645,44 @@ function updateHeldItem(dt, now) {
 }
 
 // ---- HUD / hotbar -----------------------------------------------------------
-const HOTBAR = [2, 3, 7, 5, 8, 9, 14, 16];
+/* fun7d (Mark 2026-12-29 00:09, with his hotbar screenshot): the swipe
+   he asked for belongs to the MAIN-SCREEN quick bar, not the bag. The
+   strip now holds EVERY placeable block and hand item the player owns
+   — not just the fixed 8 — and scrolls sideways. Order: the classic
+   base order first (stable), then every other owned id ascending;
+   the list is rebuilt deterministically from the inventory, and an id
+   once shown stays for the session (a 0-count slot stays selectable,
+   exactly like the base 8 always did), so the order never reshuffles
+   across saves or actions. Selection is ID-based (selId); selSlot is
+   only its current index in HOTBAR, kept in sync by syncHotbar(). */
+const HOTBAR_BASE = [2, 3, 7, 5, 8, 9, 14, 16];
+let HOTBAR = HOTBAR_BASE.slice();
 let selSlot = 0;
+let selId = HOTBAR[0];
+let hotbarScroll = 0, hotbarReveal = false, hbDrag = null;
+function hotbarEligible(id) {
+  if (L.ITEMS[id]) return !L.ITEMS[id].food;   // food is eaten from the bag, not held
+  return !!(L.BLOCKS[id] && L.PLACEABLE.includes(id));
+}
+function hotbarIds() {
+  const out = [], seen = new Set();
+  const push = id => { if (!seen.has(id) && hotbarEligible(id)) { seen.add(id); out.push(id); } };
+  for (const id of HOTBAR_BASE) push(id);
+  if (room) { for (const id of L.PLACEABLE) push(id); }
+  else for (const id of Object.keys(S.inv).map(Number).filter(id => S.inv[id] > 0).sort((a, b) => a - b)) push(id);
+  return out;
+}
+function syncHotbar() {
+  for (const id of hotbarIds()) if (!HOTBAR.includes(id)) HOTBAR.push(id);
+  let i = HOTBAR.indexOf(selId);
+  if (i < 0) { selId = HOTBAR[0]; i = 0; }
+  selSlot = i;
+}
+function selectHotbarId(id, reveal) {
+  if (!HOTBAR.includes(id)) HOTBAR.push(id);
+  selId = id; selSlot = HOTBAR.indexOf(id);
+  if (reveal) hotbarReveal = true;
+}
 const tileCache = new Map();
 function tileDataURL(tileI) {
   if (tileCache.has(tileI)) return tileCache.get(tileI);
@@ -2656,10 +2692,17 @@ function tileDataURL(tileI) {
   const url = c.toDataURL(); tileCache.set(tileI, url); return url;
 }
 function renderHotbar() {
-  const hb = $('hotbar'); hb.innerHTML = '';
-  HOTBAR.forEach((id, i) => {
+  syncHotbar();
+  const hb = $('hotbar');
+  /* fun7d: innerHTML='' resets the strip's scrollLeft too — snapshot
+     it and put it back, so mining/placing/crafting never throw the
+     strip back to its start (same disease as scroll-keep-v1, sideways). */
+  const keepScroll = hb.scrollLeft || hotbarScroll;
+  hb.innerHTML = '';
+  HOTBAR.forEach((id) => {
     const d = document.createElement('div');
-    d.className = 'slot' + (i === selSlot ? ' sel' : '');
+    d.className = 'slot' + (id === selId ? ' sel' : '');
+    d.dataset.hbId = id;
     /* fun7c-D: ITEM ids (stick & co.) can sit in the hotbar too — they
        have no atlas tile, so the slot shows their emoji icon instead
        of a block face (the old code read BLOCKS[id].tile and would
@@ -2670,10 +2713,42 @@ function renderHotbar() {
       d.style.backgroundImage = `url(${tileDataURL(L.BLOCKS[id].tile)})`;
       d.innerHTML = `<div class="nm">${L.BLOCKS[id].name.split(' ')[0]}</div><div class="cnt">${room?'∞':S.inv[id] || 0}</div>`;
     }
-    d.addEventListener('pointerdown', e => { e.preventDefault(); selSlot = i; heldKey = ''; heroHeldKey = ''; setActionMode('place'); renderHotbar(); sfx.pop(); });
+    /* fun7d: TAP selects, DRAG scrolls the strip. A press that moves
+       >8px is a swipe, not a tap: mouse drags scroll the strip by
+       hand; touch lets the browser's native pan-x scrolling take over
+       (it ends in pointercancel, which clears the pending tap), so a
+       swipe never selects and never reaches the look controls — the
+       strip is in isInteractiveTarget() already, so it cannot rotate
+       the camera or fire a game action either. */
+    d.addEventListener('pointerdown', e => {
+      hbDrag = { id, x: e.clientX, sl: hb.scrollLeft || 0, moved: false, mouse: e.pointerType === 'mouse' };
+    });
+    d.addEventListener('pointermove', e => {
+      if (!hbDrag || hbDrag.id !== id) return;
+      const dx = e.clientX - hbDrag.x;
+      if (Math.abs(dx) > 8) hbDrag.moved = true;
+      if (hbDrag.moved && hbDrag.mouse) { hb.scrollLeft = hbDrag.sl - dx; hotbarScroll = hb.scrollLeft; }
+    });
+    d.addEventListener('pointerup', () => {
+      if (!hbDrag || hbDrag.id !== id) return;
+      const wasDrag = hbDrag.moved; hbDrag = null;
+      if (wasDrag) return;
+      selectHotbarId(id); heldKey = ''; heroHeldKey = ''; setActionMode('place'); renderHotbar(); sfx.pop();
+    });
+    d.addEventListener('pointercancel', () => { if (hbDrag && hbDrag.id === id) hbDrag = null; });
     hb.appendChild(d);
   });
+  if (hotbarReveal) {
+    hotbarReveal = false;
+    const selEl = hb.children[selSlot];
+    if (selEl && typeof selEl.offsetLeft === 'number') hb.scrollLeft = Math.max(0, selEl.offsetLeft - 10);
+  } else hb.scrollLeft = keepScroll;
+  hotbarScroll = hb.scrollLeft || 0;
 }
+/* fun7d: remember the strip's sideways scroll between re-renders
+   (renderHotbar also snapshots it; this keeps it fresh while the
+   player swipes without any action in between). */
+$('hotbar').addEventListener('scroll', () => { hotbarScroll = $('hotbar').scrollLeft || 0; }, { passive: true });
 function toolDef() { return L.TOOLS.find(t => t.id === S.tool) || L.TOOLS[0]; }
 let hungerT = 0, regenT = 0, hurtCd = 0;
 function addXp(n) {
@@ -3700,89 +3775,47 @@ function invIcon(id) {
   if (L.ITEMS[id]) return '<div class="ic">' + L.ITEMS[id].icon + '</div>';
   return '<div class="ic"><img src="' + tileDataURL(L.BLOCKS[id].tile) + '"></div>';
 }
-/* fun7c-B (Mark 2026-12-28 23:50): the bag list is PAGED — swipe
-   left/right or use the ‹ › arrows; 20 cells (5×4) per page, page dots
-   + counter below the grid. The current page survives action
-   re-renders (same spirit as scroll-keep): crafting/tapping never
-   throws you back to page 1. */
-const INV_PAGE_SIZE = 20;
-let invPage = 0;
+/* fun7d (Mark 2026-12-29 00:09): the fun7c PAGED bag is reverted at
+   Mark's word — in the bag he wants ONE scrollable list with
+   everything in one place ("inventoryban egy helyen látni lehet
+   mindent"). The sideways swipe moved to the main-screen quick bar
+   instead (see renderHotbar). Scroll-keep (fun7b) still applies:
+   the list keeps its scroll position across action re-renders. */
 function renderInventory() {
   const body = $('inv-body'); const keepTop = scrollKeep(body); body.innerHTML = '';
   const wardrobe=document.createElement('button');wardrobe.className='profile-action secondary';wardrobe.textContent='Profile & wardrobe';wardrobe.onclick=()=>{renderProfile();openSheet('sheet-profile');};body.appendChild(wardrobe);
   const info = document.createElement('p');
   info.style.cssText = 'opacity:.85;font-size:13px;margin-bottom:10px';
-  info.textContent = 'Tap a block or item to put it in the selected hotbar slot (' +
-    (selSlot + 1) + ' of ' + HOTBAR.length + ') — it then shows in your hand. Tap food to eat.';
+  info.textContent = 'Tap a block or item to select it in the quick bar — it then shows in your hand. ' +
+    'The quick bar swipes sideways and holds everything you own. Tap food to eat.';
   body.appendChild(info);
   const grid = document.createElement('div'); grid.className = 'invgrid';
-  const allIds = (room?L.PLACEABLE.filter(id=>id!==16):Object.keys(S.inv).map(Number).filter(id => S.inv[id] > 0))
+  const ids = (room?L.PLACEABLE.filter(id=>id!==16):Object.keys(S.inv).map(Number).filter(id => S.inv[id] > 0))
     .sort((a, b) => a - b);
-  const pages = Math.max(1, Math.ceil(allIds.length / INV_PAGE_SIZE));
-  invPage = Math.max(0, Math.min(invPage, pages - 1));
-  const ids = allIds.slice(invPage * INV_PAGE_SIZE, (invPage + 1) * INV_PAGE_SIZE);
   if (!ids.length) grid.innerHTML = '<p>Empty — go mine something ⛏️</p>';
   for (const id of ids) {
     const cell = document.createElement('div');
-    cell.className = 'invcell' + (HOTBAR[selSlot] === id ? ' sel' : '');
+    cell.className = 'invcell' + (selId === id ? ' sel' : '');
     cell.dataset.invId = id;
     cell.innerHTML = invIcon(id) + '<b>' + L.itemName(id) + '</b>' +
       '<div class="cnt">×' + (room?'∞':S.inv[id]) + '</div>' +
-      (L.ITEMS[id] && L.ITEMS[id].food ? '<small>tap to eat</small>' : '<small>tap → hotbar</small>');
+      (L.ITEMS[id] && L.ITEMS[id].food ? '<small>tap to eat</small>' : '<small>tap → quick bar</small>');
     cell.onclick = () => {
       if (L.ITEMS[id] && L.ITEMS[id].food) { eatFood(); renderInventory(); return; }
       /* fun7c-D: ITEMS go to the hotbar like blocks (they used to DROP
          on tap, so a stick could never be taken in hand at all). Drop
-         still exists — the DROP button drops the selected hotbar slot. */
+         still exists — the DROP button drops the selected hotbar slot.
+         fun7d: the tap SELECTS the id in the quick bar (id-based) and
+         reveals it there, instead of overwriting a fixed slot. */
       if (L.ITEMS[id] || L.BLOCKS[id]) {
-        HOTBAR[selSlot] = id; heldKey = '';
+        selectHotbarId(id, true); heldKey = '';
         sfx.pop(); renderHotbar(); renderInventory();
-        toast(L.itemName(id) + ' in hotbar slot ' + (selSlot + 1) + ' — now in your hand 🖐️');
+        toast(L.itemName(id) + ' — in your hand 🖐️');
       }
     };
     grid.appendChild(cell);
   }
   body.appendChild(grid);
-  if (pages > 1) {
-    const pager = document.createElement('div');
-    pager.className = 'invpager';
-    pager.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px';
-    const prev = document.createElement('button');
-    prev.className = 'profile-action secondary'; prev.textContent = '‹ Prev';
-    prev.disabled = invPage <= 0;
-    prev.onclick = () => { if (invPage > 0) { invPage--; renderInventory(); } };
-    const mid = document.createElement('div');
-    mid.style.cssText = 'text-align:center;font-size:13px;opacity:.9';
-    mid.textContent = 'Page ' + (invPage + 1) + ' / ' + pages;
-    const dots = document.createElement('div');
-    dots.style.cssText = 'font-size:10px;letter-spacing:3px;margin-top:2px';
-    dots.textContent = Array.from({ length: pages }, (_, i) => i === invPage ? '●' : '○').join('');
-    mid.appendChild(dots);
-    const next = document.createElement('button');
-    next.className = 'profile-action secondary'; next.textContent = 'Next ›';
-    next.disabled = invPage >= pages - 1;
-    next.onclick = () => { if (invPage < pages - 1) { invPage++; renderInventory(); } };
-    pager.appendChild(prev); pager.appendChild(mid); pager.appendChild(next);
-    body.appendChild(pager);
-    // swipe left/right on the grid turns the page (a tap is untouched:
-    // only a clearly horizontal >48px swipe counts)
-    let swipeX = null, swipeY = null;
-    grid.addEventListener('touchstart', e => {
-      const t = e.touches && e.touches[0]; swipeX = t ? t.clientX : null; swipeY = t ? t.clientY : null;
-    }, { passive: true });
-    grid.addEventListener('touchend', e => {
-      if (swipeX == null) return;
-      const t = e.changedTouches && e.changedTouches[0];
-      if (t) {
-        const dx = t.clientX - swipeX, dy = t.clientY - swipeY;
-        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) {
-          if (dx < 0 && invPage < pages - 1) { invPage++; renderInventory(); }
-          else if (dx > 0 && invPage > 0) { invPage--; renderInventory(); }
-        }
-      }
-      swipeX = null; swipeY = null;
-    }, { passive: true });
-  }
   const tool = document.createElement('div'); tool.className = 'card';
   tool.style.marginTop = '12px';
   tool.className = 'card item-card';
@@ -3814,6 +3847,11 @@ function renderCraft() {
     btn.onclick = () => {
       if (L.doCraft(S, r)) {
         sfx.buy(); addXp(3); banner(r.icon + ' Crafted ' + r.name + '!'); if(r.id==='planks') first60Event('planks'); chainEvent('craft', r.id);
+        /* fun7d: name the product + amount in a toast too — the item
+           lands in the quick bar automatically (renderHotbar syncs
+           every owned id), and Mark should SEE where it went. */
+        const [gid, gcnt] = Object.entries(r.gives)[0] || [];
+        if (gid !== undefined) toast('+' + gcnt + ' ' + L.itemName(+gid));
         refreshAll(); save(); renderCraft();
       }
     };
@@ -3858,7 +3896,9 @@ function renderCraft() {
     btn.disabled=(equipped&&owned&&!g.gives)||(!owned&&!L.canCraft(S,{needs}));
     btn.onclick=()=>{
       if(!owned||g.gives){if(!L.canCraft(S,{needs}))return;for(const k in needs)S.inv[k]-=needs[k];}
-      if(g.gives)for(const k in g.gives)addInv(+k,g.gives[k],true);
+      if(g.gives){for(const k in g.gives)addInv(+k,g.gives[k],true);
+        const [gid, gcnt] = Object.entries(g.gives)[0] || [];
+        if (gid !== undefined) toast('+' + gcnt + ' ' + L.itemName(+gid));}
       else if(g.id==='Shield')c.shield=true;
       else if(g.id==='Armour')c.armor=Math.min(3,(c.armor||0)+1);
       else{c.gear[g.id]=true;c.weapon=g.id;}

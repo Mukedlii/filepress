@@ -30,6 +30,12 @@
 .expedition-hero p{color:#d8eadd;font-size:13px;line-height:1.4}
 .complete .qbar div{background:#c2f78c}.qbar{background:#112d32;height:7px}
 #hotbar{max-width:calc(100vw - 12px);background:#10282ddb}
+/* fun7d: the quick bar swipes sideways and holds every owned
+   block/item — native horizontal panning on touch, no visible
+   scrollbar, slots never shrink to fit. */
+#hotbar{overflow-x:auto;overflow-y:hidden;touch-action:pan-x;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+#hotbar::-webkit-scrollbar{display:none}
+#hotbar .slot{flex:0 0 auto}
 .slot{width:clamp(30px,10.75vw,45px);height:clamp(35px,10.75vw,46px)}
 #vitals{bottom:calc(env(safe-area-inset-bottom,0px) + 61px)}
 .controls .abtn{background:#10282dd4;border-color:#b3dac788}

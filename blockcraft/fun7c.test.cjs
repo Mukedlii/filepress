@@ -6,8 +6,9 @@
 //     and the rendered cells are counted ID by ID — data-structure
 //     checks alone were NOT enough last time. Plus the persistence
 //     root-cause fix: stale-cloud rollback + inv snapshot merge.
-//  B. paged inventory: 20 cells/page, ‹ › arrows, dots, swipe; the
-//     page survives action re-renders.
+//  B. (fun7d REVERT) the bag is ONE scrollable list again — Mark
+//     wanted everything in one place; the paging is gone and the
+//     sideways swipe moved to the main-screen quick bar (fun7d.test).
 //  C. drop rest: a dropped pickup is not magnet-collected by its own
 //     dropper for 3 s / until 2.5 blocks away (L.pickupResting is the
 //     exact gate the game loop uses); peers collect at once.
@@ -78,8 +79,8 @@ function buildWorld(S) {
     'const tileCache = new Map();',
     'const atlas = { canvas: {} };',
     'const formTexCache = new Map();',
-    'let selSlot = 0; const HOTBAR = [2,3,7,5,8,9,14,16]; const room = null;',
-    'let invPage = 0; const INV_PAGE_SIZE = 20;',
+    'const HOTBAR_BASE = [2,3,7,5,8,9,14,16]; let HOTBAR = HOTBAR_BASE.slice();',
+    'let selSlot = 0; let selId = HOTBAR[0]; let hotbarScroll = 0, hotbarReveal = false, hbDrag = null; const room = null;',
     'const sfx = { pop(){} };',
     'const THREE = { Group: class { constructor(){ this.children=[]; } add(c){ this.children.push(c); } },',
     '  Mesh: class { constructor(g,m){ this.geometry=g; this.material=m; this.position={ set(){} }; } },',
@@ -96,11 +97,12 @@ function buildWorld(S) {
     extract('scrollKeep'), extract('scrollRestore'),
     extract('tileDataURL'), extract('invIcon'), extract('toolDef'),
     extract('formTileMat'), extract('formMesh'),
+    extract('hotbarEligible'), extract('hotbarIds'), extract('syncHotbar'), extract('selectHotbarId'),
     extract('renderHotbar'), extract('renderInventory'),
     'return { renderInventory, renderHotbar, formMesh, HOTBAR,',
     '  body: () => document.getElementById("inv-body"),',
     '  hb: () => document.getElementById("hotbar"),',
-    '  page: () => invPage, sel: () => selSlot };',
+    '  selId: () => selId, sel: () => selSlot };',
   ].join('\n');
   return new Function('L', 'S', 'document', code)(L, S, documentStub);
 }
@@ -131,18 +133,13 @@ function craftAll() {
   const S = craftAll();
   const W = buildWorld(S);
   W.renderInventory();
+  // fun7d: ONE render, ONE list — every owned id is right there
   const seen = new Set();
-  let pages = 0;
-  for (;;) {
-    pages++;
-    for (const id of renderedIds(W)) { ok(!seen.has(id), 'id rendered once: ' + id); seen.add(id); }
-    const next = findButton(W.body(), 'Next ›');
-    if (!next || next.disabled) break;
-    next.onclick();
-    ok(pages < 12, 'paging terminates');
-  }
+  for (const id of renderedIds(W)) { ok(!seen.has(id), 'id rendered once: ' + id); seen.add(id); }
   const invIds = Object.keys(S.inv).map(Number).filter(id => S.inv[id] > 0);
-  ok(pages === Math.ceil(invIds.length / 20), 'page count = ceil(' + invIds.length + '/20) = ' + pages);
+  ok(seen.size === invIds.length, 'single list renders all ' + invIds.length + ' ids in one render');
+  ok(!findButton(W.body(), 'Next ›') && !findButton(W.body(), '‹ Prev'), 'no pager arrows in the bag (fun7d revert)');
+  ok(!findByClass(W.body(), 'invpager'), 'no pager element in the bag');
   for (const id of invIds) ok(seen.has(id), 'RENDERED in bag: ' + id + ' (' + L.itemName(id) + ')');
   // every recipe output specifically (the fun7 ones Mark missed first)
   for (const r of L.RECIPES) for (const id of Object.keys(r.gives).map(Number))
@@ -150,39 +147,21 @@ function craftAll() {
   for (const id of [79, 83, 111, 127, 131, 139, 140, 144, 148, 149, 151])
     ok(seen.has(id), 'fun7 id rendered: ' + id + ' (' + L.itemName(id) + ')');
 
-  // ---- B. page survives an action re-render; swipe turns pages -------
+  // ---- B. (fun7d) one list, stable across an action re-render --------
   const W2 = buildWorld(craftAll());
   W2.renderInventory();
-  const next2 = findButton(W2.body(), 'Next ›'); next2.onclick();
-  ok(W2.page() === 1, 'arrow turns to page 2');
-  const firstOnP2 = renderedIds(W2)[0];
+  const firstIds = renderedIds(W2);
   W2.renderInventory(); // an action re-render (craft/tap does this)
-  ok(W2.page() === 1 && renderedIds(W2)[0] === firstOnP2, 'page kept across re-render (no jump to page 1)');
-  const grid2 = findByClass(W2.body(), 'invgrid');
-  grid2._listeners.touchstart({ touches: [{ clientX: 300, clientY: 100 }] });
-  grid2._listeners.touchend({ changedTouches: [{ clientX: 190, clientY: 104 }] });
-  ok(W2.page() === 2, 'swipe left turns the page');
-  grid2._listeners.touchstart({ touches: [{ clientX: 100, clientY: 100 }] });
-  grid2._listeners.touchend({ changedTouches: [{ clientX: 230, clientY: 96 }] });
-  ok(W2.page() === 1, 'swipe right turns back');
-  const prev2 = findButton(W2.body(), '‹ Prev'); prev2.onclick();
-  ok(W2.page() === 0, 'prev arrow back to page 1');
+  ok(JSON.stringify(renderedIds(W2)) === JSON.stringify(firstIds), 'single list identical across re-render');
 
-  // ---- D. stick: tap in bag -> hotbar -> hotbar shows the stick ------
+  // ---- D. stick: tap in bag -> selected in quick bar -> shown --------
   const W3 = buildWorld(craftAll());
   W3.renderInventory();
-  let stickCell = null;
-  for (;;) {
-    const grid = findByClass(W3.body(), 'invgrid');
-    stickCell = grid.children.find(c => Number(c.dataset.invId) === 101) || null;
-    if (stickCell) break;
-    const nx = findButton(W3.body(), 'Next ›');
-    if (!nx || nx.disabled) break;
-    nx.onclick();
-  }
+  const grid = findByClass(W3.body(), 'invgrid');
+  const stickCell = grid.children.find(c => Number(c.dataset.invId) === 101) || null;
   ok(!!stickCell, 'stick cell found in bag');
   stickCell.onclick();
-  ok(W3.HOTBAR[W3.sel()] === 101, 'tap put the stick into the selected hotbar slot');
+  ok(W3.selId() === 101 && W3.HOTBAR[W3.sel()] === 101, 'tap SELECTED the stick in the quick bar (id-based)');
   W3.renderHotbar();
   const slot = W3.hb().children[W3.sel()];
   ok(!!slot && slot.innerHTML.includes('🥢') && slot.innerHTML.includes('Stick'),
@@ -208,13 +187,7 @@ function craftAll() {
   ok(L.applyInvSnapshot(main, null) === false && L.applyInvSnapshot(main, { inv: null }) === false, 'malformed snapshot ignored');
   // and the merged state renders the ladder through the REAL render path
   const W = buildWorld(main); W.renderInventory();
-  const seen = new Set();
-  for (;;) {
-    for (const id of renderedIds(W)) seen.add(id);
-    const nx = findButton(W.body(), 'Next ›');
-    if (!nx || nx.disabled) break;
-    nx.onclick();
-  }
+  const seen = new Set(renderedIds(W));
   for (const id of [144, 131, 148, 149, 151]) ok(seen.has(id), 'merged state renders fun7 id ' + id);
   // game.js wiring: snapshot written on save, merged on load + cloud adopt
   ok(src.includes("localStorage.setItem('blockcraft_inv1', snap)"), 'saveNow writes local inv snapshot');
