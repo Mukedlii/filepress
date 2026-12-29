@@ -1340,7 +1340,23 @@ function buildGeometry(water, x0, z0, x1, z1) {
     for (const f of FACES) {
       const n = getB(x + f.d[0], y + f.d[1], z + f.d[2]);
       const nDef = n ? L.BLOCKS[n] : null;
-      const visible = !n || (nDef.transparent && n !== id) || (isWater && n !== 17 && !nDef.liquid && false);
+      let visible = !n || (nDef.transparent && n !== id) || (isWater && n !== 17 && !nDef.liquid && false);
+      if (!visible && !isWater && nDef && !nDef.transparent) {
+        /* fun7f: a SHAPED neighbour (slab, stairs, flower, torch,
+           ladder, door, sign…) only hides the part of this face its
+           boxes actually cover at the shared plane. The old
+           any-neighbour rule deleted the WHOLE face, leaving a
+           see-through 1×1 patch in the floor/wall around every thin
+           placed shape — with the flower becoming a real plant, the
+           ground under it would have vanished entirely. */
+        const nboxes = nDef.boxes || ((nDef.passable || nDef.liquid) ? [] : [[0, 0, 0, 1, 1, 1]]);
+        const axis = f.d[0] !== 0 ? 0 : f.d[1] !== 0 ? 1 : 2;
+        const plane = f.d[axis] > 0 ? 1 : 0;
+        const covered = nboxes.some(nb =>
+          nb[axis] + f.d[axis] <= plane + 1e-4 && nb[axis + 3] + f.d[axis] >= plane - 1e-4 &&
+          [0, 1, 2].every(a => a === axis || (nb[a] <= 1e-4 && nb[a + 3] >= 1 - 1e-4)));
+        visible = !covered;
+      }
       if (isWater && f.d[1] !== 1 && n === 17) continue;
       if (!visible && !(isWater && !n)) continue;
       if (!isWater && nDef && nDef.liquid) { /* face against water: draw */ }
@@ -2621,17 +2637,25 @@ function renderHotbar() {
        the craft list); the emoji/tile paths remain only as the
        no-BCIcons fallback the Node render tests exercise. */
     const iconU = typeof itemIconURL === 'function' ? itemIconURL(id) : null;
+    /* fun7f: the cell label is the item's FULL name — the old
+       first-word label made Planks / Planks Slab / Planks Stairs all
+       read "Planks" and two different stairs both read "Stone"
+       (Mark's 2026-12-29 00:43 photo). The font shrinks with length
+       and the label may wrap (see .slot .nm). */
+    const nmFull = L.itemName(id);
+    const nmFs = nmFull.length <= 10 ? 8 : nmFull.length <= 16 ? 7 : 6;
+    const nmHtml = `<div class="nm" style="font-size:${nmFs}px">${nmFull}</div>`;
     if (iconU) {
       d.style.backgroundImage = `url(${iconU})`;
       d.style.backgroundSize = 'contain';
       d.style.backgroundRepeat = 'no-repeat';
       d.style.backgroundPosition = 'center';
-      d.innerHTML = `<div class="nm">${L.itemName(id).split(' ')[0]}</div><div class="cnt">${room?'∞':S.inv[id] || 0}</div>`;
+      d.innerHTML = `${nmHtml}<div class="cnt">${room?'∞':S.inv[id] || 0}</div>`;
     } else if (L.ITEMS[id]) {
-      d.innerHTML = `<div class="ic" style="font-size:25px;line-height:1.15">${L.ITEMS[id].icon}</div><div class="nm">${L.ITEMS[id].name.split(' ')[0]}</div><div class="cnt">${room?'∞':S.inv[id] || 0}</div>`;
+      d.innerHTML = `<div class="ic" style="font-size:25px;line-height:1.15">${L.ITEMS[id].icon}</div>${nmHtml}<div class="cnt">${room?'∞':S.inv[id] || 0}</div>`;
     } else {
       d.style.backgroundImage = `url(${tileDataURL(L.BLOCKS[id].tile)})`;
-      d.innerHTML = `<div class="nm">${L.BLOCKS[id].name.split(' ')[0]}</div><div class="cnt">${room?'∞':S.inv[id] || 0}</div>`;
+      d.innerHTML = `${nmHtml}<div class="cnt">${room?'∞':S.inv[id] || 0}</div>`;
     }
     /* fun7d: TAP selects, DRAG scrolls the strip. A press that moves
        >8px is a swipe, not a tap: mouse drags scroll the strip by
@@ -2658,6 +2682,17 @@ function renderHotbar() {
     d.addEventListener('pointercancel', () => { if (hbDrag && hbDrag.id === id) hbDrag = null; });
     hb.appendChild(d);
   });
+  /* fun7f: a selected HAND item (gold bar & co.) turns the PLACE
+     button into a quiet IN HAND state — pressing it is no longer an
+     "error" that fires a toast across the boss bar (Mark's photo:
+     the hand-item toast sat on THE GRINCH bar, both unreadable). */
+  const bpEl = $('btn-place');
+  if (bpEl && bpEl.classList) {
+    const handItem = !!L.ITEMS[selId];
+    bpEl.classList.toggle('handitem', handItem);
+    const sm = bpEl.querySelector ? bpEl.querySelector('small') : null;
+    if (sm) sm.textContent = handItem ? 'IN HAND' : 'PLACE';
+  }
   if (hotbarReveal) {
     hotbarReveal = false;
     const selEl = hb.children[selSlot];
@@ -3125,9 +3160,12 @@ function placeBlock() {
   L.ensureExpeditions(S);
   const hit = targetBlock();
   const id = HOTBAR[selSlot];
-  /* fun7c-D: a selected ITEM (stick & co.) is held, not placed — say so
-     instead of running block placement on a non-block id. */
-  if (L.ITEMS[id]) { toast('🖐️ ' + L.ITEMS[id].name + ' is in your hand — it is a hand item, not a block'); return false; }
+  /* fun7f: a selected ITEM (stick, gold bar & co.) is simply HELD —
+     never an error and never a toast. The PLACE button shows its
+     IN HAND state for these (renderHotbar syncs it), so every entry
+     path (button, hold-repeat, keyboard) just does nothing, quietly.
+     (fun7c-D's toast sat on top of the boss bar — Mark 2026-12-29.) */
+  if (L.ITEMS[id]) return false;
   if (!room && !(S.inv[id] > 0)) { toast('No ' + L.BLOCKS[id].name + ' left — mine or visit the shop 🛒'); return false; }
   if (fun7IsShaped(id)) {
     const plan = fun7Plan(hit, id);
@@ -3376,7 +3414,8 @@ pressBtn('btn-break', () => { setActionMode('mine'); breakHeld = true; triggerSw
   () => { breakHeld = false; breakProgress = 0; },
   (dx, dy) => rotateLook(dx, dy), 20000);   // slide to turn; 20 s hold for hard blocks/combat
 pressBtn('btn-place',
-  () => { setActionMode('place'); placeHeld = true; placeTimer = 0.24; placeBlock(); },
+  () => { if (L.ITEMS[HOTBAR[selSlot]]) return; // fun7f: hand item selected — PLACE stays quiet (button shows IN HAND)
+          setActionMode('place'); placeHeld = true; placeTimer = 0.24; placeBlock(); },
   () => { placeHeld = false; },
   (dx, dy) => rotateLook(dx, dy), 20000);   // slide to turn while building
 setActionMode(actionMode); // mode-fix-v1: HUD active state on load
@@ -6647,7 +6686,7 @@ function step(now) {
   // place-fix-v1: ghost preview where PLACE would land (green ok / red no)
   if (actionMode !== 'place') placeGhost.visible = false; // mode-fix-v1: no ghost while mining
   else if (performance.now() < placeFlashUntil) { /* keep red flash */ }
-  else if (hit) {
+  else if (hit && !L.ITEMS[HOTBAR[selSlot]]) { // fun7f: no placement ghost for a held hand item
     const cell = L.placementFor(hit, getB, player.pos, HOTBAR[selSlot]);
     if (cell.x !== undefined) {
       placeGhost.visible = true;

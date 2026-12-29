@@ -130,8 +130,27 @@ function buildAtlasCanvas() {
     if (!L || !ctx) return false;
     const d = L.itemIcon(id);
     if (!d) return false;
-    const s = size * 0.42, cx = size / 2, cy = size / 2;
-    const P = (x, y, z) => [cx + (x - z) * 0.866 * s, cy + ((x + z) * 0.5 - y) * s];
+    /* fun7f: fit the projection to THIS item's own bounding box.
+       Before, every icon was scaled to the unit cube and centred, so
+       a half-height slab rendered small and mid-frame and the stair
+       step shrank into the texture — at hotbar size both read as a
+       plain cube (Mark's 2026-12-29 00:43 photo). Now each shape
+       fills the frame: the slab is unmistakably wide-and-flat, the
+       stair step and the flower fill their cell. */
+    const raw = (x, y, z) => [(x - z) * 0.866, (x + z) * 0.5 - y];
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const bx of d.boxes) {
+      const b = bx.b;
+      for (const px of [b[0], b[3]]) for (const py of [b[1], b[4]]) for (const pz of [b[2], b[5]]) {
+        const r = raw(px, py, pz);
+        if (r[0] < minX) minX = r[0]; if (r[0] > maxX) maxX = r[0];
+        if (r[1] < minY) minY = r[1]; if (r[1] > maxY) maxY = r[1];
+      }
+    }
+    const bw = Math.max(0.05, maxX - minX), bh = Math.max(0.05, maxY - minY);
+    const k = Math.min(size * 0.94 / bw, size * 0.94 / bh);
+    const cx = size / 2 - (minX + maxX) / 2 * k, cy = size / 2 - (minY + maxY) / 2 * k;
+    const P = (x, y, z) => { const r = raw(x, y, z); return [cx + r[0] * k, cy + r[1] * k]; };
     const poly = pts => {
       ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
       for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);

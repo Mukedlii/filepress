@@ -41,7 +41,14 @@
 .controls .abtn{background:#10282dd4;border-color:#b3dac788}
 #btn-break{background:#24483ce0;border-color:var(--lime)}
 #btn-place{background:#193f49dd}
-#toast{top:calc(env(safe-area-inset-top,0px) + 145px);max-width:90vw}
+/* fun7f: a selected hand item (gold bar & co.) dims PLACE into its
+   quiet IN HAND state (renderHotbar toggles the class + label). */
+#btn-place.handitem{opacity:.55;filter:saturate(.35)}
+/* fun7f: toast/banner keep the index.html stack (boss bars end at
+   ~204px, flypill at ~242px, toast 252px, banner 290px). The old
+   145px override here — turbo.css loads AFTER the inline style —
+   put the toast right on top of the boss bar (Mark's photo). */
+#toast{top:calc(env(safe-area-inset-top,0px) + 252px);max-width:90vw}
 @media(max-width:600px){
  #topbar{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;max-width:470px;margin:auto}
  #topbar #title,#topbar .spacer{display:none}
@@ -60,8 +67,8 @@
  #goal{top:calc(env(safe-area-inset-top,0px) + 92px)}
  .social-hud{top:calc(env(safe-area-inset-top,0px) + 130px)}
  #tutorial{top:calc(env(safe-area-inset-top,0px) + 170px)}
- #toast{top:calc(env(safe-area-inset-top,0px) + 171px)}
- #banner{top:calc(env(safe-area-inset-top,0px) + 214px)}
+ #toast{top:calc(env(safe-area-inset-top,0px) + 252px)}
+ #banner{top:calc(env(safe-area-inset-top,0px) + 290px)}
  #joy{width:100px;height:100px;left:12px}
  .abtns{grid-template-columns:64px 64px;gap:6px}
  #btn-jump,#btn-break{width:64px;height:64px;border-radius:18px}

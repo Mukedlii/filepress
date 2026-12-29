@@ -68,12 +68,26 @@
     20: { name: 'Crystal', tile: 21, hard: 1.0, glow: true, coins: 8 },
     21: { name: 'Pink Leaves', tile: 22, hard: 0.18, drop: 6 },
     22: { name: 'Autumn Leaves', tile: 23, hard: 0.18, drop: 6 },
-    23: { name: 'Flowers', tile: 24, hard: 0.08, passable: true, drop: 23 },
+    /* fun7f: flowers are a small PLANT (stem + heads — the boxes the
+       icon has drawn since fun7e), not a flower-patterned full cube.
+       hit:[] keeps them walk-through like any plant; the mining ray is
+       cell-based, so they still break in one tap (hard 0.08). */
+    23: { name: 'Flowers', tile: 24, hard: 0.08, passable: true, hit: [], drop: 23,
+          boxes: [[0.46, 0, 0.46, 0.54, 0.55, 0.54], [0.28, 0.55, 0.28, 0.52, 0.78, 0.52],
+                  [0.55, 0.60, 0.50, 0.74, 0.84, 0.69], [0.40, 0.68, 0.18, 0.60, 0.90, 0.38]] },
     24: { name: 'Treasure Chest', tile: 25, top: 25, hard: 0.7, chest: true },
-    25: { name: 'Cactus', tile: 26, hard: 0.3 },
+    /* fun7f: cactus world form = the icon's form (slimmer body + one
+       arm) instead of a full cube; the boxes are also its collision. */
+    25: { name: 'Cactus', tile: 26, hard: 0.3,
+          boxes: [[0.22, 0, 0.22, 0.78, 1, 0.78], [0.02, 0.42, 0.36, 0.22, 0.58, 0.64],
+                  [0.02, 0.42, 0.36, 0.22, 0.80, 0.64]] },
     26: { name: 'Sandstone', tile: 27, hard: 0.8 },
     27: { name: 'Lava', tile: 28, hard: Infinity, liquid: true, glow: true, transparent: true },
-    28: { name: 'Torch', tile: 29, hard: 0.1, passable: true, glow: true },
+    /* fun7f: a placed torch is a stick + flame (the icon's boxes), not
+       a full cube wearing a torch picture; hit:[] keeps it passable. */
+    28: { name: 'Torch', tile: 29, hard: 0.1, passable: true, hit: [], glow: true,
+          boxes: [[0.44, 0, 0.44, 0.56, 0.55, 0.56], [0.36, 0.55, 0.36, 0.64, 0.92, 0.64],
+                  [0.42, 0.62, 0.42, 0.58, 1, 0.58]] },
     29: { name: 'Stone Brick', tile: 30, hard: 1.8 },
     30: { name: 'Bookshelf', tile: 31, hard: 0.9 },
   };
@@ -187,9 +201,23 @@
   }
   function gateInfo(id) { const d = BLOCKS[id]; return d && d.gate ? { id, ...d.gate } : null; }
   function gateToggleId(id) { const i = gateInfo(id); if (!i) return null; return id + (i.open ? -1 : 1); }
-  const LADDER_PLANES = [[0.1, 0, 0, 0.9, 1, 0.1], [0.1, 0, 0.9, 0.9, 1, 1], [0, 0, 0.1, 0.1, 1, 0.9], [0.9, 0, 0.1, 1, 1, 0.9]];
+  /* fun7f: the ladder's form is rails + rungs (two rails, four rungs
+     against the wall) in every orientation — the icon has promised
+     rails + rungs since fun7e, but the placed ladder rendered as one
+     solid wood panel. Same boxes now drive world, hand and pickup. */
+  const LADDER_RUNGS = [0.16, 0.40, 0.64, 0.86];
+  const LADDER_BOXES = [
+    [[0.08, 0, 0, 0.22, 1, 0.12], [0.78, 0, 0, 0.92, 1, 0.12],
+     ...LADDER_RUNGS.map(y => [0.08, y, 0, 0.92, y + 0.09, 0.12])],          // side -z
+    [[0.08, 0, 0.88, 0.22, 1, 1], [0.78, 0, 0.88, 0.92, 1, 1],
+     ...LADDER_RUNGS.map(y => [0.08, y, 0.88, 0.92, y + 0.09, 1])],          // side +z
+    [[0, 0, 0.08, 0.12, 1, 0.22], [0, 0, 0.78, 0.12, 1, 0.92],
+     ...LADDER_RUNGS.map(y => [0, y, 0.08, 0.12, y + 0.09, 0.92])],          // side -x
+    [[0.88, 0, 0.08, 1, 1, 0.22], [0.88, 0, 0.78, 1, 1, 0.92],
+     ...LADDER_RUNGS.map(y => [0.88, y, 0.08, 1, y + 0.09, 0.92])],          // side +x
+  ];
   for (let s = 0; s < 4; s++)
-    BLOCKS[144 + s] = { name: 'Ladder', tile: 5, hard: 0.3, boxes: [LADDER_PLANES[s]], hit: [], passable: true, drop: 144, ladder: s };
+    BLOCKS[144 + s] = { name: 'Ladder', tile: 5, hard: 0.3, boxes: LADDER_BOXES[s], hit: [], passable: true, drop: 144, ladder: s };
   const isLadderId = id => id >= 144 && id <= 147;
   function onLadder(get, pos) {
     // feet cell or waist cell holds a ladder -> the body can climb
@@ -425,10 +453,12 @@
      colours, plus a small detail layer for the shapes a box layout
      alone cannot say: door handle + grooves, gate rails + diagonal
      brace, chest lid line + gold latch, sign text lines, a pillow on
-     the bed; the torch, flowers, cactus and ladder get explicit
-     detail boxes (stick + flame, stems + heads, slimmer body + arm,
-     two rails + rungs) instead of the plain cube/panel their
-     collision boxes suggest. Pure data (JSON-able, deterministic) so
+     the bed. fun7f: the geometry is ALWAYS the form's — the torch,
+     flowers, cactus and ladder used to carry hand-copied icon boxes
+     while the world rendered something else (flower icon in the bag,
+     flower-patterned cube placed); their block defs now carry the
+     real plant/stick/rails boxes, and the icon merely re-colours the
+     torch/flower boxes flat. Pure data (JSON-able, deterministic) so
      tests can prove coverage + uniqueness; returns null only for
      unknown ids. */
   const hex6 = n => '#' + (n >>> 0).toString(16).padStart(6, '0').slice(-6);
@@ -447,23 +477,15 @@
     const MP = (axis, at, poly, color, alpha) => marks.push({ axis, at, poly, color, alpha: alpha == null ? 1 : alpha });
     if (ITEMS[id]) {
       // hand items: the explicit ITEM_FORMS boxes carry their colours
-    } else if (id === 28) { // Torch: stick + flame (its tile art, as boxes)
-      boxes = [iconBox([0.44, 0, 0.44, 0.56, 0.55, 0.56, 0x8a5a33], null, null),
-               iconBox([0.36, 0.55, 0.36, 0.64, 0.92, 0.64, 0xff9800], null, null),
-               iconBox([0.42, 0.62, 0.42, 0.58, 1, 0.58, 0xffd54f], null, null)];
-    } else if (id === 23) { // Flowers: stem + coloured heads
-      boxes = [iconBox([0.46, 0, 0.46, 0.54, 0.55, 0.54, 0x3d7a2a], null, null),
-               iconBox([0.28, 0.55, 0.28, 0.52, 0.78, 0.52, 0xff5252], null, null),
-               iconBox([0.55, 0.60, 0.50, 0.74, 0.84, 0.69, 0xffd740], null, null),
-               iconBox([0.40, 0.68, 0.18, 0.60, 0.90, 0.38, 0xe040fb], null, null)];
-    } else if (id === 25) { // Cactus: slimmer body + one arm, own tile
-      boxes = [iconBox([0.22, 0, 0.22, 0.78, 1, 0.78], 26, null),
-               iconBox([0.02, 0.42, 0.36, 0.22, 0.58, 0.64], 26, null),
-               iconBox([0.02, 0.42, 0.36, 0.22, 0.80, 0.64], 26, null)];
-    } else if (isLadderId(id)) { // Ladder: two rails + rungs (log tile)
-      boxes = [iconBox([0.08, 0, 0, 0.22, 1, 0.12], 5, null),
-               iconBox([0.78, 0, 0, 0.92, 1, 0.12], 5, null)];
-      for (const y of [0.16, 0.40, 0.64, 0.86]) boxes.push(iconBox([0.08, y, 0, 0.92, y + 0.09, 0.12], 5, null));
+    } else if (id === 28 || id === 23) {
+      /* fun7f: geometry comes from the FORM (single source — the very
+         boxes the world renders and the hand holds); the icon only
+         re-colours them, because a thin stem/flame reads better in
+         flat colour than in the block's stretched tile. Torch: stick,
+         flame, core. Flowers: stem, then the three heads. */
+      const cols = id === 28 ? [0x8a5a33, 0xff9800, 0xffd54f]
+                             : [0x3d7a2a, 0xff5252, 0xffd740, 0xe040fb];
+      boxes = form.boxes.map((b, i) => iconBox([...b.slice(0, 6), cols[i % cols.length]], null, null));
     } else {
       const di = doorInfo(id), gi = gateInfo(id);
       if (di) { // broad face: plane 'x' doors are thin in z (face = z), plane 'z' thin in x
@@ -485,6 +507,16 @@
       } else if (id === 151) { // Sign: two text lines on the board face
         M('z', 0.56, [0.14, 0.78, 0.86, 0.85], '#4a2f14', 0.85);
         M('z', 0.56, [0.14, 0.62, 0.68, 0.69], '#4a2f14', 0.85);
+      }
+      if (stairMatOf(id) >= 0) {
+        /* fun7f: a bold step profile on the face that shows the
+           staircase — at hotbar size the five stairs read as five
+           plain material cubes (Mark's 2026-12-29 00:43 photo); the
+           dark step edge + riser make the shape unmistakable. */
+        const dir = stairDirOf(id);
+        const face = dir <= 1 ? 'z' : 'x';
+        M(face, 1, (dir === 0 || dir === 2) ? [0, 0.487, 0.5, 0.537] : [0.5, 0.487, 1, 0.537], '#000000', 0.42);
+        M(face, 1, [0.482, 0.5, 0.518, 1], '#000000', 0.42);
       }
     }
     const blk = BLOCKS[id];
