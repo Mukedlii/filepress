@@ -9,11 +9,11 @@
 // `buyUrl` (used by the unlock modal and every SEO page) is derived from the
 // active provider.
 //
-// CURRENT STATE ON THIS BRANCH: provider 'dodo', TEST mode, product not yet
-// created — checkoutUrl/productId are empty until the Dodo TEST product
-// exists (see GO-LIVE-DODO.md). While checkoutUrl is empty the app hides the
-// buy button instead of linking nowhere. Do NOT merge this branch to main
-// before the LIVE product exists and the dodo block below holds live values.
+// CURRENT STATE ON THIS BRANCH: provider 'dodo', TEST mode, with the Dodo
+// TEST product and checkout URL wired in (see GO-LIVE-DODO.md, Phase A).
+// While checkoutUrl is empty the app hides the buy button instead of
+// linking nowhere. Do NOT merge this branch to main before the LIVE product
+// exists and the dodo block below holds live values.
 (function () {
   const payment = {
     provider: 'dodo',
@@ -25,8 +25,8 @@
     dodo: {
       mode: 'test', // 'test' | 'live' — must match the product + checkout link
       apiBase: 'https://test.dodopayments.com', // live: 'https://live.dodopayments.com'
-      productId: '', // Dodo product id (pdt_...) once the product is created
-      checkoutUrl: '', // test: https://test.checkout.dodopayments.com/buy/<productId>
+      productId: 'pdt_0Nv6LWb0wyNHtvSLF43DH', // Dodo TEST product id
+      checkoutUrl: 'https://test.checkout.dodopayments.com/buy/pdt_0Nv6LWb0wyNHtvSLF43DH?quantity=1', // test checkout
                        // live: https://checkout.dodopayments.com/buy/<productId>
     },
   };
