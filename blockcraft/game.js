@@ -2917,10 +2917,37 @@ const highlight = new THREE.LineSegments(
   // stuck-fix-v1: target outline readable in the dark
   new THREE.LineBasicMaterial({ color: 0xfff176, transparent: true, opacity: 0.95 }));
 highlight.visible = false; scene.add(highlight);
-// place-fix-v1: ghost preview of where the block will land
-const placeGhost = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.98, 0.98),
-  new THREE.MeshBasicMaterial({ color: 0x69f0ae, transparent: true, opacity: 0.35, depthWrite: false }));
+/* place-fix-v1: ghost preview of where the block will land.
+   fun7g: the ghost is no longer one full-cube outline for everything
+   (the fun7f audit's named leftover) — it is rebuilt from the SAME
+   placement plan PLACE itself will run (L.placementPlan) and the
+   SAME form boxes the world renderer emits (L.ghostGeometry over
+   L.itemForm), so a bottom slab previews half-height, a stair shows
+   its direction, a flower its plant shape, a door both of its cells.
+   The group is rebuilt ONLY when the plan key (cells + ok) changes —
+   never per frame — so aiming around costs no geometry churn. */
+const ghostMat = new THREE.MeshBasicMaterial({ color: 0x69f0ae, transparent: true, opacity: 0.35, depthWrite: false });
+const placeGhost = new THREE.Group();
 placeGhost.renderOrder = 4; placeGhost.visible = false; scene.add(placeGhost);
+let ghostKey = null;
+function setGhost(cells, ok) {
+  ghostMat.color.setHex(ok ? 0x69f0ae : 0xff5252);
+  ghostMat.opacity = ok ? 0.35 : 0.22;
+  const key = (ok ? '1' : '0') + '|' + cells.map(c => c.x + ',' + c.y + ',' + c.z + ',' + c.id).join(';');
+  if (key !== ghostKey) {
+    ghostKey = key;
+    for (const m of [...placeGhost.children]) { placeGhost.remove(m); m.geometry.dispose(); }
+    for (const b of L.ghostGeometry(cells)) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(
+        Math.max(0.02, b[3] - b[0]), Math.max(0.02, b[4] - b[1]), Math.max(0.02, b[5] - b[2])), ghostMat);
+      m.position.set((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2);
+      m.renderOrder = 4;
+      placeGhost.add(m);
+    }
+  }
+  placeGhost.visible = true;
+}
+function hideGhost() { placeGhost.visible = false; }
 let placeFlashUntil = 0, placeToastAt = 0;
 let breaking = null, breakProgress = 0, breakHeld = false;
 function lookDir() {
@@ -3094,12 +3121,12 @@ function breakBlock(hit) {
 }
 function placeFail(reason, cell) {
   // place-fix-v1: never silent — red ghost flash + sound + reason
+  // fun7g: the flash shows the ATTEMPTED shape (the plan's cells),
+  // not a cube at the first cell.
   placeFlashUntil = performance.now() + 260;
-  if (cell && cell.x !== undefined) {
-    placeGhost.visible = true;
-    placeGhost.position.set(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5);
-    placeGhost.material.color.setHex(0xff5252);
-  }
+  const flashCells = cell && cell.cells ? cell.cells
+    : (cell && cell.x !== undefined ? [{ x: cell.x, y: cell.y, z: cell.z, id: HOTBAR[selSlot] }] : null);
+  if (flashCells) setGhost(flashCells, false);
   sfx.denied();
   if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
   const now = performance.now();
@@ -3115,46 +3142,14 @@ function placeFail(reason, cell) {
 /* fun7: multi-cell / variant placement plan. The inventory always
    holds the canonical id; the placed variant (slab half, stair
    direction, door plane + top cell, ladder side, bed head) is
-   derived from the struck face and the player's facing. */
+   derived from the struck face and the player's facing.
+   fun7g: the plan itself now lives in logic.js (L.placementPlan) as
+   the SINGLE source shared by placeBlock and the PLACE-mode ghost —
+   this wrapper only feeds it the live world + the player's facing. */
 function fun7IsShaped(id) { return (id >= 79 && id <= 88) || (id >= 111 && id <= 151); }
-function fun7Replaceable(x, y, z) {
-  if (!L.inBounds(x, y, z)) return false;
-  const cur = getB(x, y, z);
-  return !cur || cur === 17 || !!(L.BLOCKS[cur] && (L.BLOCKS[cur].liquid || L.BLOCKS[cur].passable));
-}
 function fun7Plan(hit, id) {
-  if (!hit) return { ok: false, reason: 'no-target' };
-  const tx = hit.x + hit.nx, ty = hit.y + hit.ny, tz = hit.z + hit.nz;
   const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
-  let cells = null;
-  if (id >= 79 && id <= 88) {
-    const m = L.slabMatOf(id);
-    cells = [{ x: tx, y: ty, z: tz, id: L.slabId(m, id >= 84 ? true : L.slabTopForHit(hit)) }];
-  } else if (id >= 111 && id <= 130) {
-    cells = [{ x: tx, y: ty, z: tz, id: L.stairId(L.stairMatOf(id), L.stairDirFor(fx, fz)) }];
-  } else if (L.doorInfo(id)) {
-    const base = L.doorBaseForFacing(fx, fz);
-    cells = [{ x: tx, y: ty, z: tz, id: base }, { x: tx, y: ty + 1, z: tz, id: base + 2 }];
-  } else if (L.gateInfo(id)) {
-    cells = [{ x: tx, y: ty, z: tz, id: L.gateBaseForHit(hit, fx, fz) }];
-  } else if (L.isLadderId(id)) {
-    cells = [{ x: tx, y: ty, z: tz, id: L.ladderIdForHit(hit, fx, fz) }];
-  } else if (id === 149 || id === 150) {
-    const d = L.bedHeadDelta(fx, fz);
-    cells = [{ x: tx, y: ty, z: tz, id: 149 }, { x: tx + d.x, y: ty, z: tz + d.z, id: 150 }];
-  } else if (id === 139 || id === 148 || id === 151) {
-    cells = [{ x: tx, y: ty, z: tz, id }];
-  }
-  if (!cells) return null;
-  for (const c of cells) {
-    if (!L.inBounds(c.x, c.y, c.z)) return { ok: false, reason: 'bounds', ...cells[0] };
-    if (!fun7Replaceable(c.x, c.y, c.z)) return { ok: false, reason: 'occupied', ...cells[0] };
-  }
-  const map = new Map(cells.map(c => [fun7Key(c.x, c.y, c.z), c.id]));
-  const planned = (x, y, z) => map.get(fun7Key(x, y, z)) || 0;
-  if (cells.some(c => !(L.BLOCKS[c.id] && L.BLOCKS[c.id].passable)) && L.aabbCollides(planned, player.pos))
-    return { ok: false, reason: 'player', ...cells[0] };
-  return { ok: true, cells };
+  return L.placementPlan(hit, getB, player.pos, fx, fz, id);
 }
 function placeBlock() {
   L.ensureExpeditions(S);
@@ -6684,17 +6679,18 @@ function step(now) {
     highlight.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
   } else highlight.visible = false;
   // place-fix-v1: ghost preview where PLACE would land (green ok / red no)
-  if (actionMode !== 'place') placeGhost.visible = false; // mode-fix-v1: no ghost while mining
+  // fun7g: the ghost IS the placement plan's shape — fun7Plan (the
+  // same call placeBlock makes) + L.ghostGeometry give the exact
+  // boxes, variants and cells that will land, green when the plan
+  // is ok, red when it cannot be placed.
+  if (actionMode !== 'place') hideGhost(); // mode-fix-v1: no ghost while mining
   else if (performance.now() < placeFlashUntil) { /* keep red flash */ }
   else if (hit && !L.ITEMS[HOTBAR[selSlot]]) { // fun7f: no placement ghost for a held hand item
-    const cell = L.placementFor(hit, getB, player.pos, HOTBAR[selSlot]);
-    if (cell.x !== undefined) {
-      placeGhost.visible = true;
-      placeGhost.position.set(cell.x + 0.5, cell.y + 0.5, cell.z + 0.5);
-      placeGhost.material.color.setHex(cell.ok ? 0x69f0ae : 0xff5252);
-      placeGhost.material.opacity = cell.ok ? 0.35 : 0.22;
-    } else placeGhost.visible = false;
-  } else placeGhost.visible = false;
+    const plan = fun7Plan(hit, HOTBAR[selSlot]);
+    if (plan && plan.cells) setGhost(plan.cells, plan.ok);
+    else if (plan && plan.x !== undefined) setGhost([{ x: plan.x, y: plan.y, z: plan.z, id: HOTBAR[selSlot] }], false);
+    else hideGhost();
+  } else hideGhost();
   const wantBreak = actionMode === 'mine' && (breakHeld || keys.KeyX);
   const attacking=camp().weapon&&mobInReach(); // perf-fix-v1: no array spread / Vector3 alloc per frame
   if (wantBreak && hit&&!attacking) {

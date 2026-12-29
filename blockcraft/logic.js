@@ -2426,6 +2426,86 @@
     return { ok: true, x, y, z };
   }
 
+  /* fun7g (2026-12-29, napi javítási kör 1. tétel): ONE placement
+     plan for BOTH the actual placement and the PLACE-mode ghost.
+     The fun7f audit left one named gap: the ghost was a full-cube
+     outline for every item, so the player could not see the slab's
+     half height, the stair's direction or the flower's plant shape
+     before committing. placementPlan() is the old game.js fun7Plan
+     logic moved here verbatim (same variant derivation from the
+     struck face + the player's facing: slabTopForHit, stairDirFor,
+     doorBaseForFacing, gateBaseForHit, ladderIdForHit,
+     bedHeadDelta), extended to plain blocks via placementFor, so
+     the ghost and PLACE can never disagree again. Returns:
+       null                      — hand item (ITEMS): nothing to place
+       { ok:false, reason, ... } — cannot place (x/y/z of the first
+                                   planned cell when there is one,
+                                   plus `cells` for shaped plans)
+       { ok:true, cells }        — cells = [{x,y,z,id}] with the
+                                   FINAL variant ids that will land.
+     `pos` is the player position {x,y,z}; (fx,fz) the horizontal
+     facing unit vector. */
+  function planReplaceable(get, x, y, z) {
+    if (!inBounds(x, y, z)) return false;
+    const cur = get(x, y, z);
+    return !cur || cur === 17 || !!(BLOCKS[cur] && (BLOCKS[cur].liquid || BLOCKS[cur].passable));
+  }
+  function isShapedId(id) { return (id >= 79 && id <= 88) || (id >= 111 && id <= 151); }
+  function placementPlan(hit, get, pos, fx, fz, id) {
+    if (ITEMS[id]) return null;
+    if (!hit) return { ok: false, reason: 'no-target' };
+    if (!isShapedId(id)) {
+      const cell = placementFor(hit, get, pos, id);
+      return cell.ok ? { ok: true, cells: [{ x: cell.x, y: cell.y, z: cell.z, id }] } : cell;
+    }
+    const tx = hit.x + hit.nx, ty = hit.y + hit.ny, tz = hit.z + hit.nz;
+    let cells = null;
+    if (id >= 79 && id <= 88) {
+      const m = slabMatOf(id);
+      cells = [{ x: tx, y: ty, z: tz, id: slabId(m, id >= 84 ? true : slabTopForHit(hit)) }];
+    } else if (id >= 111 && id <= 130) {
+      cells = [{ x: tx, y: ty, z: tz, id: stairId(stairMatOf(id), stairDirFor(fx, fz)) }];
+    } else if (doorInfo(id)) {
+      const base = doorBaseForFacing(fx, fz);
+      cells = [{ x: tx, y: ty, z: tz, id: base }, { x: tx, y: ty + 1, z: tz, id: base + 2 }];
+    } else if (gateInfo(id)) {
+      cells = [{ x: tx, y: ty, z: tz, id: gateBaseForHit(hit, fx, fz) }];
+    } else if (isLadderId(id)) {
+      cells = [{ x: tx, y: ty, z: tz, id: ladderIdForHit(hit, fx, fz) }];
+    } else if (id === 149 || id === 150) {
+      const d = bedHeadDelta(fx, fz);
+      cells = [{ x: tx, y: ty, z: tz, id: 149 }, { x: tx + d.x, y: ty, z: tz + d.z, id: 150 }];
+    } else if (id === 139 || id === 148 || id === 151) {
+      cells = [{ x: tx, y: ty, z: tz, id }];
+    }
+    if (!cells) return null;
+    for (const c of cells) {
+      if (!inBounds(c.x, c.y, c.z)) return { ok: false, reason: 'bounds', ...cells[0], cells };
+      if (!planReplaceable(get, c.x, c.y, c.z)) return { ok: false, reason: 'occupied', ...cells[0], cells };
+    }
+    const map = new Map(cells.map(c => [c.x + ',' + c.y + ',' + c.z, c.id]));
+    const planned = (x, y, z) => map.get(x + ',' + y + ',' + z) || 0;
+    if (pos && cells.some(c => !(BLOCKS[c.id] && BLOCKS[c.id].passable)) && aabbCollides(planned, pos))
+      return { ok: false, reason: 'player', ...cells[0], cells };
+    return { ok: true, cells };
+  }
+  /* The ghost's world-space boxes for a plan's cells: each cell's
+     OWN form boxes (itemForm — the very boxes the world renderer
+     emits for the placed block), offset into the world. A full cube
+     stays a full cube; a slab is half-height; a plant is its cross
+     of stem + heads. Pure data so tests can prove the ghost IS the
+     placed shape, box for box. */
+  function ghostGeometry(cells) {
+    const out = [];
+    for (const c of cells || []) {
+      const f = itemForm(c.id);
+      if (!f) continue;
+      for (const b of f.boxes)
+        out.push([c.x + b[0], c.y + b[1], c.z + b[2], c.x + b[3], c.y + b[4], c.z + b[5]]);
+    }
+    return out;
+  }
+
   /* mode-fix-v1 (Mark 2026-12-22): clear MINE vs PLACE modes.
      MINE: pickaxe in hand (both views), crack + target outline,
      NO green/red ghost. PLACE: ghost preview + held selected block,
@@ -2713,7 +2793,7 @@
       ? { ghost: true, pickaxe: false, heldBlock: true, crack: false, outline: false }
       : { ghost: false, pickaxe: true, heldBlock: false, crack: true, outline: true };
   }
-  return { GEAR, gearSpeedMul, gearDamage, armourReduction, ARMOR_TIERS, armorTier, HOSTILES, hostileDef, nightMenace, hostileHp, hostileDamage, AGGRO_R, LEASH_R, HOSTILE_HURT_CD, SPAWN_MIN_DIST, chaseDecision, installId, GOLEM, golemEnraged, golemSlamInterval, SECRET_REWARD, ensureSecrets, secretIndexAt, discoverSecret, nearestSecret, compassArrow, compassFor, weekKey, ensureWeek, weekProgress, GRINCH, grinchEnraged, grinchSpeedMul, grinchCdMul, grinchReward, grinchOutcome, TREE_CANOPY, treeCells, presentCell, overlayGet, groundSealCells, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
+  return { GEAR, gearSpeedMul, gearDamage, armourReduction, ARMOR_TIERS, armorTier, HOSTILES, hostileDef, nightMenace, hostileHp, hostileDamage, AGGRO_R, LEASH_R, HOSTILE_HURT_CD, SPAWN_MIN_DIST, chaseDecision, installId, GOLEM, golemEnraged, golemSlamInterval, SECRET_REWARD, ensureSecrets, secretIndexAt, discoverSecret, nearestSecret, compassArrow, compassFor, weekKey, ensureWeek, weekProgress, GRINCH, grinchEnraged, grinchSpeedMul, grinchCdMul, grinchReward, grinchOutcome, TREE_CANOPY, treeCells, presentCell, overlayGet, groundSealCells, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, placementPlan, ghostGeometry, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            CHAIN, CHAIN_FINAL, ensureChain, chainCurrent, chainStageProgress, chainReqProgress, chainOnEvent, chainSettle,
