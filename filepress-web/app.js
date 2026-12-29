@@ -200,7 +200,15 @@
   const modal = $('#unlockModal');
   function openUnlock(text) {
     if (text) $('#unlockText').textContent = text;
-    $('#buyLink').href = cfg.buyUrl;
+    const buy = $('#buyLink');
+    if (cfg.buyUrl) {
+      buy.href = cfg.buyUrl;
+      buy.classList.remove('hidden');
+    } else {
+      // Active provider has no checkout link configured yet (see config.js):
+      // hide the button rather than link nowhere. Key entry still works.
+      buy.classList.add('hidden');
+    }
     modal.classList.remove('hidden');
   }
   function closeUnlock() { modal.classList.add('hidden'); }
@@ -211,11 +219,19 @@
   $('#activateBtn').addEventListener('click', async () => {
     const key = $('#licenseKey').value;
     const msg = $('#licenseMsg');
-    msg.textContent = 'Checking your key with Gumroad…';
+    msg.textContent = 'Checking your key…';
     msg.className = 'status';
-    const res = await license.verifyLicenseKey(key, { productPermalink: cfg.gumroadProductPermalink });
+    const res = await license.verifyLicenseKey(key, {
+      provider: cfg.paymentProvider,
+      productPermalink: cfg.gumroadProductPermalink,
+      dodoApiBase: cfg.dodoApiBase,
+      instanceId: license.getStoredInstanceId(localStorage),
+    });
     if (res.ok) {
-      license.storeUnlock(localStorage, key);
+      license.storeUnlock(localStorage, key, {
+        provider: cfg.paymentProvider,
+        instanceId: res.instanceId || null,
+      });
       msg.textContent = '✅ Lifetime unlocked on this device. Thank you!';
       refreshQuotaBadge();
       setTimeout(closeUnlock, 1200);

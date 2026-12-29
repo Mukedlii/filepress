@@ -9,9 +9,13 @@ first visit (service worker caches the app shell and the vendored PDF libs).
 - Multiple images → one PDF
 - PDF: merge, split/extract pages (page ranges like `1-3,5,8`), PDF pages → images
 - Free tier: 3 conversions per day (local counter)
-- Unlock: one-time $19 Gumroad purchase ("FilePress Web — Lifetime"),
-  license key verified in-app against Gumroad's license API
-  (`POST https://api.gumroad.com/v2/licenses/verify`, `increment_uses_count=false`)
+- Unlock: one-time $19 purchase ("FilePress Web — Lifetime"); the license
+  key is verified in-app against the active payment provider (see
+  `config.js` — the single provider switch). Gumroad (legacy, production
+  until the switch): `POST https://api.gumroad.com/v2/licenses/verify`.
+  Dodo Payments (prepared, TEST mode): the public
+  `POST /licenses/activate` + `/licenses/validate` endpoints — see
+  `GO-LIVE-DODO.md` for the go-live checklist
 
 ## SEO pages
 - `tools/generate-seo.mjs` + `tools/seo-pages.mjs` generate 46 static landing
@@ -25,7 +29,7 @@ first visit (service worker caches the app shell and the vendored PDF libs).
 
 ## Layout
 - `index.html`, `styles.css`, `app.js` — UI
-- `config.js` — Gumroad product permalink/id + buy URL + free quota
+- `config.js` — payment provider switch (Gumroad/Dodo) + buy URL + free quota
 - `lib/` — quota, license, planning helpers (UMD, unit-tested), pdf-lib ops, canvas image ops
 - `vendor/` — pdf-lib 1.17.1 + pdf.js 3.11.174, vendored for offline use
 - `sw.js`, `manifest.webmanifest`, `icons/` — PWA shell
@@ -37,6 +41,7 @@ first visit (service worker caches the app shell and the vendored PDF libs).
   conversion path in the page context (needs playwright-core + a Chromium build)
 
 ## Notes
-- The Gumroad product starts as a DRAFT; license keys exist only after it is
-  published and sold. Gumroad payouts are currently paused until the account
-  holder submits an identity document — sales can still come in meanwhile.
+- Gumroad (legacy provider): sales 0 to date, payouts paused until the
+  account holder submits an identity document. The Dodo switch is prepared
+  on the `filepress-web-dodo` branch; production stays on Gumroad until
+  Dodo live activation — see `GO-LIVE-DODO.md`.

@@ -12,6 +12,9 @@ import { PAGES, FORMATS } from './seo-pages.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BASE = 'https://filepress-filepress-web.vercel.app';
+// Static buy link baked into the generated pages. MUST match the active
+// provider's buyUrl in config.js — after flipping the payment provider in
+// config.js, update this value and regenerate the pages (see GO-LIVE-DODO.md).
 const BUY = 'https://mukedliii.gumroad.com/l/eftqe';
 
 const indexHtml = await readFile(join(ROOT, 'index.html'), 'utf8');
@@ -364,7 +367,7 @@ ${related.map((r) => `      <li><a href="../${r.slug}/">${labelFor(r)}</a></li>`
       <li><a href="../tools/">All FilePress Web tools</a></li>
       <li><a href="../">FilePress Web — the full converter</a></li>
     </ul>
-    <p>Free: 3 conversions a day. <a href="${BUY}" target="_blank" rel="noopener">Unlock unlimited conversions forever for a one-time $19 on Gumroad</a> — no subscription.</p>
+    <p>Free: 3 conversions a day. <a href="${BUY}" target="_blank" rel="noopener">Unlock unlimited conversions forever for a one-time $19</a> — no subscription.</p>
   </section>
 </main>
 <footer>
@@ -440,7 +443,7 @@ ${header}
   </section>
   <section class="faq">
 ${hubBody}
-    <p><a href="${BUY}" target="_blank" rel="noopener">Unlock unlimited conversions — one-time $19 on Gumroad</a></p>
+    <p><a href="${BUY}" target="_blank" rel="noopener">Unlock unlimited conversions — one-time $19</a></p>
   </section>
 </main>
 <footer>
@@ -449,7 +452,7 @@ ${hubBody}
 <script src="../config.js"></script>
 <script>
   // The hub has no converter UI, so app.js does not apply here; the header
-  // unlock button simply opens the Gumroad product page.
+  // unlock button simply opens the active provider's product page (config.js).
   document.querySelector('#unlockBtn').addEventListener('click', function () {
     window.open(window.FPW_CONFIG.buyUrl, '_blank', 'noopener');
   });
