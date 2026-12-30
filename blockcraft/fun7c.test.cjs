@@ -233,8 +233,8 @@ function craftAll() {
 // ================= D + E. forms: held & ground, coverage ==============
 {
   // the hand viewmodel and the hero hand both build from L.itemForm
-  ok(src.includes('L.itemForm(selId)') && src.includes('formMesh(selId, 0.34)'), 'first-person hand uses formMesh(selection)');
-  ok(src.includes('formMesh(selId, 0.38)'), 'third-person hand uses formMesh(selection)');
+  ok(src.includes('L.itemForm(selId)') && src.includes('heldFormMesh(selId, 0.34'), 'first-person hand uses the form mesh of the selection (fun7k: heldFormMesh = formMesh + hand detail layer)');
+  ok(src.includes('heldFormMesh(selId, 0.38)'), 'third-person hand uses the form mesh of the selection (fun7k: heldFormMesh)');
   ok(src.includes('formMesh(id,0.55)') || src.includes('formMesh(id, 0.55)'), 'ground pickup uses formMesh(id)');
   ok(src.includes('if (L.ITEMS[id]) return false;'), 'placeBlock refuses ITEM ids silently (fun7f: no error toast — the PLACE button shows IN HAND)');
   ok(!src.includes('is in your hand — it is a hand item, not a block'), 'the old hand-item error toast is gone (fun7f)');

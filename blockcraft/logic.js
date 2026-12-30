@@ -2393,6 +2393,151 @@
     return { x: Math.min(0.30, halfW * 0.55), y: -halfH * 0.66, z: -dist,
              scale: a < 0.7 ? 0.52 : 0.62, halfW, halfH };
   }
+  /* fun7k (2026-12-30, Mark, with his Minecraft screenshots): the
+     HELD-MODEL layer. His point was never the inventory icons — it is
+     how a weapon/tool looks IN THE CHARACTER'S HAND in the world:
+     sword diagonal low-right, tool gripped by its handle, bow with a
+     draw animation, shield in the other hand, and other players seen
+     holding what they hold. The SYSTEM (per-item 3D model + grip
+     transform for first AND third person + animations) follows that
+     pattern; every mesh is still built from the game's OWN itemForm
+     boxes — no external model or texture is used anywhere.
+     heldPose(id) is the ONE source for the grip transform of every
+     holdable id: a category (how the thing is held) plus the FP
+     viewmodel transform and the TP in-fist rotation. Gear weapons and
+     pickaxe tiers are not ids, so fpGearPose(name) covers them in the
+     same table style. The world/ground forms do NOT change: heldDetail
+     boxes are an extra layer only the hand meshes add. */
+  const HELD_CATEGORIES = ['block', 'panel', 'torch', 'plant', 'post', 'rod',
+                           'ingot', 'food', 'bundle', 'flat', 'bucket'];
+  const ITEM_HELD_CAT = {
+    101: 'rod',    // Stick: gripped like a wand/rod
+    102: 'food', 103: 'food', 104: 'food', 156: 'food',
+    105: 'ingot', 106: 'ingot',
+    107: 'bundle', // Wheat sheaf
+    108: 'rod',    // Arrow
+    109: 'block',  // Wool bale is cube-shaped
+    110: 'flat',   // Secret Compass lies flat in the palm
+    154: 'bundle', // Charcoal lumps
+    155: 'food',   // Raw Meat: held like food (it is not edible raw)
+    157: 'bucket', 158: 'bucket',
+  };
+  function heldCategory(id) {
+    if (ITEMS[id]) return ITEM_HELD_CAT[id] || null;
+    if (!BLOCKS[id]) return null;
+    if (id === 28) return 'torch';
+    if (id === 23) return 'plant';
+    if (id === 139) return 'post';
+    if (doorInfo(id) || gateInfo(id) || isLadderId(id) || id === 151) return 'panel';
+    const f = itemForm(id);
+    if (f) { // a shape thin in exactly one horizontal axis reads as a panel
+      let x0 = 1, z0 = 1, x1 = 0, z1 = 0;
+      for (const b of f.boxes) {
+        x0 = Math.min(x0, b[0]); z0 = Math.min(z0, b[2]);
+        x1 = Math.max(x1, b[3]); z1 = Math.max(z1, b[5]);
+      }
+      const thinX = x1 - x0 <= 0.24, thinZ = z1 - z0 <= 0.24;
+      if (thinX !== thinZ) return 'panel';
+    }
+    return 'block';
+  }
+  /* FP transforms live in viewmodel space (the heldGroup sits at
+     heldPlacement(); +x right, +y up, -z forward). TP rotation is the
+     in-fist Euler for the character model's right arm grip point. */
+  const HELD_POSES = {
+    block:  { pos: [0, 0.04, -0.32],    rot: [0.35, 0.55, 0],    scale: 1,    tpRot: [0.3, 0.5, 0] },
+    panel:  { pos: [0, 0.10, -0.34],    rot: [0.12, 0.30, 0],    scale: 1.05, tpRot: [0.2, 0.4, 0] },
+    torch:  { pos: [0.02, 0.08, -0.30], rot: [0.55, 0.25, 0.18], scale: 1,    tpRot: [0.5, 0.3, 0.1] },
+    plant:  { pos: [0, 0.02, -0.30],    rot: [0.30, 0.50, 0],    scale: 1,    tpRot: [0.3, 0.5, 0] },
+    post:   { pos: [0, 0.05, -0.32],    rot: [0.30, 0.50, 0],    scale: 1,    tpRot: [0.3, 0.5, 0] },
+    rod:    { pos: [0.03, -0.04, -0.28], rot: [0.85, 0.15, 0.55], scale: 1,   tpRot: [0.8, 0.2, 0.4] },
+    ingot:  { pos: [0, -0.01, -0.30],   rot: [0.55, 0.60, 0.08], scale: 1,    tpRot: [0.4, 0.5, 0] },
+    food:   { pos: [0, 0.03, -0.28],    rot: [0.40, 0.50, 0],    scale: 1,    tpRot: [0.3, 0.5, 0] },
+    bundle: { pos: [0, 0.03, -0.30],    rot: [0.40, 0.55, 0],    scale: 1,    tpRot: [0.3, 0.5, 0] },
+    flat:   { pos: [0, 0.02, -0.30],    rot: [0.60, 0.50, 0],    scale: 1,    tpRot: [0.5, 0.5, 0] },
+    bucket: { pos: [0, -0.03, -0.32],   rot: [0.22, 0.50, 0],    scale: 1,    tpRot: [0.2, 0.5, 0] },
+  };
+  function heldPose(id) {
+    const cat = heldCategory(id);
+    if (!cat) return null;
+    const p = HELD_POSES[cat];
+    return { cat, pos: p.pos.slice(), rot: p.rot.slice(), scale: p.scale, tpRot: p.tpRot.slice() };
+  }
+  /* Detail layer for the HAND model only (unit-space boxes, same
+     convention as ITEM_FORMS: [x0,y0,z0,x1,y1,z1,colour]). The placed
+     and ground forms never see these — fun7f/g form equality is
+     untouched; the hand version just gains the small parts a bare box
+     layout cannot say: a door's knob, a chest's latch, the furnace
+     grate, a grip wrap on the stick, scores on the bread. */
+  function heldDetail(id) {
+    switch (id) {
+      case 101: return [[0.43, 0.06, 0.43, 0.57, 0.20, 0.57, 0x6b4a2a]]; // stick grip wrap
+      case 102: return [[0.50, 0.50, 0.42, 0.80, 0.60, 0.56, 0x3d7a2a]]; // apple leaf
+      case 103: return [[0.24, 0.36, 0.30, 0.40, 0.43, 0.70, 0xf3d9a4],  // bread scores
+                        [0.50, 0.36, 0.30, 0.66, 0.43, 0.70, 0xf3d9a4]];
+      case 105: case 106: return [[0.20, 0.20, 0.36, 0.80, 0.26, 0.64, id === 105 ? 0xf2f2f2 : 0xfff3b0]]; // ingot top bevel
+      case 155: case 156: return [[0.14, 0.32, 0.24, 0.78, 0.40, 0.76, 0xf3d9c8]]; // meat fat cap
+      case 157: case 158: return [[0.10, 0.52, 0.44, 0.20, 0.68, 0.56, 0x8f8f8f],  // bucket handle mounts
+                                  [0.80, 0.52, 0.44, 0.90, 0.68, 0.56, 0x8f8f8f]];
+      case 24: case 148: return [[0.44, 0.44, 0.94, 0.56, 0.64, 1.03, 0xffd740],  // chest gold latch
+                                 [0.02, 0.60, 0.94, 0.98, 0.66, 1.01, 0x2e1c05]]; // lid line
+      case 153: return [[0.30, 0.16, 0.94, 0.38, 0.54, 1.02, 0x14100c],  // furnace grate bars
+                        [0.46, 0.16, 0.94, 0.54, 0.54, 1.02, 0x14100c],
+                        [0.62, 0.16, 0.94, 0.70, 0.54, 1.02, 0x14100c]];
+    }
+    const di = doorInfo(id);
+    if (di) { // knob proud of the broad face, on the opening edge
+      return di.plane === 'x'
+        ? [[0.76, 0.44, 0.36, 0.88, 0.56, 0.64, 0x4a2f14]]
+        : [[0.36, 0.44, 0.76, 0.64, 0.56, 0.88, 0x4a2f14]];
+    }
+    return [];
+  }
+  /* FP transforms for the things that are not ids: gear weapons and
+     the pickaxe tiers. Values are the hand-tuned ones buildHeld used
+     inline (sword diagonal low-right, pickaxe steep diagonal); the
+     table makes them one testable source. Axe/shovel gear is built
+     in-place by its builder, so its pose is the identity. */
+  function fpGearPose(name) {
+    if (name === 'pickaxe') return { pos: [0.06, -0.09, -0.08], rot: [-0.30, 0.05, 0.80], scale: 0.60 };
+    if (typeof name === 'string' && name.endsWith('sword'))
+      return { pos: [0.02, -0.04, -0.11], rot: [-0.18, 0.28, 0.62], scale: 0.78 };
+    if (name === 'Longbow') return { pos: [0, 0, 0], rot: [0, 0, 0], scale: 1 };
+    if (typeof name === 'string' && (name.endsWith('axe') || name.endsWith('shovel')))
+      return { pos: [0, 0, 0], rot: [0, 0, 0], scale: 1 };
+    return null;
+  }
+  /* Bow draw: t 0..1 while MINE is held with the Longbow. The string
+     and the nocked arrow travel toward the player, the bow tips back
+     a touch and rises slightly — continuous, and `stage` gives the
+     classic 3-step read (0 none, 1..3 drawing, 4 full). Pulls are
+     monotonic in t; releasing resets t to 0 (game-side timer). */
+  function bowDrawPose(t) {
+    const u = Math.max(0, Math.min(1, Number(t) || 0));
+    const e = u * u * (3 - 2 * u); // smoothstep: slow start, firm end
+    return { t: u, stringPull: 0.14 * e, arrowPull: 0.14 * e,
+             rotX: -0.07 * e, posY: 0.02 * e, posZ: 0.045 * e,
+             stage: u <= 0 ? 0 : Math.min(4, 1 + Math.floor(u * 3.999)) };
+  }
+  /* Eating: the food rises from its held pose toward the face and
+     dips in small nibbles, then settles back. raise is 0 at both ends
+     (the pose is a pure overlay on the food's heldPose). */
+  function eatPose(t) {
+    const u = Math.max(0, Math.min(1, Number(t) || 0));
+    const raise = (u <= 0 || u >= 1) ? 0 : Math.pow(Math.sin(Math.PI * u), 0.7);
+    const nibble = (u > 0.22 && u < 0.82) ? Math.sin(u * 34) * 0.012 * raise : 0;
+    return { raise, dY: 0.17 * raise + nibble, dZ: 0.15 * raise,
+             dRotX: -0.55 * raise, centre: 0.62 * raise };
+  }
+  /* FP off-hand shield: t 0 = resting low-left at the frame edge,
+     t 1 = raised into the block stance (the SNEAK guard). */
+  function shieldPose(t) {
+    const u = Math.max(0, Math.min(1, Number(t) || 0));
+    const e = u * u * (3 - 2 * u);
+    const L3 = (a, b) => [a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e, a[2] + (b[2] - a[2]) * e];
+    return { pos: L3([-0.34, -0.30, -0.62], [-0.185, -0.10, -0.50]),
+             rot: L3([0.20, -0.42, 0.06], [0.04, -0.10, 0]) };
+  }
 
   // Local progression: no cash value. UTC date keys prevent duplicate daily claims
   // within the same save; this is intentionally not an authoritative economy.
@@ -2979,7 +3124,7 @@
            sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate, rescuePosition, columnTopY, makeStuckTracker, flyTargetVy, FLY_SPEED, makeTapGesture, pickBossSpawn,
            borderGet, voidTarget, groundTopY, pitRim, inPit,
            MOB_LOCO, angDiffTo, makeMobBody, mobStep, separationForce,
-           swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir,
+           swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir, HELD_CATEGORIES, heldCategory, heldPose, heldDetail, fpGearPose, bowDrawPose, eatPose, shieldPose,
            EYE_H, SNEAK_H, SNEAK_EYE_H, STEP_H, REACH, FOV_DEG, NEAR_PLANE, TP_CAM_DIST, WALK_SPEED, SPRINT_SPEED, SNEAK_SPEED, GRAVITY, JUMP_APEX, JUMP_VEL, fovForAspect, defaultState,
            shapeBoxes, cellTopY, FUN7_MATS, slabId, slabMatOf, stairId, stairMatOf, stairDirOf, doorInfo, doorBase, doorToggleId, gateInfo, gateToggleId, isLadderId, onLadder, cleanChestInv, cleanSignText, cleanMeta, metaBeats, chestTransfer, slabTopForHit, stairDirFor, doorBaseForFacing, gateBaseForHit, ladderIdForHit, bedHeadDelta, dropOne, pickupResting, DROP_REST_S, DROP_REST_DIST, ITEM_FORMS, itemForm, itemIcon, invSnapshot, applyInvSnapshot, TRADERS, traderDef, traderLevel, ensureTrader, traderOffers, doTrade, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });

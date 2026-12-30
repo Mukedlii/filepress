@@ -1734,8 +1734,11 @@ function syncHeroHeld() {
   if (hero.userData.heldBlock) { hero.userData.armR.remove(hero.userData.heldBlock); hero.userData.heldBlock = null; }
   if (vis.heldBlock && selId && L.itemForm(selId)) {
     // fun7c-E: third-person hand shows the same true-to-scale form
-    const held = formMesh(selId, 0.38);
-    held.position.set(0, L.GRIP_Y + 0.05, 0.16); held.rotation.set(0.3, 0.5, 0);
+    // fun7k: hand detail layer + the category's in-fist rotation
+    const held = heldFormMesh(selId, 0.38);
+    const pose = L.heldPose(selId);
+    held.position.set(0, L.GRIP_Y + 0.05, 0.16);
+    held.rotation.set(...(pose ? pose.tpRot : [0.3, 0.5, 0]));
     hero.userData.armR.add(held); hero.userData.heldBlock = held;
   }
 }
@@ -2411,6 +2414,34 @@ function formMesh(id, fit) {
   }
   return g;
 }
+/* fun7k: the HAND model = formMesh + the logic layer's detail boxes
+   (door knob, chest latch, furnace grate, grip wraps...). The fit and
+   centre come from the BASE form only, so the base boxes land exactly
+   where formMesh puts them; the detail rides along in the same unit
+   space. Ground pickups and placed blocks keep using formMesh — the
+   detail exists only in a hand (FP viewmodel, hero, peers). */
+function heldFormMesh(id, fit) {
+  const g = formMesh(id, fit);
+  if (!g) return null;
+  const detail = L.heldDetail(id);
+  if (!detail.length) return g;
+  const f = L.itemForm(id);
+  let x0 = 1, y0 = 1, z0 = 1, x1 = 0, y1 = 0, z1 = 0;
+  for (const b of f.boxes) {
+    x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); z0 = Math.min(z0, b[2]);
+    x1 = Math.max(x1, b[3]); y1 = Math.max(y1, b[4]); z1 = Math.max(z1, b[5]);
+  }
+  const maxDim = Math.max(x1 - x0, y1 - y0, z1 - z0) || 1;
+  const s = fit / maxDim, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
+  for (const b of detail) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(
+      Math.max(0.02, (b[3] - b[0]) * s), Math.max(0.02, (b[4] - b[1]) * s), Math.max(0.02, (b[5] - b[2]) * s)),
+      new THREE.MeshLambertMaterial({ color: b[6] }));
+    m.position.set(((b[0] + b[3]) / 2 - cx) * s, ((b[1] + b[4]) / 2 - cy) * s, ((b[2] + b[5]) / 2 - cz) * s);
+    g.add(m);
+  }
+  return g;
+}
 function spawnPickup(x,y,z,id,n,opts){ let m=formMesh(id,0.55);
   if (!m) { m=new THREE.Mesh(new THREE.BoxGeometry(0.34,0.34,0.34),
     new THREE.MeshBasicMaterial({color:BLOCK_COLOR[id]||0xffd740})); }
@@ -2488,6 +2519,49 @@ const heldGroup = new THREE.Group();
 heldScene.add(heldGroup);
 let heldMesh = null, heldKey = '';
 const TOOL_COLOR = { hand: 0xf2c79b, wood: 0xa9834f, stone: 0x8d8d8d, iron: 0xd8d8d8, gold: 0xffd93b, diamond: 0x5ff2e0 };
+/* fun7k: FP axe/shovel for EVERY gear tier. Before, only the iron
+   pair had an FP model — a Wood/Stone axe fell into the sword branch
+   and showed a stone-sword lookalike. Head material follows the tier
+   (wood brown, stone grey, iron bright), same proportions as iron. */
+const TOOLFP_HEAD = { Wood: 0x9b5b29, Stone: 0x8d8d8d, Iron: 0xc6deec };
+function makeToolFP(name) {
+  const tier = name.split(' ')[0];
+  const head = TOOLFP_HEAD[tier] || TOOLFP_HEAD.Iron;
+  const g = new THREE.Group();
+  g.add(box(.055,.62,.055,0x7a4a26,0,.18,-.11));
+  if (name.endsWith('axe')) g.add(box(.3,.26,.05,head,.12,.44,-.11));
+  else g.add(box(.22,.3,.04,head,0,.58,-.11));
+  return g;
+}
+/* fun7k TP helpers for PEER hands (the hero's own loadout() has the
+   same shapes for the local player; peers never run loadout, so
+   their weapon models come from here — same proportions, tier heads
+   for the axe/shovel family). */
+function makeBowTP() {
+  const a = new THREE.Group();
+  for (let i = -4; i <= 4; i++) a.add(box(.06,.115,.08,0xc58245,0,i*.115,-.018*i*i));
+  a.add(box(.02,.93,.02,0xffefda,0,0,-.29), box(.03,.03,.87,0xeeeeee,0,0,.12));
+  return a;
+}
+function makeGearToolTP(name) {
+  const tier = name.split(' ')[0];
+  const head = TOOLFP_HEAD[tier] || TOOLFP_HEAD.Iron;
+  const a = new THREE.Group();
+  a.add(box(.07,.72,.07,0x7a4a26,0,.22,0));
+  if (name.endsWith('axe')) a.add(box(.34,.3,.06,head,.14,.52,0), box(.1,.2,.07,0x8e94a5,-.05,.52,0));
+  else a.add(box(.26,.34,.05,head,0,.68,0), box(.1,.1,.06,0x8e94a5,0,.5,0));
+  return a;
+}
+/* fun7k: FP off-hand shield mesh (own boxes, same palette as the TP
+   loadout shield: bronze frame, deep-blue field, metal by armour). */
+function makeShieldFP() {
+  const metal = [0, 0x8e94a5, 0xd4e7ef, 0x45d9ec][camp().armor] || 0xae783e;
+  const g = new THREE.Group();
+  g.add(box(0.05, 0.52, 0.40, metal, 0, 0, 0));
+  g.add(box(0.065, 0.34, 0.27, 0x24315a, -0.012, 0, 0));
+  g.add(box(0.07, 0.10, 0.10, 0xd8d8d8, -0.02, 0, 0));
+  return g;
+}
 function buildHeld() {
   const selId = HOTBAR[selSlot];
   const key = actionMode+':'+String(camp().finish)+':'+(camp().weapon||'')+':'+S.tool + ':' + selId + ':' + S.skin + ':' + S.appearance;
@@ -2505,37 +2579,54 @@ function buildHeld() {
     // a stick selected into the hotbar now shows as a thin rod in hand
     // (before, ITEM ids could not be held at all and the hand silently
     // kept showing the previous block).
-    const held = formMesh(selId, 0.34);
-    held.position.set(0, 0.06, -0.30); held.rotation.set(0.4, 0.6, 0);
+    // fun7k: the grip is no longer one fixed pose for everything —
+    // L.heldPose(selId) gives the category transform (sword-diagonal
+    // is for swords; a panel stands flatter, a rod tilts like a wand,
+    // an ingot lies in the palm) and heldFormMesh adds the hand-only
+    // detail layer (knobs, latches, wraps) over the same base form.
+    const pose = L.heldPose(selId);
+    const held = heldFormMesh(selId, 0.34 * (pose ? pose.scale : 1));
+    if (pose) { held.position.set(pose.pos[0], pose.pos[1], pose.pos[2]); held.rotation.set(pose.rot[0], pose.rot[1], pose.rot[2]); }
+    else { held.position.set(0, 0.06, -0.30); held.rotation.set(0.4, 0.6, 0); }
     g.add(held);
   } else if(camp().weapon==='Longbow'){
-    for(let i=-4;i<=4;i++)g.add(box(.045,.1,.05,0xb87836,0,i*.085,-.23+.008*i*i));
-    g.add(box(.009,.7,.009,0xffe6bc,0,0,-.10));
-    g.add(box(.02,.02,.58,0xffd989,0,0,-.26));
-  }else if(camp().weapon==='Iron axe'||camp().weapon==='Iron shovel'){
-    g.add(box(.055,.62,.055,0x7a4a26,0,.18,-.11));
-    if(camp().weapon==='Iron axe')g.add(box(.3,.26,.05,0xc6deec,.12,.44,-.11));
-    else g.add(box(.22,.3,.04,0xc6deec,0,.58,-.11));
+    // fun7k: bow lives in its own subgroup; updateHeldItem drives the
+    // draw (string + nocked arrow travel, bow tips back) from
+    // L.bowDrawPose while MINE is held. Refs ride on the group so the
+    // per-frame code never rebuilds geometry.
+    const bowG = new THREE.Group();
+    for(let i=-4;i<=4;i++)bowG.add(box(.045,.1,.05,0xb87836,0,i*.085,-.23+.008*i*i));
+    const bowString = box(.009,.7,.009,0xffe6bc,0,0,-.10);
+    const bowArrow = box(.02,.02,.58,0xffd989,0,0,-.26);
+    bowG.add(bowString); bowG.add(bowArrow);
+    g.add(bowG);
+    g.userData.bow = { g: bowG, string: bowString, arrow: bowArrow };
+  }else if(camp().weapon && L.fpGearPose(camp().weapon) && (camp().weapon.endsWith('axe')||camp().weapon.endsWith('shovel'))){
+    g.add(makeToolFP(camp().weapon)); // fun7k: all tiers, not just iron
   }else if(camp().weapon){
     const sw=makeSword(camp().weapon); // sword-visual-v2 detailed FP blade
-    sw.scale.setScalar(.78);sw.position.set(.02,-.04,-.11);sw.rotation.set(-.18,.28,.62);
+    const sp=L.fpGearPose(camp().weapon);
+    if(sp){ sw.scale.setScalar(sp.scale); sw.position.set(sp.pos[0],sp.pos[1],sp.pos[2]); sw.rotation.set(sp.rot[0],sp.rot[1],sp.rot[2]); }
     g.add(sw);
   }else if (S.tool !== 'hand') {
     const pick = makePickaxe(S.tool);
-    pick.scale.setScalar(0.60);
+    const pp = L.fpGearPose('pickaxe');
+    pick.scale.setScalar(pp.scale);
     // mech-fix-v1: lower-right diagonal, head toward centre-up, hand
     // visible gripping the handle's lower third. Portrait frustum is
     // narrow, so the diagonal is steep and the model compact.
-    pick.position.set(0.06, -0.09, -0.08);
-    pick.rotation.set(-0.30, 0.05, 0.80);
+    pick.position.set(pp.pos[0], pp.pos[1], pp.pos[2]);
+    pick.rotation.set(pp.rot[0], pp.rot[1], pp.rot[2]);
     g.add(pick);
-  } else if (actionMode === 'place' && selId && L.itemForm(selId)) {
-    const held = formMesh(selId, 0.30);
-    held.position.set(0, 0.08, -0.3); held.rotation.set(0.4, 0.6, 0);
-    g.add(held);
   }
   heldMesh = g; heldGroup.add(g);
 }
+/* fun7k held-model animation state. All three are transform-only:
+   geometry is built by buildHeld/makeShieldFP on state change, the
+   per-frame code below only moves groups (the ghost system's rule). */
+let bowDrawT = 0;                    // 0..1 Longbow draw while MINE held
+let eatFxT = 0, eatFxId = 0, eatMesh = null; // eat raise overlay timer
+let shieldRaise = 0, offGroup = null, offKey = ''; // FP off-hand shield
 function updateHeldItem(dt, now) {
   buildHeld(); syncHeroHeld();
   if (heroTool !== S.tool) {   // third-person avatar shows equipped tier too
@@ -2562,6 +2653,53 @@ function updateHeldItem(dt, now) {
   heldGroup.rotateX(player.pitch * 0.18 + cp.fpRotX);
   heldGroup.rotateZ(cp.fpRotZ + ((moving => moving)(Math.hypot(joyVec.x, joyVec.y) > 0.15)
     ? Math.sin(walkCycle) * 0.03 : Math.sin(now * 0.0016) * 0.015));
+  // fun7k: Longbow draw — holding MINE with the bow + arrows charges
+  // the draw (string and nocked arrow travel, bow tips back); letting
+  // go unwinds it. Damage timing is unchanged (the combat loop owns
+  // hits); this is the visible draw the reference shows.
+  const bow = heldMesh && heldMesh.userData ? heldMesh.userData.bow : null;
+  const wantDraw = !!bow && actionMode === 'mine' && breakHeld && (S.inv[108] || 0) > 0;
+  bowDrawT = Math.max(0, Math.min(1, bowDrawT + (wantDraw ? dt / 0.7 : -dt / 0.3)));
+  if (bow) {
+    const bp = L.bowDrawPose(bowDrawT);
+    bow.string.position.z = -0.10 + bp.stringPull;
+    bow.arrow.position.z = -0.26 + bp.arrowPull;
+    bow.arrow.visible = (S.inv[108] || 0) > 0;
+    bow.g.rotation.x = bp.rotX; bow.g.position.y = bp.posY; bow.g.position.z = bp.posZ;
+  }
+  // fun7k: eating raises the food to the face (eatFood arms the
+  // overlay; the bite itself stays the existing instant eat).
+  if (eatFxT > 0) {
+    eatFxT += dt / 0.75;
+    if (eatFxT >= 1) { eatFxT = 0; if (eatMesh) { heldGroup.remove(eatMesh); eatMesh = null; } }
+  }
+  if (heldMesh) heldMesh.visible = !(eatFxT > 0);
+  if (eatFxT > 0) {
+    if (!eatMesh) { eatMesh = heldFormMesh(eatFxId, 0.3); if (eatMesh) heldGroup.add(eatMesh); }
+    if (eatMesh) {
+      const pose = L.heldPose(eatFxId), ep = L.eatPose(Math.min(1, eatFxT));
+      const bpos = pose ? pose.pos : [0, 0, -0.28], brot = pose ? pose.rot : [0.4, 0.5, 0];
+      eatMesh.position.set(bpos[0] - 0.30 * ep.centre, bpos[1] + ep.dY, bpos[2] + ep.dZ);
+      eatMesh.rotation.set(brot[0] + ep.dRotX, brot[1], brot[2]);
+    }
+  }
+  // fun7k: off-hand shield in first person — rests low-left, raises
+  // into the guard when SNEAK-blocking (same condition family as the
+  // TP arm pose). Rebuilt only when the shield/armour state changes.
+  const wantShield = shieldReady();
+  const oKey = wantShield ? 's' + (camp().armor || 0) : '';
+  if (oKey !== offKey) {
+    offKey = oKey;
+    if (offGroup) { heldScene.remove(offGroup); offGroup = null; }
+    if (wantShield) { offGroup = makeShieldFP(); heldScene.add(offGroup); }
+  }
+  if (offGroup) {
+    const blocking = careful && !breakHeld && !keys.KeyX;
+    shieldRaise = Math.max(0, Math.min(1, shieldRaise + (blocking ? dt / 0.18 : -dt / 0.25)));
+    const sp = L.shieldPose(shieldRaise);
+    offGroup.position.set(sp.pos[0] * (hp.x / 0.30 || 1), sp.pos[1], sp.pos[2]);
+    offGroup.rotation.set(sp.rot[0], sp.rot[1], sp.rot[2]);
+  }
   // enchantment sparkle on diamond tools (world particles at the eye)
   if (actionMode === 'mine' && S.tool === 'diamond' && Math.random() < dt * 3.5) {
     const e = eyePos(), f = lookDir();
@@ -2757,6 +2895,7 @@ function eatFood() {
   S.hunger = Math.min(20, S.hunger + L.ITEMS[foodId].food);
   S.hp = Math.min(20, S.hp + 2);
   sfx.eat(); triggerSwing(true);
+  eatFxId = foodId; eatFxT = 0.0001; // fun7k: the eaten food rises to the face in the viewmodel
   toast(L.ITEMS[foodId].icon + ' Yum! Hunger ' + S.hunger + '/20');
   refreshHUD(); save();
 }
@@ -4837,7 +4976,9 @@ $('invite-pill').addEventListener('pointerdown', e => { e.preventDefault(); shar
 // auto-reconnects to the SAME broker (2.5 s period, keepalive 25 s);
 // the broker rotates only after 5 consecutive errors. Presence is
 // published every 0.55 s (mpTick) on MP_TOPIC/presence with position +
-// look + name/skin/tool; a peer is dropped after 7 s of silence and
+// look + name/skin/tool (+ fun7k: held item id and gear weapon name,
+// validated on receipt, ignored by older clients); a peer is dropped
+// after 7 s of silence and
 // re-created by its next presence message. Returning to the foreground
 // (visibilitychange/focus/online) re-subscribes, re-announces and
 // requests a sync immediately (mpForeground). The pill count is
@@ -5367,7 +5508,7 @@ function nameTag(name,gold=false) {
   sp.scale.set(1.35, 0.3, 1); sp.position.y = 2.2;
   return sp;
 }
-function mpPeerMesh(id, name, skin, tool, appearance='default',level=1,vip=false) {
+function mpPeerMesh(id, name, skin, tool, appearance='default',level=1,vip=false,held=0,wpn='') {
   level=tagLevel(level);vip=vip===true;
   name=L.cleanName(name)||'Explorer';appearance=L.cleanAppearance(appearance);
   let p = mpPeers[id];
@@ -5376,7 +5517,8 @@ function mpPeerMesh(id, name, skin, tool, appearance='default',level=1,vip=false
     const tag = nameTag(name+' · Lv '+level,vip);
     g.add(tag); scene.add(g);
     p = mpPeers[id] = { g, tag, tx: 56, ty: 16, tz: 56, tyaw: 0, last: performance.now(),
-                        name: name || 'Miner', skin, tool, appearance, walk: 0, editTimes: [] };
+                        name: name || 'Miner', skin, tool, appearance, walk: 0, editTimes: [],
+                        held: held || 0, wpn: wpn || '', heldKey: null, heldGroup: null, wpnGrip: null, pickGrip: null };
     toast('👋 ' + p.name + ' joined the world!');
     sfx.pop();
   } else if ((skin && p.skin !== skin) || (tool && p.tool !== tool) || p.appearance!==appearance || p.name!==name || p.level!==level || p.vip!==vip) {
@@ -5385,8 +5527,52 @@ function mpPeerMesh(id, name, skin, tool, appearance='default',level=1,vip=false
     p.g = makeCharacter(Object.hasOwn(SKINS,skin) ? skin : 'default', tool || p.tool, appearance);
     p.name=name;p.tag=nameTag(name+' · Lv '+level,vip);p.g.add(p.tag);p.g.position.copy(pos);scene.add(p.g);
     p.skin = skin; p.tool = tool || p.tool;p.appearance=appearance;
+    p.heldKey = null; p.heldGroup = null; p.wpnGrip = null; p.pickGrip = null; // fresh mesh: held layer rebuilds
   }
+  // fun7k: held item / weapon are NOT a rebuild trigger — syncPeerHeld
+  // swaps only the hand attachments when they change.
+  p.held = held || 0; p.wpn = wpn || '';
   p.level=level;p.vip=vip;return p;
+}
+/* fun7k: a peer's hand shows what the peer actually holds — the gear
+   weapon (sword/bow/axe/shovel model in the fist, loadout-style) or,
+   in PLACE mode, the selected item's own form with its category
+   in-fist rotation; otherwise the pickaxe tier from presence.tool.
+   Attachments swap only when the (wpn|held|tool) key changes. */
+function syncPeerHeld(p) {
+  const key = (p.wpn || '') + '|' + (p.held || 0) + '|' + (p.tool || 'hand');
+  if (key === p.heldKey) return;
+  p.heldKey = key;
+  const u = p.g.userData;
+  if (p.heldGroup) { if (p.heldGroup.parent) p.heldGroup.parent.remove(p.heldGroup); p.heldGroup = null; }
+  if (p.wpnGrip) {
+    if (p.wpnGrip.parent) p.wpnGrip.parent.remove(p.wpnGrip);
+    p.wpnGrip = null;
+    u.grip = p.pickGrip || null;
+    if (u.grip && !u.grip.parent) u.armR.add(u.grip);
+    p.pickGrip = null;
+  }
+  if (u.grip) u.grip.visible = true;
+  if (p.wpn) {
+    p.pickGrip = u.grip || null;
+    if (u.grip && u.grip.parent) u.grip.parent.remove(u.grip);
+    const grip = new THREE.Group();
+    grip.position.set(0, L.GRIP_Y, 0.02);
+    let model = null, sc = 1;
+    if (p.wpn === 'Longbow') model = makeBowTP();
+    else if (p.wpn.endsWith('axe') || p.wpn.endsWith('shovel')) model = makeGearToolTP(p.wpn);
+    else { model = makeSword(p.wpn); sc = 0.82; }
+    if (model) { model.scale.setScalar(sc); grip.add(model); }
+    u.armR.add(grip); u.grip = grip; p.wpnGrip = grip;
+    poseTool(u, 0, 0);
+  } else if (p.held && L.itemForm(p.held)) {
+    if (u.grip) u.grip.visible = false; // the fist holds the item, not the pickaxe
+    const held = heldFormMesh(p.held, 0.38);
+    const pose = L.heldPose(p.held);
+    held.position.set(0, L.GRIP_Y + 0.05, 0.16);
+    held.rotation.set(...(pose ? pose.tpRot : [0.3, 0.5, 0]));
+    u.armR.add(held); p.heldGroup = held;
+  }
 }
 function mpApplyEdit(x, y, z, id, ts) {
   if (![x,y,z,id].every(Number.isInteger) || !L.inBounds(x, y, z)) return;
@@ -5452,7 +5638,12 @@ function mpConnect() {
       m.name = L.cleanName(m.name)||'Explorer';
       m.skin = typeof m.skin === 'string' && Object.hasOwn(SKINS,m.skin) ? m.skin : 'default';
       m.tool = L.TOOLS.some(t => t.id === m.tool) ? m.tool : 'hand';
-      const p = mpPeerMesh(String(m.from), m.name, m.skin, m.tool, m.appearance,m.level,m.vip);
+      // fun7k: held item + equipped weapon ride along (validated:
+      // a holdable id / a real GEAR name; anything else becomes none,
+      // and old clients simply never send the fields).
+      const heldId = Number.isInteger(m.held) && m.held > 0 && hotbarEligible(m.held) ? m.held : 0;
+      const wpn = typeof m.wpn === 'string' && L.GEAR.some(g => g.id === m.wpn) ? m.wpn : '';
+      const p = mpPeerMesh(String(m.from), m.name, m.skin, m.tool, m.appearance,m.level,m.vip, heldId, wpn);
       p.tx = m.x; p.ty = m.y; p.tz = m.z; p.tyaw = m.yaw || 0;
       p.last = performance.now();
       if (p.g.position.lengthSq() === 0) p.g.position.set(m.x, m.y, m.z);
@@ -5539,10 +5730,15 @@ function mpConnect() {
     }
   });
 }
+/* fun7k: what my hand shows to the world — the selected item in
+   PLACE mode, plus the equipped gear weapon name. Old clients ignore
+   the extra fields; new clients default them to none. */
+function mpHeldId() { return (actionMode === 'place' && selId && hotbarEligible(selId)) ? selId : 0; }
 function mpSendPresence(force) {
   if (!mpConnected || S.worldKind !== 'meadow') return;
   mpPublish('presence', {
     from: mpMyId, level:levelNow(),vip:vipNow(),name: L.cleanName(S.playerName)||defaultMpName, skin: S.skin, tool: S.tool, appearance:L.cleanAppearance(S.appearance),
+    held: mpHeldId(), wpn: camp().weapon || '',
     x: +player.pos.x.toFixed(2), y: +player.pos.y.toFixed(2),
     z: +player.pos.z.toFixed(2), yaw: +player.yaw.toFixed(2),
   });
@@ -5567,6 +5763,7 @@ function mpTick(dt) {
     const sw = dist > 0.08 ? Math.sin(p.walk) * 0.6 : 0;
     const u = p.g.userData;
     if (u.legL) { u.legL.rotation.x = sw; u.legR.rotation.x = -sw; u.armL.rotation.x = -sw; poseTool(u, sw, 0); }
+    syncPeerHeld(p); // fun7k: the peer's hand holds what presence says
     p.g.visible = S.worldKind === 'meadow';
   }
 }
