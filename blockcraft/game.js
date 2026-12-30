@@ -8,8 +8,16 @@ const tg = window.Telegram && window.Telegram.WebApp;
 const inTelegram = !!(tg && tg.initData);
 if (tg) { try { tg.ready(); tg.expand(); if (tg.disableVerticalSwipes) tg.disableVerticalSwipes(); } catch (e) {} }
 /* swipe-fix-v1: stop Telegram sheet pull-down while dragging in game;
-   sheet bodies keep their own internal scroll (overscroll contained). */
+   sheet bodies keep their own internal scroll (overscroll contained).
+   fun7u: the quick bar is EXEMPT — this handler used to preventDefault
+   every touchmove outside a sheet body, including on #hotbar, which
+   killed the strip's native pan-x scrolling outright (the slot drag
+   path is mouse-only), so on touch the bar could not be swiped at
+   all (Mark, since fun7d: "nem lapozható jobbra balra"). A hotbar
+   touchmove now reaches the browser and pans the strip; the look
+   controls never see it (isInteractiveTarget covers #hotbar). */
 document.addEventListener('touchmove', e => {
+  if (e.target.closest && e.target.closest('#hotbar')) return;
   if (!e.target.closest || !e.target.closest('.sheet .body')) e.preventDefault();
 }, { passive: false });
 
@@ -1204,15 +1212,30 @@ function getB(x, y, z) {
   if (!L.inBounds(x, y, z)) return 0;
   return world.data[L.idx(x, y, z)];
 }
+/* fun7u: ONE source for the spawn-pad refusal, shared by setB and
+   the mining frame loop. spawn-fix-v1 protected the pad column at
+   EVERY height (the check ignored y), so a cave deep under spawn was
+   uneditable — and breakBlock paid out for blocks that never went
+   away (Mark's 2026-12-31 video: one gold ore under the pad column
+   farmed +12 coins/XP forever). The refusal now covers exactly the
+   band sealSpawnPad seals (pad.h-2 .. pad.h+4): the pad surface can
+   still never become a pit, and everything above/below it is a
+   normal editable world again. */
+function padRefused(x, y, z) {
+  if (!world || !world.spawn || !world.spawn.pad) return false;
+  const pd = world.spawn.pad;
+  return Math.abs(x - pd.x) <= pd.r && Math.abs(z - pd.z) <= pd.r &&
+         Number.isFinite(pd.h) && y >= pd.h - 2 && y <= pd.h + 4;
+}
 function setB(x, y, z, id, record) {
-  if (!L.inBounds(x, y, z)) return;
+  if (!L.inBounds(x, y, z)) return false;
   /* spawn-fix-v1: the spawn pad is protected — no mining or placing
      inside it, so the start/respawn point can never become a pit.
-     (Direct world.data writes by world-gen/seal code are unaffected.) */
-  if (world && world.spawn && world.spawn.pad) {
-    const pd = world.spawn.pad;
-    if (Math.abs(x - pd.x) <= pd.r && Math.abs(z - pd.z) <= pd.r) return;
-  }
+     (Direct world.data writes by world-gen/seal code are unaffected.)
+     fun7u: setB REPORTS the refusal (false) instead of silently
+     dropping the write, so callers can stay atomic — no removal,
+     no reward; no placement, no consumption. */
+  if (padRefused(x, y, z)) return false;
   world.data[L.idx(x, y, z)] = id;
   try { if (id !== 148 && id !== 151) fun7MetaForget(x, y, z); } catch (e) { /* meta store not up yet */ }
   if (record !== false) {
@@ -1235,6 +1258,7 @@ function setB(x, y, z, id, record) {
         L.depenetrate(getPlayerPhys, player.pos) < 0)
       L.rescuePosition(getPlayerPhys, player.pos);
   } catch (e) { /* player not initialised yet during world load */ }
+  return true;
 }
 /* tree-fix-v1: physics-only collider overlay. The winter decor
    (holiday tree, parcels, Grinch presents) is meshes, invisible to
@@ -2155,7 +2179,7 @@ function npcSwing(n, dt, speedNorm, working) {
 function npcWorkEdit(n, x, y, z, id) {
   if (!npcCanEdit()) return false;
   if (Math.hypot(x - player.pos.x, z - player.pos.z) < 2.2) return false;
-  setB(x, y, z, id);                                 // persists + syncs like a player edit
+  if (!setB(x, y, z, id)) return false;              // fun7u: a refused write (spawn pad) is no edit — the caller waits, no stats
   npcStats.edits++;
   if (id === 0) npcStats.mined++; else npcStats.placed++;
   return true;
@@ -2254,12 +2278,20 @@ function updateNPCs(dt, now) {
           const toolSpeed = { wood: 1.6, stone: 2.6, iron: 4, gold: 6.5, diamond: 9 }[n.def.tool] || 2;
           n.crack += dt * toolSpeed / (L.BLOCKS[mt.id].hard || 1);
           if (!n.crackMesh) {
-            n.crackMesh = new THREE.Mesh(new THREE.BoxGeometry(1.012, 1.012, 1.012), crackMaterial(0));
+            n.crackMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), crackMaterial(0)); // fun7u: face plane, like the player's
             n.crackMesh.renderOrder = 3;
             scene.add(n.crackMesh);
           }
           n.crackMesh.visible = true;
-          n.crackMesh.position.set(mt.x + 0.5, mt.y + 0.5, mt.z + 0.5);
+          /* fun7u: the plane sits on the face turned toward the NPC
+             (dominant axis of block-centre -> NPC eye). */
+          const cdx = p.x - (mt.x + 0.5), cdy = (p.y + 1.4) - (mt.y + 0.5), cdz = p.z - (mt.z + 0.5);
+          const cax = Math.abs(cdx), cay = Math.abs(cdy), caz = Math.abs(cdz);
+          const cn = cax >= cay && cax >= caz ? [Math.sign(cdx) || 1, 0, 0]
+                   : cay >= caz ? [0, Math.sign(cdy) || 1, 0] : [0, 0, Math.sign(cdz) || 1];
+          const ccf = L.crackFace(cn[0], cn[1], cn[2]);
+          n.crackMesh.position.set(mt.x + 0.5 + ccf.ox, mt.y + 0.5 + ccf.oy, mt.z + 0.5 + ccf.oz);
+          n.crackMesh.rotation.set(ccf.rx, ccf.ry, 0);
           n.crackMesh.material = crackMaterial(L.crackStage(n.crack)); // mech-fix-v1 10 stages
           if (Math.random() < dt * 7) {
             burst(mt.x + 0.5, mt.y + 0.6, mt.z + 0.5, BLOCK_COLOR[mt.id] || 0x999999, 3, 1.7);
@@ -2568,6 +2600,87 @@ function makeShieldFP() {
   g.add(box(0.07, 0.10, 0.10, 0xd8d8d8, -0.02, 0, 0));
   return g;
 }
+/* fun7u: MEASURED first-person fit. The fun7m sizes were tuned by
+   eye in landscape terms: in the portrait frustum (half-width ~0.20
+   at the anchor plane) the pixel gear models project FAR outside
+   the screen — measured with the real transform chain at aspect
+   0.462, the FP pickaxe spanned NDC x[-0.85, +1.34] (219% of the
+   screen width), the sword x[-0.93, +1.44], the axe to +2.52. Only
+   slices of the models were ever in frame, sweeping the bottom of
+   the screen as giant flat faces while swinging (Mark's 2026-12-31
+   video: "a kép ugrál, a textúra bebuggosodik", the bottom of the
+   screen darkening under the model's dark faces). The fit is now
+   computed, not guessed: at build time the held mesh is projected
+   through the real held camera over the whole swing cycle (phases
+   x pitch extremes x bob/sway extremes) and the largest group
+   scale (never above the design scale) plus the x-shift that keep
+   every box inside FP_FIT_REGION are stored. updateHeldItem applies
+   them per frame; an aspect change recomputes. */
+const FP_FIT_REGION = { minX: -0.95, maxX: 0.95, minY: -0.98, maxY: 0.26 };
+let heldFit = { scale: 1, dx: 0, dy: 0 }, heldFitAspect = -1;
+function computeHeldFit() {
+  heldFitAspect = heldCamera.aspect;
+  heldFit = { scale: 1, dx: 0, dy: 0 };
+  if (!heldMesh) return;
+  heldCamera.updateMatrixWorld();
+  const probeMesh = heldMesh.clone(true);
+  const probeGroup = new THREE.Group();
+  probeGroup.add(probeMesh);
+  const hp = L.heldPlacement(heldCamera.aspect);
+  const v = new THREE.Vector3();
+  const sample = (f, dx, dy) => {
+    let r = null;
+    for (let pi = 0; pi <= 10; pi++) {
+      const cp = L.swingPose(pi / 10);
+      for (const pitch of [-1.3, 0, 1.3]) for (const bob of [0, 0.018]) for (const sway of [-0.03, 0.03]) {
+        probeGroup.scale.setScalar(hp.scale * f);
+        probeGroup.position.set(hp.x + dx, hp.y + dy + bob, hp.z);
+        probeGroup.rotation.set(0, 0, 0);
+        probeGroup.rotateY(-0.12 + cp.fpRotY);
+        probeGroup.rotateX(pitch * 0.18 + cp.fpRotX);
+        probeGroup.rotateZ(cp.fpRotZ + sway);
+        probeGroup.updateMatrixWorld(true);
+        probeMesh.traverse(o => {
+          if (!o.isMesh || !o.geometry) return;
+          const g = o.geometry;
+          if (!g.boundingBox) g.computeBoundingBox();
+          const bb = g.boundingBox; if (!bb) return;
+          for (const cx of [bb.min.x, bb.max.x]) for (const cy of [bb.min.y, bb.max.y]) for (const cz of [bb.min.z, bb.max.z]) {
+            v.set(cx, cy, cz).applyMatrix4(o.matrixWorld).project(heldCamera);
+            if (!r) r = { minX: v.x, maxX: v.x, minY: v.y, maxY: v.y };
+            else {
+              if (v.x < r.minX) r.minX = v.x; if (v.x > r.maxX) r.maxX = v.x;
+              if (v.y < r.minY) r.minY = v.y; if (v.y > r.maxY) r.maxY = v.y;
+            }
+          }
+        });
+      }
+    }
+    return r;
+  };
+  let f = 1, dx = 0, dy = 0;
+  const halfH = Math.tan(29 * Math.PI / 180) * Math.abs(hp.z);
+  const halfW = halfH * heldCamera.aspect;
+  for (let iter = 0; iter < 5; iter++) {
+    const b = sample(f, dx, dy);
+    if (!b) return;
+    const spanX = b.maxX - b.minX, spanY = b.maxY - b.minY;
+    const need = Math.min((FP_FIT_REGION.maxX - FP_FIT_REGION.minX) / Math.max(spanX, 1e-6),
+                          (FP_FIT_REGION.maxY - FP_FIT_REGION.minY) / Math.max(spanY, 1e-6), 1);
+    if (need < 0.999) { f *= need; continue; }
+    /* x is CENTRED in the region (the tool belongs right-of-centre,
+       predictably); y gets only the minimal shift that keeps the
+       whole swing inside — the grip stays low, nothing floods past
+       the bottom or top edge. */
+    const cx = (b.minX + b.maxX) / 2, tx = (FP_FIT_REGION.minX + FP_FIT_REGION.maxX) / 2;
+    let moved = false;
+    if (Math.abs(cx - tx) > 0.004) { dx += (tx - cx) * halfW; moved = true; }
+    if (b.minY < FP_FIT_REGION.minY) { dy += (FP_FIT_REGION.minY - b.minY) * halfH; moved = true; }
+    else if (b.maxY > FP_FIT_REGION.maxY) { dy -= (b.maxY - FP_FIT_REGION.maxY) * halfH; moved = true; }
+    if (!moved) break;
+  }
+  heldFit = { scale: f, dx, dy };
+}
 function buildHeld() {
   const selId = HOTBAR[selSlot];
   const key = actionMode+':'+String(camp().finish)+':'+(camp().weapon||'')+':'+S.tool + ':' + selId + ':' + S.skin + ':' + S.appearance;
@@ -2626,6 +2739,7 @@ function buildHeld() {
     g.add(pick);
   }
   heldMesh = g; heldGroup.add(g);
+  computeHeldFit(); // fun7u: measure the FP fit for the new held mesh
 }
 /* fun7k held-model animation state. All three are transform-only:
    geometry is built by buildHeld/makeShieldFP on state change, the
@@ -2653,8 +2767,9 @@ function updateHeldItem(dt, now) {
   // 0.20 half-width portrait frustum = invisible on iPhone). Separate
   // depth-cleared pass preserved, so walls still cannot clip it.
   const hp = L.heldPlacement(heldCamera.aspect);
-  heldGroup.scale.setScalar(hp.scale);
-  heldGroup.position.set(hp.x, hp.y + bobY, hp.z);
+  if (Math.abs(heldCamera.aspect - heldFitAspect) > 0.001) computeHeldFit(); // fun7u: refit on aspect change
+  heldGroup.scale.setScalar(hp.scale * heldFit.scale);
+  heldGroup.position.set(hp.x + heldFit.dx, hp.y + heldFit.dy + bobY, hp.z);
   heldGroup.rotation.set(0, 0, 0);
   heldGroup.rotateY(-0.12 + cp.fpRotY);
   heldGroup.rotateX(player.pitch * 0.18 + cp.fpRotX);
@@ -2838,12 +2953,26 @@ function renderHotbar() {
     const sm = bpEl.querySelector ? bpEl.querySelector('small') : null;
     if (sm) sm.textContent = selId === 158 ? 'POUR 💧' : handItem ? 'IN HAND' : 'PLACE';
   }
+  /* fun7u: the intended offset is computed, not read back — on iOS a
+     scrollLeft assigned in the same task as the innerHTML rebuild
+     can be dropped before layout, and the read-back would then
+     "preserve" 0. The reveal jump itself only ever comes from the
+     bag tap (selectHotbarId with reveal); pickups/rewards re-render
+     through here with keepScroll, so the strip never jumps on its
+     own (Mark's 2026-12-31 video: the bar leaping around while the
+     magnet streamed pickups in). */
+  let intendedScroll = keepScroll;
   if (hotbarReveal) {
     hotbarReveal = false;
     const selEl = hb.children[selSlot];
-    if (selEl && typeof selEl.offsetLeft === 'number') hb.scrollLeft = Math.max(0, selEl.offsetLeft - 10);
-  } else hb.scrollLeft = keepScroll;
-  hotbarScroll = hb.scrollLeft || 0;
+    if (selEl && typeof selEl.offsetLeft === 'number') intendedScroll = Math.max(0, selEl.offsetLeft - 10);
+  }
+  hb.scrollLeft = intendedScroll;
+  hotbarScroll = intendedScroll;
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => {
+    if (Math.abs((hb.scrollLeft || 0) - intendedScroll) > 1 &&
+        Math.abs((hotbarScroll || 0) - intendedScroll) <= 1) hb.scrollLeft = intendedScroll;
+  });
 }
 /* fun7d: remember the strip's sideways scroll between re-renders
    (renderHotbar also snapshots it; this keeps it fresh while the
@@ -3082,7 +3211,12 @@ function crackMaterial(stage) {
   }
   return _crackMats[Math.max(0, Math.min(9, stage | 0))];
 }
-const crackMesh = new THREE.Mesh(new THREE.BoxGeometry(1.012, 1.012, 1.012), crackMaterial(0));
+/* fun7u: the crack overlay is a PLANE exactly the struck face's
+   size (L.crackStyle().faceSize), placed by L.crackFace — the old
+   1.012 box drew the web on all six faces, so wherever the next cell
+   was air the cracks floated in space beside/above the block
+   (Mark's 2026-12-31 video: webs hanging off the gold ore). */
+const crackMesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), crackMaterial(0));
 crackMesh.renderOrder = 3; crackMesh.visible = false; scene.add(crackMesh);
 const highlight = new THREE.LineSegments(
   new THREE.EdgesGeometry(new THREE.BoxGeometry(1.002, 1.002, 1.002)),
@@ -3248,12 +3382,19 @@ function fun7BreakBlock(hit) {
   const { x, y, z } = hit, id = hit.id, def = L.BLOCKS[id];
   const spill = [];
   const di = L.doorInfo(id);
+  /* fun7u: ATOMIC, like breakBlock — the removals are verified
+     BEFORE any spill/XP/wear is paid and before chest/sign metadata
+     is cleared (a refused setB must not eat a chest's contents
+     record while the chest block itself stays). If the world refused
+     the removal (spawn pad), nothing happens at all. */
   if (di) {
     const by = di.part === 'top' ? y - 1 : y;
     setB(x, by, z, 0); setB(x, by + 1, z, 0);
+    if (getB(x, by, z) !== 0 || getB(x, by + 1, z) !== 0) return;
     spill.push([x + 0.5, by + 0.6, z + 0.5, 131, 1]);
   } else if (id === 149 || id === 150) {
     setB(x, y, z, 0);
+    if (getB(x, y, z) !== 0) return;
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const nid = getB(x + dx, y, z + dz);
       if ((id === 149 && nid === 150) || (id === 150 && nid === 149)) { setB(x + dx, y, z + dz, 0); break; }
@@ -3263,11 +3404,13 @@ function fun7BreakBlock(hit) {
     const meta = fun7MetaGet(x, y, z);
     const inv = meta && meta.t === 'chest' ? L.cleanChestInv(meta.inv) : {};
     setB(x, y, z, 0);
+    if (getB(x, y, z) !== 0) return;
     fun7MetaSet(x, y, z, null);
     for (const cid in inv) spill.push([x + 0.5, y + 0.7, z + 0.5, +cid, inv[cid]]);
     spill.push([x + 0.5, y + 0.6, z + 0.5, 148, 1]);
   } else if (id === 151) {
     setB(x, y, z, 0);
+    if (getB(x, y, z) !== 0) return;
     fun7MetaSet(x, y, z, null);
     spill.push([x + 0.5, y + 0.6, z + 0.5, 151, 1]);
   }
@@ -3294,7 +3437,8 @@ function breakBlock(hit) {
   if (hit.id === 148 && L.chestAccess(fun7MetaGet(hit.x, hit.y, hit.z), mpMyId, levelNow(), Date.now()).protectedChest) return;
   if (L.doorInfo(hit.id) || hit.id === 149 || hit.id === 150 || hit.id === 148 || hit.id === 151) { fun7BreakBlock(hit); return; }
   if (hit.id === 24) { // treasure chest
-    setB(hit.x, hit.y, hit.z, 0);
+    /* fun7u: atomic — a refused removal (spawn pad) pays no loot. */
+    if (!setB(hit.x, hit.y, hit.z, 0) || getB(hit.x, hit.y, hit.z) !== 0) return;
     const loot = L.rollChest(Math.random);
     S.coins += loot.coins;
     for (const id in loot.blocks) addInv(+id, loot.blocks[id], true);
@@ -3310,7 +3454,14 @@ function breakBlock(hit) {
     return;
   }
   if (hit.id === 16) { setB(hit.x, hit.y, hit.z, 0); explode(hit.x, hit.y, hit.z); return; }
-  setB(hit.x, hit.y, hit.z, 0); spawnPop(hit.x+0.5,hit.y+0.5,hit.z+0.5,hit.id);
+  /* fun7u: ATOMIC BREAK. The payout below (coins, XP, drop, tool
+     wear, stats) only ever runs when the block actually went away.
+     Before, setB could silently refuse (spawn pad) and every mining
+     cycle paid out again on the same block — the infinite farm in
+     Mark's 2026-12-31 video (one gold ore: +12 coins and XP per
+     cycle, level 34 -> 36 in 25 s, the block never gone). */
+  if (!setB(hit.x, hit.y, hit.z, 0) || getB(hit.x, hit.y, hit.z) !== 0) return;
+  spawnPop(hit.x+0.5,hit.y+0.5,hit.z+0.5,hit.id);
   burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_COLOR[hit.id] || 0x999999, 26, 3.8);
   sfx.break(matOf(hit.id)); triggerSwing(true); // swing-fix-v1: final chop (flowers too)
   wearMine(hit.id); // fun7p: the swing that broke it wears the tool in hand
@@ -3392,8 +3543,9 @@ function placeBlock() {
     const cell = L.placementFor(hit, getB, player.pos, 17);
     if (!cell.ok) return placeFail(cell.reason, cell);
     if (room) return roomEdit(cell.x, cell.y, cell.z, 17);
+    /* fun7u: atomic — a refused pour (spawn pad) keeps the full bucket. */
+    if (!setB(cell.x, cell.y, cell.z, 17)) return placeFail('occupied', cell);
     S.inv[158]--; addInv(157, 1, true); S.stats.placed++;
-    setB(cell.x, cell.y, cell.z, 17);
     sfx.place('water'); triggerSwing(true); refreshHUD(); renderHotbar(); save(); checkQuests();
     return true;
   }
@@ -3408,21 +3560,27 @@ function placeBlock() {
     const plan = fun7Plan(hit, id);
     if (!plan || !plan.ok) return placeFail(plan ? plan.reason : 'occupied', plan || hit);
     if (room) return roomEdit(plan.cells[0].x, plan.cells[0].y, plan.cells[0].z, id);
+    /* fun7u: atomic — the item is consumed only if at least one plan
+       cell actually landed (a fully refused plan, e.g. inside the
+       spawn-pad band, costs nothing). */
+    let landed = 0;
+    for (const c of plan.cells) if (setB(c.x, c.y, c.z, c.id)) landed++;
+    if (!landed) return placeFail('occupied', plan);
     L.spendPaid(S, 0, { [id]: 1 }); // fun6: placing burns Stars-taint first
     S.inv[id]--; S.stats.placed++; first60Event('placed');
-    for (const c of plan.cells) setB(c.x, c.y, c.z, c.id);
     sfx.place(matOf(id)); triggerSwing(true); refreshHUD(); renderHotbar(); save(); checkQuests();
-    if (id === 148) fun7MetaSet(plan.cells[0].x, plan.cells[0].y, plan.cells[0].z, { t: 'chest', inv: {}, own: mpMyId }); // fun7r: a placed chest belongs to its placer
-    if (id === 151) fun7OpenSign(plan.cells[0].x, plan.cells[0].y, plan.cells[0].z);
+    if (id === 148 && getB(plan.cells[0].x, plan.cells[0].y, plan.cells[0].z) === 148) fun7MetaSet(plan.cells[0].x, plan.cells[0].y, plan.cells[0].z, { t: 'chest', inv: {}, own: mpMyId }); // fun7r: a placed chest belongs to its placer; fun7u: only if the anchor cell really landed
+    if (id === 151 && getB(plan.cells[0].x, plan.cells[0].y, plan.cells[0].z) === 151) fun7OpenSign(plan.cells[0].x, plan.cells[0].y, plan.cells[0].z);
     return true;
   }
   const cell = L.placementFor(hit, getB, player.pos, id);
   if (!cell.ok) return placeFail(cell.reason, cell);
   const { x, y, z } = cell;
   if(room)return roomEdit(x,y,z,id);
+  /* fun7u: atomic — a refused placement (spawn pad) consumes nothing. */
+  if (!setB(x, y, z, id)) return placeFail('occupied', cell);
   L.spendPaid(S, 0, { [id]: 1 }); // fun6: placing burns Stars-taint first
   S.inv[id]--; S.stats.placed++; first60Event('placed');
-  setB(x, y, z, id);
   sfx.place(matOf(id)); triggerSwing(true); refreshHUD(); renderHotbar(); save(); checkQuests();
   return true;
 }
@@ -7339,11 +7497,16 @@ function step(now) {
      own chests mine exactly as before (contents spill, fun7). */
   const protectedChest = !!(hit && hit.id === 148 &&
     L.chestAccess(fun7MetaGet(hit.x, hit.y, hit.z), mpMyId, levelNow(), Date.now()).protectedChest);
+  /* fun7u: a spawn-pad-band cell refuses removal (setB), so it must
+     not even crack — same unbreakable treatment as bedrock and the
+     fun7r protected chest; breakBlock's own atomic gate is the
+     backstop if any path still reaches it. */
+  const padBlocked = !!(hit && padRefused(hit.x, hit.y, hit.z));
   if (wantBreak && hit&&!attacking) {
     const key = hit.x + ',' + hit.y + ',' + hit.z;
     if (breaking !== key) { breaking = key; breakProgress = 0; triggerSwing(true, L.swingPeriod(miningSpeedMul())); }
     const def = L.BLOCKS[hit.id];
-    if (def.hard === Infinity || protectedChest) { toast(protectedChest ? '🔒 Another player\'s chest — open it, don\'t smash it' : '🪨 ' + def.name + ' is unbreakable'); breakProgress = 0; crackMesh.visible = false; }
+    if (def.hard === Infinity || protectedChest || padBlocked) { toast(protectedChest ? '🔒 Another player\'s chest — open it, don\'t smash it' : padBlocked ? '🛡️ The spawn area is protected' : '🪨 ' + def.name + ' is unbreakable'); breakProgress = 0; crackMesh.visible = false; }
     else {
       /* swing-sync-v1: progress/sound/particles ONLY on the swing impact,
          chunk = rate x period, so total break time is unchanged but
@@ -7356,9 +7519,13 @@ function step(now) {
               BLOCK_COLOR[hit.id] || 0x999999, 4, 1.6);
         if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
       }
-      // mech-fix-v1 crack overlay, 10 stages synced to progress
+      // mech-fix-v1 crack overlay, 10 stages synced to progress;
+      // fun7u: a plane ON the struck face (L.crackFace), exactly the
+      // block's face — never a box floating past the block's edges.
       crackMesh.visible = breakProgress > 0;
-      crackMesh.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+      const cf = L.crackFace(hit.nx, hit.ny, hit.nz);
+      crackMesh.position.set(hit.x + 0.5 + cf.ox, hit.y + 0.5 + cf.oy, hit.z + 0.5 + cf.oz);
+      crackMesh.rotation.set(cf.rx, cf.ry, 0);
       crackMesh.material = crackMaterial(L.crackStage(breakProgress));
       const bpPct = Math.round(Math.min(100, breakProgress * 100));
       if (bpPct !== step._bpPct) { // perf-fix-v1: DOM only on change
@@ -7584,7 +7751,12 @@ function step(now) {
       :L.magnetStep(p.m.position,tgt,dt);
     p.m.position.set(st.x,st.y,st.z); p.m.rotation.y+=dt*7; p.m.rotation.x+=dt*4;
     if(st.arrived||p.mt>2.5){ scene.remove(p.m); pickups.splice(i,1); addInv(p.id,p.n); sfx.pickup();
-      const hb=$('hotbar'); if(hb){hb.style.transform='scale(1.06)'; setTimeout(()=>hb.style.transform='',130);} save(); } }
+      /* fun7u: the pop MUST keep the strip's centring translate —
+         'scale(1.06)' alone replaced translateX(-50%), so on EVERY
+         pickup the bar jumped half its width to the right and back
+         (Mark's 2026-12-31 video: the block bar jumping around
+         non-stop while the magnet streamed pickups in). */
+      const hb=$('hotbar'); if(hb){hb.style.transform='translateX(-50%) scale(1.06)'; setTimeout(()=>hb.style.transform='',130);} save(); } }
   for(let i=popMeshes.length-1;i>=0;i--){ const p=popMeshes[i]; p.t+=dt; const k=Math.max(0,1-p.t/0.22);
     p.m.scale.set(k,k,k); p.m.material.opacity=0.85*k;
     if(k<=0){ scene.remove(p.m); popMeshes.splice(i,1); } }

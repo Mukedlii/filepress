@@ -165,7 +165,7 @@ const near = (a, b, m) => ok(Math.abs(a - b) < 1e-9, m + ' (' + a + ' vs ' + b +
   ok(gameSrc.includes('if (key === p.heldKey) return;'), 'peer hand swaps only on change (no per-frame rebuild)');
   ok(gameSrc.includes('syncPeerHeld(p); // fun7k'), 'mpTick syncs peer hands');
   ok(gameSrc.includes('makeBowTP()') && gameSrc.includes('makeGearToolTP(p.wpn)'), 'peer weapon models: bow + tier tools');
-  ok(indexSrc.includes('logic.js?v=fun7t') && indexSrc.includes('game.js?v=fun7t'), 'cache-bust is fun7l');
+  ok(indexSrc.includes('logic.js?v=fun7u') && indexSrc.includes('game.js?v=fun7u'), 'cache-bust is fun7l');
 }
 
 // ================= G. real code path: THREE-stub ====================
@@ -181,9 +181,20 @@ const near = (a, b, m) => ok(Math.abs(a - b) < 1e-9, m + ' (' + a + ' vs ' + b +
       this.scale = vec3(1, 1, 1); this.userData = {}; this.visible = true; this.parent = null; }
     add(...cs) { for (const c of cs) { c.parent = this; this.children.push(c); } return this; }
     remove(c) { const i = this.children.indexOf(c); if (i >= 0) this.children.splice(i, 1); if (c) c.parent = null; return this; }
+    /* fun7u: buildHeld now ends with computeHeldFit(), which clones
+       the held mesh and projects it — the fake THREE gives it an
+       empty clone so the fit harmlessly no-ops in this harness (the
+       real fit is measured in fun7u.test.cjs with real three.js). */
+    clone() { return new TGroup(); }
+    traverse(cb) { cb(this); for (const c of this.children) c.traverse(cb); }
+    updateMatrixWorld() {}
+    rotateY() {} rotateX() {} rotateZ() {}
   }
   class TMesh extends TGroup { constructor(geo, mat) { super(); this.geometry = geo; this.material = mat; } }
   const THREE = { Group: TGroup, Mesh: TMesh,
+    Vector3: class { constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+      set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+      applyMatrix4() { return this; } project() { return this; } },
     BoxGeometry: class { constructor(w, h, d) { this.w = w; this.h = h; this.d = d; } },
     CylinderGeometry: class { constructor(...a) { this.args = a; } },
     MeshLambertMaterial: class { constructor(o) { Object.assign(this, o || {}); } } };
@@ -199,11 +210,15 @@ const near = (a, b, m) => ok(Math.abs(a - b) < 1e-9, m + ' (' + a + ' vs ' + b +
   ok(headDecl.includes('Wood') && headDecl.includes('Stone') && headDecl.includes('Iron'), 'tool head materials per tier');
   const swordMatDecl = gameSrc.slice(gameSrc.indexOf('const SWORD_MAT'),
                                      gameSrc.indexOf('};', gameSrc.indexOf('const SWORD_MAT')) + 2);
-  const parts = headDecl + '\n' + swordMatDecl + '\n' + ['box', 'pixelMesh', 'makeSword', 'makeToolFP', 'makeBowTP', 'makeGearToolTP',
-                 'formMesh', 'heldFormMesh', 'poseTool', 'syncPeerHeld', 'buildHeld']
+  const fitRegionDecl = gameSrc.slice(gameSrc.indexOf('const FP_FIT_REGION'),
+                                      gameSrc.indexOf(';', gameSrc.indexOf('const FP_FIT_REGION')) + 1);
+  const parts = headDecl + '\n' + swordMatDecl + '\n' + fitRegionDecl + '\n' + ['box', 'pixelMesh', 'makeSword', 'makeToolFP', 'makeBowTP', 'makeGearToolTP',
+                 'formMesh', 'heldFormMesh', 'poseTool', 'syncPeerHeld', 'computeHeldFit', 'buildHeld']
     .map(extract).join('\n');
   const sandbox = new Function('THREE', 'L', 'formTileMat', `
     let heldGroup = new THREE.Group(), heldMesh = null, heldKey = '';
+    let heldFit = { scale: 1, dx: 0, dy: 0 }, heldFitAspect = -1;
+    const heldCamera = { aspect: 0.46, updateMatrixWorld() {} };
     const SKINS = { default: { shirt: 0x111111, skin: 0x222222, hat: null } };
     const TOOL_COLOR = { hand: 0xf2c79b };
     let S = { tool: 'hand', skin: 'default', appearance: 'default' };

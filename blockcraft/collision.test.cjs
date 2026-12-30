@@ -517,8 +517,8 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
     ok(s.canvas >= 128 && s.coreWidth <= 2.2 && s.haloWidth <= 3.6, 'crack fine lines no cartoon halo stage ' + st);
     ok(s.reach > 0.3 && s.branchDepth >= 2 && s.taper < 1, 'crack branching/taper stage ' + st);
     if (st > 0) ok(s.reach > L.crackStyle(st - 1).reach, 'crack reach grows stage ' + st);
-    ok(s.opacity === 1 && s.polygonOffsetFactor <= -4 && s.boxScale > 1.01,
-       'crack unlit/full opacity/no z-fight stage ' + st);
+    ok(s.opacity === 1 && s.polygonOffsetFactor <= -4 && s.faceSize === 1 && s.faceOffset > 0.5 && s.faceOffset < 0.51,
+       'crack unlit/full opacity/no z-fight, face plane exactly the block face (fun7u) stage ' + st);
     if (st > 0) ok(s.lines > L.crackStyle(st - 1).lines, 'crack grows stage ' + st);
   }
 }

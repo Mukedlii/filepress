@@ -2503,8 +2503,26 @@
              haloColor: 'rgba(255,250,235,0.32)', haloWidth: 3.4,
              coreColor: 'rgba(12,9,7,0.88)', coreWidth: 1.9,
              branchDepth: 2, taper: 0.62,
-             opacity: 1, polygonOffsetFactor: -4, boxScale: 1.012,
+             opacity: 1, polygonOffsetFactor: -4,
+             /* fun7u: the overlay is a PLANE exactly the block's face
+                (faceSize 1 x 1), centred on the struck face — no box,
+                so no crack web can ever float on an air-facing side
+                of a slightly larger cube (Mark's 2026-12-31 video). */
+             faceSize: 1, faceOffset: 0.502,
              renderOrder: 3 };
+  }
+  /* fun7u: map a raycast face normal to the crack plane's placement:
+     centre offset (half a cell + a hair along the normal, matching
+     crackStyle().faceOffset) and the Euler orientation of a +z-facing
+     plane. One source for the player loop and the NPC miners. */
+  function crackFace(nx, ny, nz) {
+    const o = 0.502;
+    if (nx > 0) return { ox: o, oy: 0, oz: 0, rx: 0, ry: Math.PI / 2 };
+    if (nx < 0) return { ox: -o, oy: 0, oz: 0, rx: 0, ry: -Math.PI / 2 };
+    if (ny > 0) return { ox: 0, oy: o, oz: 0, rx: -Math.PI / 2, ry: 0 };
+    if (ny < 0) return { ox: 0, oy: -o, oz: 0, rx: Math.PI / 2, ry: 0 };
+    if (nz < 0) return { ox: 0, oy: 0, oz: -o, rx: 0, ry: Math.PI };
+    return { ox: 0, oy: 0, oz: o, rx: 0, ry: 0 };
   }
   function heldPlacement(aspect) {
     const a = Math.min(2.4, Math.max(0.3, Number(aspect) || 0.46));
@@ -3773,7 +3791,7 @@
            sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate, rescuePosition, columnTopY, makeStuckTracker, flyTargetVy, FLY_SPEED, makeTapGesture, pickBossSpawn,
            borderGet, voidTarget, groundTopY, pitRim, inPit,
            MOB_LOCO, angDiffTo, makeMobBody, mobStep, separationForce,
-           swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir, HELD_CATEGORIES, heldCategory, heldPose, heldDetail, fpGearPose, bowDrawPose, eatPose, shieldPose,
+           swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, crackFace, heldPlacement, toolHandleDir, HELD_CATEGORIES, heldCategory, heldPose, heldDetail, fpGearPose, bowDrawPose, eatPose, shieldPose,
            ORE_REQ, toolLevel, pickSpeed, blockToolClass, canHarvest, requiredTool, toolSpeedFor, mineHint, dropFor,
            PICK_DURABILITY, GEAR_DURABILITY, pickDurability, gearDurability, ensureDurability, ownsPick, ownPick, ownGear, bestOwnedPick, durabilityFrac, mineWear, strikeWear, applyWear,
            PIXEL_GRIDS, PIXEL_PALETTES, PIXEL_DEPTH, PIXEL_DEPTHS, pixelModel, HELD_PIXEL_ITEMS, pixelKindFor,

@@ -104,7 +104,7 @@ ok(gameSrc.includes("pressBtn('btn-careful'"), 'the SNEAK press binding is uncha
 }
 
 /* ---------- 5. cache-bust ------------------------------------------ */
-eq((indexSrc.match(/v=fun7t/g) || []).length, 4, 'index.html references ?v=fun7t x4');
-ok(!indexSrc.includes('v=fun7s'), 'no stale fun7s asset reference remains');
+eq((indexSrc.match(/v=fun7u/g) || []).length, 4, 'index.html references ?v=fun7u x4 (bumped by the fun7u round)');
+ok(!indexSrc.includes('v=fun7t'), 'no stale fun7t asset reference remains');
 
 console.log('fun7s.test.cjs: ' + n + ' assertions passed');
