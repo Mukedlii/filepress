@@ -212,7 +212,7 @@ ok(src.slice(src.indexOf('function renderFun7Trader('), src.indexOf('function re
 ok(src.includes('invIcon(151)'), 'sign sheet uses invIcon');
 ok(src.includes('BCIcons.buildAtlasCanvas()'), 'game atlas comes from the shared builder');
 const idx = fs.readFileSync(__dirname + '/index.html', 'utf8');
-ok(idx.includes('./itemicons.js?v=fun7h'), 'index.html loads itemicons.js (fun7h)');
-ok(idx.includes('./logic.js?v=fun7h') && idx.includes('./game.js?v=fun7h'), 'cache-bust is fun7h (bumped by the fun7h intro round)');
+ok(idx.includes('./itemicons.js?v=fun7i'), 'index.html loads itemicons.js (fun7i)');
+ok(idx.includes('./logic.js?v=fun7i') && idx.includes('./game.js?v=fun7i'), 'cache-bust is fun7i (bumped by the fun7i fly/jump round)');
 
 console.log('fun7e.test.cjs: ' + n + ' assertions passed');

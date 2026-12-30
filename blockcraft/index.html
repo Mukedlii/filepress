@@ -151,7 +151,7 @@ canvas{display:block;touch-action:none}
 .controls{z-index:29}
 #joy{z-index:29}
 #toast{pointer-events:none}
-#btn-jump::after,#btn-break::after{content:'';position:absolute;inset:-12px;border-radius:26px}
+#btn-jump::after,#btn-break::after{content:'';position:absolute;inset:-6px -12px -12px -12px;border-radius:26px}/* fun7i: top extension capped at 6px — the PLACE row sits 8px above JUMP/MINE, so the old 12px reach overlapped PLACE's lower strip and a low PLACE tap could land on JUMP instead */
 #breakbar{pointer-events:none}
 .controls,.controls button,#joy{pointer-events:auto}
 #btn-jump.jumpflash{background:#ffd54f!important;color:#263238!important;transform:scale(1.08);box-shadow:0 0 24px #ffd54f}
@@ -159,7 +159,7 @@ canvas{display:block;touch-action:none}
 #underwater{position:fixed;inset:0;z-index:8;pointer-events:none;display:none;background:linear-gradient(180deg,rgba(10,80,180,.42),rgba(4,40,120,.55))}
 #airbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 196px);z-index:26;pointer-events:none;font-size:15px;letter-spacing:2px;text-shadow:0 1px 4px #000;display:none}
 </style>
-<link rel="stylesheet" href="./turbo.css?v=fun7h">
+<link rel="stylesheet" href="./turbo.css?v=fun7i">
 <style>
 #btn-quests.yuletide{box-shadow:0 0 0 2px #ffd26b inset;background:#872741;color:#ffefb3}
 .sheet .winter-card{border:2px solid #edc372;background:radial-gradient(ellipse at 92% 0%,#8f2441,transparent 42%),linear-gradient(150deg,#134f48,#0a2731);padding:16px}
@@ -257,7 +257,7 @@ canvas{display:block;touch-action:none}
   </div>
 </div>
 <div id="hotbar"></div>
-<div id="flypill">🪽 FLYING — hold JUMP to rise, DOWN to land</div>
+<div id="flypill">🪽 FLYING — hold UP to rise, DOWN to land</div>
 <div class="hud" id="near-actions" style="display:none"><span id="near-label"></span><button class="tbtn" id="near-trade">🤝 Trade</button><button class="tbtn" id="near-duel">⚔️ Duel</button></div>
 <div id="req-card" style="display:none"><p id="req-text"></p><div class="trow"><button class="tbtn" id="req-decline">Decline</button><button class="tbtn" id="req-accept">Accept</button></div></div>
 <div id="duel-hud" style="display:none"><b id="duel-title">⚔️ Duel</b><span id="duel-opp-hp"></span><button class="tbtn" id="duel-draw" style="display:none">Call a draw</button><button class="tbtn" id="duel-giveup">🏳 Give up</button></div>
@@ -293,9 +293,9 @@ canvas{display:block;touch-action:none}
   <div class="sub" id="winter-hint" style="font-size:12px">Hammer → Fishing · Craft a rod and catch fish by the shore</div>
 </div>
 <audio id="soundtrack-player" preload="none" hidden></audio>
-<script src="./logic.js?v=fun7h"></script>
-<script src="./itemicons.js?v=fun7h"></script>
+<script src="./logic.js?v=fun7i"></script>
+<script src="./itemicons.js?v=fun7i"></script>
 <script src="./music.js"></script>
-<script src="./game.js?v=fun7h"></script>
+<script src="./game.js?v=fun7i"></script>
 </body>
 </html>

@@ -1816,20 +1816,32 @@
      first (horizontal rings, then up) and applies the SMALLEST free
      displacement. Returns distance moved, 0 if already free, -1 if no
      spot within reach (caller falls back to a bigger rescue). */
-  function depenetrate(get, pos, r, h) {
+  function depenetrate(get, pos, r, h, opts) {
     r = r === undefined ? PLAYER_R : r; h = h === undefined ? PLAYER_H : h;
     if (!aabbCollides(get, pos, r, h)) return 0;
+    /* fun7i: opts.flat — horizontal exits ONLY, never a Y change.
+       The per-frame caller passes this while the player is FLYING:
+       fly altitude may change only via the UP/DOWN inputs, so a
+       block the player drifts into while building must push him
+       sideways, never pop him up onto it (the old smallest-push
+       search happily chose the +Y exit inside his own structure,
+       which read as the game lifting him block by block). The flat
+       search reaches further sideways (1.35) to compensate; if no
+       horizontal exit exists it returns -1 and the caller's slower
+       full rescue remains the backstop for a fully embedded body. */
+    const flat = !!(opts && opts.flat);
     let best = null, bestD = Infinity;
     const tryAt = (x, y, z) => {
       const d = Math.hypot(x - pos.x, y - pos.y, z - pos.z);
       if (d >= bestD) return;
       if (!aabbCollides(get, { x, y, z }, r, h)) { best = { x, y, z }; bestD = d; }
     };
-    for (let ring = 0.05; ring <= 0.65; ring += 0.05)
+    const ringMax = flat ? 1.35 : 0.65;
+    for (let ring = 0.05; ring <= ringMax; ring += 0.05)
       for (let a = 0; a < 16; a++)
         tryAt(pos.x + Math.cos(a * Math.PI / 8) * ring, pos.y,
               pos.z + Math.sin(a * Math.PI / 8) * ring);
-    for (let up = 0.05; up <= 1.05; up += 0.05) tryAt(pos.x, pos.y + up, pos.z);
+    if (!flat) for (let up = 0.05; up <= 1.05; up += 0.05) tryAt(pos.x, pos.y + up, pos.z);
     if (!best) return -1;
     pos.x = best.x; pos.y = best.y; pos.z = best.z;
     return bestD;
@@ -2122,6 +2134,44 @@
   const WALK_SPEED = 5.4, SPRINT_SPEED = 8.91, SNEAK_SPEED = 2.1; // gameplay-v1: pre-mech mobile feel (5.4 / x1.65 sprint / 2.1 sneak)
   const GRAVITY = 26, JUMP_APEX = 1.45;
   const JUMP_VEL = Math.sqrt(2 * GRAVITY * JUMP_APEX); // ~8.68, apex 1.45 (audit-fix-v1: 1.25 measured only ~1.15 in-game — 1-block ledge climbs felt like coin flips on a phone; 1.45 keeps 2-block walls unjumpable but makes the 1-block climb reliable)
+  /* fun7i (2026-12-30, Mark's playtest video: building in FLY mode,
+     the view kept rising on its own — "magától nyomja a jumpot"):
+     fly altitude is a PURE function of the two deliberate fly inputs
+     (the on-screen UP/DOWN buttons and their keyboard equivalents).
+     The JUMP state is NOT a fly input any more: jumpHeld used to feed
+     the fly target velocity directly, so every phantom/extra jump
+     press (the joystick double-tap backup path re-firing on ordinary
+     stick re-grabs) climbed the player ~2 blocks a time while he was
+     only trying to build. */
+  const FLY_SPEED = 7.5;
+  function flyTargetVy(up, down) { return up ? FLY_SPEED : down ? -FLY_SPEED : 0; }
+  /* fun7i: genuine double-TAP gesture tracker for the joystick. The
+     old rule — "any stick re-grab within 450 ms of the previous grab
+     is a double-tap" — counted ordinary building movement (short
+     stick bursts, release, re-grab) as double-taps and fired the
+     backup JUMP each time. A touch only counts as a TAP when it was
+     short (<= maxDur) and near-still (peak magnitude <= maxMag);
+     start() reports a double-tap only when the PREVIOUS touch ended
+     as such a tap less than `window` ms ago. Drags never qualify. */
+  function makeTapGesture(opts) {
+    const o = Object.assign({ window: 450, maxDur: 250, maxMag: 0.35 }, opts || {});
+    let downAt = -1, peak = 0, lastTapEnd = -1;
+    return {
+      start(now) {
+        const dbl = lastTapEnd >= 0 && now - lastTapEnd < o.window;
+        downAt = now; peak = 0;
+        return dbl;
+      },
+      move(mag) { if (mag > peak) peak = mag; },
+      end(now) {
+        const tap = downAt >= 0 && now - downAt <= o.maxDur && peak <= o.maxMag;
+        if (tap) lastTapEnd = now;
+        downAt = -1; peak = 0;
+        return tap;
+      },
+      reset() { downAt = -1; peak = 0; lastTapEnd = -1; }
+    };
+  }
   function fovForAspect(aspect, sprinting) {
     const a = Math.min(2.4, Math.max(0.3, Number(aspect) || 0.46));
     // 70 vertical in landscape; portrait widens (cap 84) so the
@@ -2813,7 +2863,7 @@
            W, D, H, SEA, WORLD_VERSION, idx, inBounds, generateWorld, applyEdits,
            surfaceY, sealSpawnPad,
            raycast, PLAYER_R, PLAYER_H, isSolidId, aabbCollides,
-           sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate, rescuePosition, columnTopY, makeStuckTracker, pickBossSpawn,
+           sweepAxis, raycastSolid, cameraBoom, eyeClearance, moveBody, depenetrate, rescuePosition, columnTopY, makeStuckTracker, flyTargetVy, FLY_SPEED, makeTapGesture, pickBossSpawn,
            borderGet, voidTarget, groundTopY, pitRim, inPit,
            MOB_LOCO, angDiffTo, makeMobBody, mobStep, separationForce,
            swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir,

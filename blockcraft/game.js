@@ -3188,7 +3188,13 @@ function placeBlock() {
 const keys = {};
 addEventListener('keydown', e => { if(e.target?.matches?.('input,textarea,select,[contenteditable]')||document.querySelector('.sheet.open'))return; keys[e.code] = true; if(e.code==='KeyC'&&!e.repeat&&!player.fly)setCareful(!careful); if (e.code === 'KeyF') toggleFly(); if (e.code === 'KeyV') toggleCam(); if (e.code === 'KeyR' && !e.repeat) respawnToSpawn(); });
 addEventListener('keyup', e => keys[e.code] = false);
-let joyVec = { x: 0, y: 0 }, joyId = null, sprinting = false, lastJoyTap = 0;
+let joyVec = { x: 0, y: 0 }, joyId = null, sprinting = false;
+/* fun7i: the double-tap gesture (sprint arm + backup jump) runs on
+   L.makeTapGesture — a touch only counts as a tap when it was short
+   and near-still. The old lastJoyTap rule fired pressJump() on ANY
+   stick re-grab within 450 ms, so ordinary building movement kept
+   "pressing jump by itself" (Mark 2026-12-30). */
+const joyTap = L.makeTapGesture();
 const joy = $('joy'), knob = $('joyknob');
 function joyMove(e) {
   const r = joy.getBoundingClientRect();
@@ -3202,15 +3208,19 @@ function joyMove(e) {
   const force=stickForce(mag,motionProfile());
   if(!force){jx=0;jy=0}else{jx=jx/mag*force;jy=jy/mag*force}
   joyVec = { x: jx, y: jy };
+  joyTap.move(mag);
   if (jy < -0.82 && sprintArmed) sprinting = true;
 }
 let sprintArmed = false;
 function joyStart(id, e) {
   if (joyId !== null) return;
   const now = performance.now();
-  sprintArmed = now - lastJoyTap < 450;   // double-tap joystick = sprint
-  if (sprintArmed) pressJump();           // jump-fix-v3: …and backup JUMP input
-  lastJoyTap = now;
+  sprintArmed = joyTap.start(now);        // double-TAP joystick = sprint
+  /* jump-fix-v3 backup JUMP input, fun7i-gated: only on a genuine
+     double-TAP (see makeTapGesture) and never while flying — in fly
+     mode altitude belongs to UP/DOWN alone, and a buffered phantom
+     press would otherwise fire the moment he lands. */
+  if (sprintArmed && !player.fly) pressJump();
   joyId = id; joyMove(e);
 }
 joy.addEventListener('pointerdown', e => {
@@ -3230,7 +3240,7 @@ joy.addEventListener('touchstart', e => {
 joy.addEventListener('touchmove', e => {
   for (const t of e.changedTouches) if ('t' + t.identifier === joyId) joyMove(t);
 }, { passive: false });
-const joyEnd = id => { if (id === joyId) { joyId = null; sprinting = false; joyVec = { x: 0, y: 0 }; knob.style.transform = 'translate(-50%,-50%)'; } };
+const joyEnd = id => { if (id === joyId) { joyId = null; sprinting = false; joyVec = { x: 0, y: 0 }; knob.style.transform = 'translate(-50%,-50%)'; joyTap.end(performance.now()); } };
 joy.addEventListener('pointerup', e => joyEnd('p' + e.pointerId));
 joy.addEventListener('pointercancel', e => joyEnd('p' + e.pointerId));
 addEventListener('pointerup', e => joyEnd('p' + e.pointerId));
@@ -3518,7 +3528,7 @@ function releaseInputs() {
   Object.keys(keys).forEach(k => keys[k] = false);
   joyId = null; joyVec = {x:0,y:0}; knob.style.transform = 'translate(-50%, -50%)';
   sprinting = breakHeld = placeHeld = jumpHeld = flyUpHeld = flyDownHeld = false;
-  jumpBufferUntil = 0; lookPointers.clear();
+  jumpBufferUntil = 0; lookPointers.clear(); joyTap.reset();
 }
 addEventListener('blur', releaseInputs);
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseInputs(); });
@@ -6432,8 +6442,15 @@ function step(now) {
   const swim = inWater() && !player.fly;
   const jumpWanted = jumpHeld || keys.Space || performance.now() < jumpBufferUntil;
   if (player.fly) {
-    const targetVy = (flyUpHeld || jumpHeld || keys.Space) ? 7.5
-      : (flyDownHeld || keys.KeyC || keys.ShiftLeft) ? -7.5 : 0;
+    /* fun7i: altitude answers ONLY to the fly inputs — the UP/DOWN
+       buttons (flyUpHeld/flyDownHeld) and their keyboard equivalents
+       (Space = up, C / Shift = down). jumpHeld is deliberately NOT a
+       fly input any more: it is a momentary tap state with a buffer,
+       and feeding it into the fly velocity turned every stray jump
+       press into ~2 blocks of climb while building (Mark's video,
+       2026-12-30: the altitude counter walked 6 -> 11 untouched). */
+    const targetVy = L.flyTargetVy(flyUpHeld || keys.Space,
+                                   flyDownHeld || keys.KeyC || keys.ShiftLeft);
     player.vel.y += (targetVy - player.vel.y) * Math.min(1, dt * 10);
   } else if (swim) {
     // water-fix-v1: hold JUMP = swim up, release = gentle sink / float at surface
@@ -6523,7 +6540,12 @@ function step(now) {
      nearest air pocket/surface. Fly uses the same swept moveBody, so
      UP/DOWN can never push into blocks either. */
   if (collides(player.pos)) {
-    if (L.depenetrate(getPlayerPhys, player.pos) < 0) {
+    /* fun7i: while flying the push-out is FLAT (horizontal only) —
+       altitude is UP/DOWN-only, so a drift into his own build can
+       never pop him up onto it. On land the classic smallest push
+       (including up) is unchanged. */
+    if (L.depenetrate(getPlayerPhys, player.pos, undefined, undefined,
+                      player.fly ? { flat: true } : undefined) < 0) {
       step._embeddedT = (step._embeddedT || 0) + dt;
       if (step._embeddedT > 0.5 && L.rescuePosition(getPlayerPhys, player.pos) >= 0) {
         player.vel.set(0, 0, 0); player.knock = null;
@@ -6554,7 +6576,16 @@ function step(now) {
     const intentNow = !room && (moving || flyUpHeld || flyDownHeld || jumpHeld || !!keys.Space);
     const st = stuckTracker.update(physDt, intentNow, player.pos);
     setUnstuckBtn(st.suspect || collides(player.pos));
-    if (!working && st.stuck && now > unstuckCooldownUntil) {
+    /* fun7i: the no-progress AUTO-rescue no longer fires while
+       FLYING. A flying builder holds the stick against his own wall
+       with zero travel for seconds at a time — exactly the stuck
+       signature — and the surface rescue then lifted him ON TOP of
+       his structure, repeatedly, which reads as flying up by itself
+       (the pit rescue below already excluded fly for the same
+       reason). A flying player is never trapped: he has UP/DOWN,
+       the long-press-UP latch rescue further down covers the capped
+       shaft, and the manual Unstuck button always works. */
+    if (!working && !player.fly && st.stuck && now > unstuckCooldownUntil) {
       unstuckCooldownUntil = now + 4000;
       doUnstuck(false);
     }
