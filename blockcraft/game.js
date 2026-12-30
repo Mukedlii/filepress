@@ -2488,9 +2488,10 @@ let swingT = 1, swingAmt = 0, swingPeriodCur = 0.42, swingImpact = false;
    0.42s hit cooldown as the period so chop and damage align. */
 /* fun7l: the tool part of mining speed comes from ONE logic source
    (L.toolSpeedFor): pickaxe tier x tool class x harvest gate. The
-   rune boost and the outfit mining bonus stay game-side multipliers,
-   and the target label reads the same table via L.mineHint — the HUD
-   can never promise what the swing does not deliver. */
+   rune boost and the outfit mining bonus stay game-side multipliers.
+   fun7q: nothing in the world labels the aimed block any more —
+   L.mineHint survives as logic (and for the craft-card texts), the
+   HUD no longer narrates it. */
 function miningSpeedMul(blockId) { return mineBoost() * L.outfitBonus(S).mining * L.toolSpeedFor(S.tool, camp().weapon, blockId); }
 function triggerSwing(force, period) {
   if (period) swingPeriodCur = period;
@@ -3253,7 +3254,6 @@ function fun7BreakBlock(hit) {
   refreshHUD(); save(); checkQuests(); referralCheck();
   if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
 }
-let gateToastAt = 0; // fun7l: harvest-gate explanation toast throttle
 function breakBlock(hit) {
   if(room&&raidModel?.visible&&player.pos.distanceTo(raidModel.position)<reach()+1&&aimedAt(raidModel.position))return;
   if(room)return roomEdit(hit.x,hit.y,hit.z,0);
@@ -3283,10 +3283,11 @@ function breakBlock(hit) {
   wearMine(hit.id); // fun7p: the swing that broke it wears the tool in hand
   /* fun7l: HARVEST GATE — below the ore's pickaxe level the block
      still breaks (nobody soft-locks) but drops nothing and pays no
-     coins; the toast below says exactly which pickaxe it needed.
-     fun7p: the payout rule is L.dropFor — ores by level, stone-like
-     blocks need any pickaxe at all, soft blocks always drop. Mining
-     itself is never blocked (Mark: "mindennel lehet mindent"). */
+     coins. fun7p: the payout rule is L.dropFor — ores by level,
+     stone-like blocks need any pickaxe at all, soft blocks always
+     drop. Mining itself is never blocked (Mark: "mindennel lehet
+     mindent"). fun7q: the empty break is silent — no toast, no
+     label explains it (descriptions live in the craft cards). */
   const harvest = L.dropFor(S.tool, hit.id);
   const drops = harvest ? oreYield(hit.id) : 0;
   if (harvest) spawnPickup(hit.x+0.5,hit.y+0.6,hit.z+0.5,def.drop||hit.id,drops);
@@ -3304,17 +3305,12 @@ function breakBlock(hit) {
     S.coins += def.coins;
     toast((drops===2?'Echo ×2 · ':'')+'+' + def.coins + ' 🪙 ' + def.name + '!');
     if (hit.id === 13 || hit.id === 12) sfx.rare(); else sfx.coin();
-  } else if (def.coins) {
-    // fun7l: a gated ore broke empty — say why, throttled like placeFail.
-    // fun7p: the wording states the DROP condition (never a ban), and
-    // reads mineHint so label and toast can never disagree.
-    const now = performance.now();
-    if (now - gateToastAt > 2500) {
-      gateToastAt = now;
-      const h = L.mineHint(S.tool, camp().weapon, hit.id);
-      toast('⛏️ ' + def.name + ' — no drop: drop needs ' + (h ? h.needName : 'a better pickaxe') + ' or better', 2600);
-    }
   }
+  /* fun7q: a gated ore that breaks empty does so SILENTLY — the
+     fun7l/fun7p explanatory "no drop" toast is gone (Mark,
+     2026-12-30 23:03: no constant narration of what is what;
+     descriptions live in the craft/gear cards only). The drop
+     rule itself (L.dropFor above) is unchanged. */
   refreshHUD(); save(); checkQuests(); referralCheck();
   if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
 }
@@ -5675,18 +5671,22 @@ function applyPeerStaff(p) {
 }
 /* fun7o: the hero's own staff visuals for third-person view (the
    hero group is hidden in first person, so they only ever show in
-   TP). Keyed re-apply: cheap no-op unless role/name/level changed. */
+   TP). Keyed re-apply: cheap no-op unless the role changed.
+   fun7q: NO name plate on the hero himself — Mark (2026-12-30
+   23:03): "Ne írja folyamatosan a nevem, vagyis én ne lássam,
+   csak mások lássák." Peers still render his badged plate on
+   THEIR screens (applyPeerStaff); only the aura stays on the
+   hero, which he explicitly asked to see on himself. */
 function applyHeroStaff() {
   if (typeof hero === 'undefined' || !hero) return;
   const role = staffRole;
-  const key = (role || '') + '|' + (L.cleanName(S.playerName) || '') + '|' + levelNow();
+  const key = role || '';
   if (hero.userData.staffKey === key) return;
   hero.userData.staffKey = key;
   const prev = hero.getObjectByName('staff-visuals');
   if (prev) { const a = prev.getObjectByName('staff-aura'); if (a) dropAura(a); hero.remove(prev); }
   if (!role) return;
   const wrap = new THREE.Group(); wrap.name = 'staff-visuals';
-  wrap.add(nameTag((L.cleanName(S.playerName) || defaultMpName) + ' · Lv ' + levelNow(), false, role));
   const aura = makeAura(role); if (aura) wrap.add(aura);
   hero.add(wrap);
 }
@@ -7268,25 +7268,12 @@ function step(now) {
     breakProgress = 0; breaking = null; crackMesh.visible = false; // progress resets on release/target loss
     if (step._bpPct !== -1) { step._bpPct = -1; $('breakbar').style.display = 'none'; }
   }
-  // fun7l: target label — the aimed block's name while mining, and
-  // when the pickaxe is below the ore's harvest level, exactly which
-  // pickaxe it needs (L.mineHint: the same table the swing speed and
-  // the drop gate read, so the label can never lie).
-  {
-    const tl = $('targetlabel');
-    if (tl) {
-      if (hit && actionMode === 'mine' && L.BLOCKS[hit.id] && L.BLOCKS[hit.id].hard !== Infinity) {
-        const hint = L.mineHint(S.tool, camp().weapon, hit.id);
-        /* fun7p: informational only — mining is never forbidden, so
-           the label states the DROP condition, not a requirement. */
-        const txt = hint.gated ? hint.name + ' — drop: ' + hint.needName + ' or better' : hint.name;
-        if (step._tlTxt !== txt) {
-          step._tlTxt = txt; tl.textContent = txt;
-          tl.classList.toggle('gated', hint.gated); tl.style.display = 'block';
-        }
-      } else if (step._tlTxt) { step._tlTxt = ''; tl.style.display = 'none'; }
-    }
-  }
+  /* fun7q: NO target label. The fun7l/fun7p aiming label (block
+     name + drop condition) is gone — Mark (2026-12-30 23:03):
+     "ne írja, hogy mi micsoda folyamatosan, csak a kraftnál írja
+     le, hogy mi mire való." The drop RULE (L.dropFor) is unchanged
+     and the craft/gear cards still carry the descriptions; the
+     world itself no longer narrates what you are looking at. */
   swingImpact = false; // swing-sync-v1: consumed or dropped, never stale
   if (keys.KeyX) setActionMode('mine');
   if (keys.KeyZ && !step._pz) { setActionMode('place'); placeBlock(); }

@@ -231,8 +231,11 @@ ok(gameSrc.includes('wearMine(hit.id)'), 'breakBlock wears the tool on the break
 ok(gameSrc.includes('wearMine(id); // fun7p: doors/beds/chests/signs'), 'fun7BreakBlock wears the tool too');
 ok(gameSrc.includes('L.strikeWear(S.tool, camp().weapon, shot)'), 'landed hits wear the weapon (strikePower path)');
 ok(gameSrc.includes("applyWear(S,{slot:'shield',n:1})"), 'a blocked hit wears the shield');
-ok(gameSrc.includes("hint.name + ' — drop: ' + hint.needName + ' or better'"), 'the target label states the drop condition');
-ok(!gameSrc.includes("'🔒 ' + hint.name"), 'the target label has no lock/ban wording');
+/* fun7q: the target label that stated the drop condition is REMOVED
+   (Mark 2026-12-30 23:03) — the drop rule above is unchanged, only
+   the on-screen narration went away. */
+ok(!gameSrc.includes("hint.name + ' — drop: ' + hint.needName + ' or better'"), 'fun7q: no target label states the drop condition');
+ok(!gameSrc.includes("'🔒 ' + hint.name"), 'no lock/ban wording anywhere');
 ok(gameSrc.includes('💔 Your '), 'a break announces itself');
 ok(gameSrc.includes('L.ensureDurability(S); // fun7p'), 'adoptState migrates old saves');
 ok(gameSrc.includes('L.ownPick(S, g.tool)'), 'a granted (shop) pickaxe becomes owned');

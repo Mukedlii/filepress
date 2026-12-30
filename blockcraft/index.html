@@ -23,8 +23,6 @@ canvas{display:block;touch-action:none}
 #cross{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:9;color:#fff;font-size:22px;font-weight:300;text-shadow:0 0 4px #000;pointer-events:none}
 #breakbar{position:fixed;left:50%;top:56%;transform:translateX(-50%);width:130px;height:10px;background:rgba(0,0,0,.5);border:2px solid #fff;border-radius:6px;z-index:9;display:none;overflow:hidden}
 #breakfill{height:100%;width:0;background:linear-gradient(90deg,#ffd54f,#ff9800)}
-#targetlabel{position:fixed;left:50%;top:calc(56% + 18px);transform:translateX(-50%);z-index:9;display:none;pointer-events:none;font:700 12px/1.3 system-ui,sans-serif;color:#fff;background:rgba(0,0,0,.55);padding:4px 11px;border-radius:999px;border:1.5px solid rgba(255,255,255,.35);white-space:nowrap}
-#targetlabel.gated{color:#ffb74d;border-color:#ffb74d}
 #hotbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 8px);z-index:10;display:flex;gap:4px;background:rgba(0,0,0,.45);padding:5px;border-radius:14px;border:2px solid rgba(255,255,255,.25)}
 .slot{width:46px;height:46px;border-radius:10px;border:3px solid rgba(255,255,255,.25);position:relative;cursor:pointer;background-size:cover;image-rendering:pixelated}
 .slot.sel{border-color:#ffd54f;box-shadow:0 0 10px #ffd54f}
@@ -161,7 +159,7 @@ canvas{display:block;touch-action:none}
 #underwater{position:fixed;inset:0;z-index:8;pointer-events:none;display:none;background:linear-gradient(180deg,rgba(10,80,180,.42),rgba(4,40,120,.55))}
 #airbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 196px);z-index:26;pointer-events:none;font-size:15px;letter-spacing:2px;text-shadow:0 1px 4px #000;display:none}
 </style>
-<link rel="stylesheet" href="./turbo.css?v=fun7p">
+<link rel="stylesheet" href="./turbo.css?v=fun7q">
 <style>
 #btn-quests.yuletide{box-shadow:0 0 0 2px #ffd26b inset;background:#872741;color:#ffefb3}
 .sheet .winter-card{border:2px solid #edc372;background:radial-gradient(ellipse at 92% 0%,#8f2441,transparent 42%),linear-gradient(150deg,#134f48,#0a2731);padding:16px}
@@ -210,7 +208,6 @@ canvas{display:block;touch-action:none}
 <div id="game"></div>
 <div id="cross">+</div>
 <div id="breakbar"><div id="breakfill"></div></div>
-<div id="targetlabel"></div>
 <div class="hud" id="topbar">
   <div class="pill" id="title"><svg class="ic"><use href="#i-cube"/></svg>BlockCraft</div>
   <div class="pill" id="coins"><svg class="ic"><use href="#i-coin"/></svg><span>0</span></div>
@@ -296,9 +293,9 @@ canvas{display:block;touch-action:none}
   <div class="sub" id="winter-hint" style="font-size:12px">Hammer → Fishing · Craft a rod and catch fish by the shore</div>
 </div>
 <audio id="soundtrack-player" preload="none" hidden></audio>
-<script src="./logic.js?v=fun7p"></script>
-<script src="./itemicons.js?v=fun7p"></script>
+<script src="./logic.js?v=fun7q"></script>
+<script src="./itemicons.js?v=fun7q"></script>
 <script src="./music.js"></script>
-<script src="./game.js?v=fun7p"></script>
+<script src="./game.js?v=fun7q"></script>
 </body>
 </html>

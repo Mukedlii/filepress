@@ -3107,12 +3107,13 @@
          wood) is markedly slower;
        - ores carry a required pickaxe LEVEL (ORE_REQ): below it the
          block still breaks — nobody soft-locks — but slowly and with
-         NO drop and NO coins, and the game says why (the target label
-         names the needed pickaxe before, a toast explains after).
+         NO drop and NO coins. fun7q: silently — no target label and
+         no toast narrate it any more (Mark, 2026-12-30); the rule
+         and mineHint() survive as logic and for the craft-card
+         descriptions, the world itself stays quiet.
      toolSpeedFor() is the SINGLE source for the tool part of mining
-     speed: game.js miningSpeedMul is rune-boost x outfit x this, and
-     the target label reads mineHint() from the same table, so the HUD
-     can never promise a speed or a gate the swing does not deliver.
+     speed: game.js miningSpeedMul is rune-boost x outfit x this, so
+     the swing can never promise a speed or a gate it does not deliver.
      The pickaxe ladder stays craftable in order: wood pick (3 logs)
      -> stone (coal drops at level 1) -> iron pick is crafted FROM
      iron ore blocks, which the stone pick (level 2) harvests -> gold
@@ -3185,9 +3186,10 @@
          hand — any tier; bare hands break them (free mining, nobody
          is hard-blocked) but take nothing home.
      Breaking is NEVER gated: toolSpeedFor only ever slows the swing.
-     The target label and the after-break toast both read this one
-     function, so the game can only ever state the drop condition —
-     never a prohibition. */
+     fun7q: the target label and the after-break toast that used to
+     state this rule are REMOVED (Mark, 2026-12-30: no constant
+     narration) — dropFor stays as the silent payout rule, and the
+     descriptions live in the craft/gear cards only. */
   function dropFor(toolId, blockId) {
     const def = BLOCKS[blockId];
     if (!def || def.hard === Infinity) return false;

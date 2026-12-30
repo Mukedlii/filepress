@@ -124,8 +124,8 @@ function service() {
   ok(String(calls[calls.length - 1][1]).includes('p.mid'), 'the STAFF script only returns entries that announced an install id');
 
   // ============ 4. client wiring (source-level) ===================
-  ok(indexSrc.includes('logic.js?v=fun7p') && indexSrc.includes('game.js?v=fun7p') &&
-     indexSrc.includes('itemicons.js?v=fun7p') && indexSrc.includes('turbo.css?v=fun7p'), 'cache-bust is fun7o');
+  ok(indexSrc.includes('logic.js?v=fun7q') && indexSrc.includes('game.js?v=fun7q') &&
+     indexSrc.includes('itemicons.js?v=fun7q') && indexSrc.includes('turbo.css?v=fun7q'), 'cache-bust is fun7o');
   const presencePub = gameSrc.slice(gameSrc.indexOf('function mpSendPresence('), gameSrc.indexOf('function mpTick('));
   ok(!presencePub.includes('role'), 'presence publishes NO role field — nothing to forge');
   ok(!gameSrc.includes('m.role'), 'the client never reads a role out of a presence packet');

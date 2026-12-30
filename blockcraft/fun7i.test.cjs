@@ -171,7 +171,7 @@ const ok = (c, m) => { assert.ok(c, m); n++; };
   ok(indexSrc.includes('FLYING — hold UP to rise, DOWN to land'), 'fly pill teaches UP/DOWN, not JUMP');
   ok(!indexSrc.includes('hold JUMP to rise'), 'the old "hold JUMP to rise" hint is gone');
   ok(indexSrc.includes('inset:-6px -12px -12px -12px'), 'JUMP/MINE hit-area top reach (6px) stays inside the 8px gap below PLACE');
-  ok(indexSrc.includes('logic.js?v=fun7p') && indexSrc.includes('game.js?v=fun7p'), 'cache-bust is fun7l (was fun7j at the fun7j round)');
+  ok(indexSrc.includes('logic.js?v=fun7q') && indexSrc.includes('game.js?v=fun7q'), 'cache-bust is fun7l (was fun7j at the fun7j round)');
   ok(!indexSrc.includes('?v=fun7h'), 'no stale fun7h cache-bust left');
 }
 
