@@ -143,6 +143,6 @@ for (const kind of Object.keys(G)) {
 }
 
 // ================= cache-bust ======================================
-ok(indexSrc.includes('logic.js?v=fun7n') && indexSrc.includes('game.js?v=fun7n'), 'cache-bust is fun7m');
+ok(indexSrc.includes('logic.js?v=fun7o') && indexSrc.includes('game.js?v=fun7o'), 'cache-bust is fun7m');
 
 console.log('fun7m.test.cjs: ' + n + ' assertions passed');

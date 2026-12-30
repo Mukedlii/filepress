@@ -26,6 +26,30 @@ redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',tonumber(ARGV[1])-60000)
 redis.call('EXPIRE',KEYS[1],90)
 return redis.call('GET',KEYS[3]) or ''
 `;
+// fun7o: online STAFF directory. Same 60 s window as ONLINE, but the
+// staff user->role map is resolved server-side (logic.js STAFF_IDS +
+// env GM ids in api/events.js) and only the staff members' presence
+// install ids + role come back — Telegram identifiers never leave
+// the server. A client can only land on this list by pulsing with a
+// signed initData whose verified user id is staff; the install id in
+// the pulse record is whatever that verified session announced.
+const STAFF=`
+local now=tonumber(ARGV[1])
+redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now-60000)
+local staff=cjson.decode(ARGV[2])
+local out={}
+for _,handle in ipairs(redis.call('ZRANGE',KEYS[1],0,-1)) do
+ local raw=redis.call('GET',ARGV[3]..handle)
+ if raw then
+  local p=cjson.decode(raw)
+  local role=staff[p.user]
+  if role and p.mid and p.mid~='' then
+   table.insert(out,{mid=p.mid,role=role})
+  end
+ end
+end
+return cjson.encode(out)
+`;
 const ONLINE=`
 local now=tonumber(ARGV[1])
 redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now-60000)
@@ -79,10 +103,20 @@ function createStore(command,clock=Date.now){
  const key=(kind,id)=>P+kind+':'+id,ledger=u=>key('receipts',u),evalLua=(s,k,a)=>command(['EVAL',s,String(k.length),...k,...a.map(String)]);
  const getCampaign=async code=>{const r=await command(['GET',key('campaign',code)]);return r?JSON.parse(r):null};
  return {
-   async pulse(user,handle,name,level){
+   async pulse(user,handle,name,level,mid=''){
     const at=clock();
     const search=name.toLowerCase()+' '+handle.slice(0,6);
-    return evalLua(PULSE,[P+'online',key('live',handle),key('latest',user)],[at,handle,JSON.stringify({user,name,level,at,search})]);
+    // fun7o: mid = the client's presence install id, announced by a
+    // signed-initData session; the STAFF script pairs it with the
+    // verified user so other clients can recognise staff avatars.
+    const rec={user,name,level,at,search};
+    if(typeof mid==='string'&&/^[A-Za-z0-9]{1,48}$/.test(mid))rec.mid=mid;
+    return evalLua(PULSE,[P+'online',key('live',handle),key('latest',user)],[at,handle,JSON.stringify(rec)]);
+   },
+   async staff(map){
+    const result=JSON.parse(await evalLua(STAFF,[P+'online'],[clock(),JSON.stringify(map||{}),P+'live:']));
+    if(!Array.isArray(result))return [];
+    return result.filter(e=>e&&typeof e.mid==='string'&&/^[A-Za-z0-9]{1,48}$/.test(e.mid)&&(e.role==='gm'||e.role==='gs')).slice(0,32);
    },
    async online(handle,query,offset){
     const result=JSON.parse(await evalLua(ONLINE,[P+'online'],[clock(),handle,P+'live:',query,offset]));
@@ -100,4 +134,4 @@ function createStore(command,clock=Date.now){
    async list(user){const v=await command(['HGETALL',ledger(user)]);const values=Array.isArray(v)?v.filter((_,i)=>i%2===1):Object.values(v||{});return values.map(x=>typeof x==='string'?JSON.parse(x):x)}
  };
 }
-module.exports={createStore,restCommand,CLAIM,RATE,SELF};
+module.exports={createStore,restCommand,CLAIM,RATE,SELF,STAFF,PULSE};

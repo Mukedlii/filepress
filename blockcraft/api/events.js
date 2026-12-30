@@ -2,7 +2,7 @@
 const crypto=require('node:crypto');
 const {CODE,REQUEST,verifyTelegram,receipt,createCampaign}=require('../server/gm-core.cjs');
 const {createStore,restCommand}=require('../server/gm-store.cjs');
-const {cleanName}=require('../logic.js');
+const {cleanName,STAFF_IDS}=require('../logic.js');
 function config(){
  const token=process.env.BLOCKCRAFT_BOT_TOKEN,url=process.env.BLOCKCRAFT_REDIS_URL,dbToken=process.env.BLOCKCRAFT_REDIS_TOKEN;
  const gmIds=new Set(String(process.env.BLOCKCRAFT_GM_IDS||'').split(',').map(s=>s.trim()).filter(s=>/^[1-9][0-9]{0,15}$/.test(s)));
@@ -19,6 +19,15 @@ function makeHandler({getConfig=config,makeStore=c=>createStore(restCommand(c.ur
   const user=verifyTelegram(b.initData,c.token,clock());
   if(!user)return json(res,401,{error:'Reopen BlockCraft inside Telegram'});
   const gm=c.gmIds.has(user);
+  // fun7o: cosmetic staff role (badge, name colour, aura), resolved
+  // from the VERIFIED telegram id only: logic.js STAFF_IDS (the owner
+  // + the still-empty GS appointee list) union the env GM set. This
+  // never grants permissions — the action gates below keep using
+  // `gm` exactly as before; the role only drives how a player LOOKS.
+  const staffMap={};
+  for(const r of Object.keys(STAFF_IDS))for(const id of STAFF_IDS[r])staffMap[id]=r;
+  for(const id of c.gmIds)staffMap[id]='gm';
+  const role=staffMap[user]||null;
   try{
    const store=makeStore(c);
    if(!await store.rate(user))return json(res,429,{error:'Try again in a minute'});
@@ -26,8 +35,15 @@ function makeHandler({getConfig=config,makeStore=c=>createStore(restCommand(c.ur
    if(b.action==='pulse'){
     const name=cleanName(b.name)||'Explorer';
     const level=Number.isSafeInteger(b.level)&&b.level>=1&&b.level<=999?b.level:1;
-    const latest=await store.pulse(user,handle(),name,level);
-    return json(res,200,{latest,tag:handle().slice(0,6)});
+    // fun7o: the client announces its presence install id; the store
+    // pairs it with THIS verified user, and the response carries the
+    // caller's own role + the online-staff roster (install id + role
+    // only) so clients can badge staff avatars. A role claim in the
+    // request body is meaningless and ignored by design.
+    const mid=typeof b.mid==='string'&&/^[A-Za-z0-9]{1,48}$/.test(b.mid)?b.mid:'';
+    const latest=await store.pulse(user,handle(),name,level,mid);
+    const staff=typeof store.staff==='function'?await store.staff(staffMap):[];
+    return json(res,200,{latest,tag:handle().slice(0,6),role,staff});
    }
    if(b.action==='sync')return json(res,200,{gm,receipts:await store.list(user)});
    if(b.action==='claim'){

@@ -59,6 +59,9 @@ function shape(out, user, week) {
       name: L.cleanName(e.name) || 'Explorer',
       score: e.score,
       you: e.user === user,
+      // fun7o: cosmetic staff role from the server-side user id, so
+      // the board can badge the owner like every other name surface.
+      role: L.roleForId(e.user),
     })),
   };
 }

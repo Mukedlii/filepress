@@ -3251,6 +3251,44 @@
       return g;
     } catch (e) { return gen(); }
   }
+  /* fun7o: staff roles as DATA, not a hard boolean — Mark (the owner)
+     may later appoint 1-2 helpers (planned name: GS, Game Sage), so a
+     role is a value resolved from a Telegram id, and the GS id list
+     ships EMPTY (nobody is GS) ready to be filled in code with no
+     structural change: display code switches on the role value, and
+     roleForId is the single resolver shared by client and server.
+     The role is COSMETIC authority only (badge, name colour, aura);
+     real GM permissions stay server-side in api/events.js (env
+     BLOCKCRAFT_GM_IDS + signed initData), untouched by this table. */
+  const STAFF_IDS = {
+    gm: ['5080373675'],   // the owner (Mark)
+    gs: [],               // Game Sage appointees — empty for now, fill in code later
+  };
+  const STAFF_ROLES = ['gm', 'gs'];
+  function roleForId(id) {
+    const s = String(id == null ? '' : id);
+    if (!/^[1-9][0-9]{0,15}$/.test(s)) return null;
+    for (const role of STAFF_ROLES) if ((STAFF_IDS[role] || []).includes(s)) return role;
+    return null;
+  }
+  function roleBadge(role) { return role === 'gm' ? '[GM]' : role === 'gs' ? '[GS]' : ''; }
+  function roleName(name, role) {
+    const b = roleBadge(role);
+    return b ? b + ' ' + name : name;
+  }
+  /* Validate the server-issued online-staff list ([{mid, role}]) into
+     a plain { installId: role } map. Anything malformed is dropped:
+     the client never invents a role, it only renders what the server
+     (signed-initData pulse directory) vouched for. */
+  function staffRoleMap(list) {
+    const out = {};
+    if (!Array.isArray(list)) return out;
+    for (const e of list.slice(0, 32)) {
+      if (e && typeof e.mid === 'string' && /^[A-Za-z0-9]{1,48}$/.test(e.mid) &&
+          STAFF_ROLES.includes(e.role)) out[e.mid] = e.role;
+    }
+    return out;
+  }
   /* fun2: the Crystal Golem — second boss, guardian of the Crystal
      Cave chamber (the King Slime stays the roaming night boss). Its
      mechanic beyond HP: a telegraphed ground slam (rings out to
@@ -3422,7 +3460,7 @@
       ? { ghost: true, pickaxe: false, heldBlock: true, crack: false, outline: false }
       : { ghost: false, pickaxe: true, heldBlock: false, crack: true, outline: true };
   }
-  return { GEAR, gearSpeedMul, gearDamage, armourReduction, ARMOR_TIERS, armorTier, HOSTILES, hostileDef, nightMenace, hostileHp, hostileDamage, AGGRO_R, LEASH_R, HOSTILE_HURT_CD, SPAWN_MIN_DIST, chaseDecision, installId, GOLEM, golemEnraged, golemSlamInterval, SECRET_REWARD, ensureSecrets, secretIndexAt, discoverSecret, nearestSecret, compassArrow, compassFor, weekKey, ensureWeek, weekProgress, GRINCH, grinchEnraged, grinchSpeedMul, grinchCdMul, grinchReward, grinchOutcome, TREE_CANOPY, treeCells, presentCell, overlayGet, groundSealCells, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, placementPlan, ghostGeometry, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft, SMELTS, FUELS, ensureFurnace, addFuel, canSmelt, doSmelt,
+  return { GEAR, gearSpeedMul, gearDamage, armourReduction, ARMOR_TIERS, armorTier, HOSTILES, hostileDef, nightMenace, hostileHp, hostileDamage, AGGRO_R, LEASH_R, HOSTILE_HURT_CD, SPAWN_MIN_DIST, chaseDecision, installId, STAFF_IDS, STAFF_ROLES, roleForId, roleBadge, roleName, staffRoleMap, GOLEM, golemEnraged, golemSlamInterval, SECRET_REWARD, ensureSecrets, secretIndexAt, discoverSecret, nearestSecret, compassArrow, compassFor, weekKey, ensureWeek, weekProgress, GRINCH, grinchEnraged, grinchSpeedMul, grinchCdMul, grinchReward, grinchOutcome, TREE_CANOPY, treeCells, presentCell, overlayGet, groundSealCells, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, placementPlan, ghostGeometry, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft, SMELTS, FUELS, ensureFurnace, addFuel, canSmelt, doSmelt,
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL, INTRO, tutorialFlow,
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            CHAIN, CHAIN_FINAL, ensureChain, chainCurrent, chainStageProgress, chainReqProgress, chainOnEvent, chainSettle,

@@ -2624,6 +2624,7 @@ function updateHeldItem(dt, now) {
     scene.remove(hero);
     hero = heroModel();
     heroTool = S.tool; hero.visible = vis; scene.add(hero);
+    applyHeroStaff(); // fun7o: fresh hero group — re-attach staff visuals
   }
   heldGroup.visible = !thirdPerson;
   // swing-sync-v1: phase advanced in advanceSwing() before hit logic
@@ -3706,7 +3707,7 @@ function grantItem(item) {
   const g = item.grant;
   if (g.blocks) for (const id in g.blocks) addInv(+id, g.blocks[id], true);
   if (g.tool) S.tool = g.tool;
-  if (g.skin) { S.skin = g.skin; scene.remove(hero); hero = heroModel(); heroTool = S.tool; hero.visible = thirdPerson; scene.add(hero); }
+  if (g.skin) { S.skin = g.skin; scene.remove(hero); hero = heroModel(); heroTool = S.tool; hero.visible = thirdPerson; scene.add(hero); applyHeroStaff(); }
   if (g.pet) { S.pet = g.pet; refreshPet(); }
   if (g.coins) S.coins += g.coins;
   if (g.world === 'sky') { S.unlockedSky = true; }
@@ -5012,6 +5013,17 @@ const mpMyId = myRefId;
 const defaultMpName = 'Explorer-' + mpMyId.slice(-4);
 if (typeof S.mpOff !== 'boolean') S.mpOff = true;
 const mpPeers = Object.create(null);   // id -> {g, tag, tx,ty,tz,tyaw, last, name, editsWindow:[]}
+/* fun7o: staff appearance state (GM badge / gold name / aura). Both
+   values come ONLY from the events server: pulsePlayer sends signed
+   initData + this install id, and the server — which verified the
+   Telegram id — answers with my own role and the online-staff
+   roster (install id -> role). MQTT presence itself carries NO role
+   field at all: a peer is staff here iff the server roster says so,
+   so a hand-crafted "gm" flag in a presence packet is worthless. */
+let staffRole = null;        // my own server-verified role: 'gm' | 'gs' | null
+let staffPeers = {};         // installId -> role, server-issued roster
+function staffRoleFor(mid) { return mid === mpMyId ? staffRole : (staffPeers[mid] || null); }
+function staffDisplayName(name, mid) { return L.roleName(name, staffRoleFor(mid)); }
 let mpPresenceT = 0, mpSyncSent = 0;
 function mpSaveEdits() {
   try { localStorage.setItem('blockcraft_mp_edits_v3', JSON.stringify(mpSharedEdits)); } catch (e) {}
@@ -5499,17 +5511,113 @@ function mpPill() {
   pill.querySelector('span').textContent = mpConnected ? 'Online: ' + (n + 1) + (n ? ' players' : ' (you)') : 'Connecting…';
   pill.classList.toggle('on', mpConnected);
 }
-function nameTag(name,gold=false) {
+const STAFF_TAG_COLORS = { gm: '#ffd23e', gs: '#7be3ff' }; // fun7o: glowing gold / sage sky
+function nameTag(name,gold=false,role=null) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 56;
   const g = c.getContext('2d');
   g.fillStyle = 'rgba(0,0,0,.55)';
   g.beginPath(); g.roundRect(28, 6, 200, 42, 12); g.fill();
   g.fillStyle = '#fff'; g.font = 'bold 26px system-ui'; g.textAlign = 'center';
-  g.fillStyle=gold?'#ffd36b':'white';g.fillText(String(name).slice(0, 26),128,37,194);
+  if (role && STAFF_TAG_COLORS[role]) {
+    // fun7o: staff plate — [GM]/[GS] badge, glowing role colour and a
+    // dark outline so it stays readable in daylight and in caves alike.
+    const col = STAFF_TAG_COLORS[role];
+    const text = L.roleName(String(name), role).slice(0, 30);
+    g.shadowColor = col; g.shadowBlur = 13;
+    g.lineWidth = 5; g.strokeStyle = 'rgba(0,0,0,.9)';
+    g.strokeText(text, 128, 37, 200);
+    g.fillStyle = col; g.fillText(text, 128, 37, 200);
+    g.shadowBlur = 0;
+  } else {
+    g.fillStyle=gold?'#ffd36b':'white';g.fillText(String(name).slice(0, 26),128,37,194);
+  }
   const tex = new THREE.CanvasTexture(c);
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true }));
   sp.scale.set(1.35, 0.3, 1); sp.position.y = 2.2;
   return sp;
+}
+/* fun7o: the staff aura — a glowing ground ring + a soft pulsing
+   shell around a staff avatar. Built ONCE per attach from shared
+   geometries (only the two materials are per-aura); the per-frame
+   update below mutates opacity/scale numbers only and never
+   allocates, and the aura rides inside the avatar group, so it
+   follows the character with zero per-frame positioning work. No
+   dynamic light is added — the glow is emissive-looking material,
+   which keeps the phone frame budget intact. */
+const staffAuras = new Set();
+const AURA_STYLE = {
+  gm: { color: 0xffc93e, ring: 0.62, shell: 0.13 },
+  gs: { color: 0x7be3ff, ring: 0.55, shell: 0.11 },
+};
+let auraGeoCache = null;
+function auraGeos() {
+  if (!auraGeoCache) auraGeoCache = {
+    ring: new THREE.RingGeometry(0.55, 0.88, 40),
+    shell: new THREE.CylinderGeometry(0.47, 0.60, 1.78, 20, 1, true),
+  };
+  return auraGeoCache;
+}
+function makeAura(role) {
+  const st = AURA_STYLE[role]; if (!st) return null;
+  const geos = auraGeos();
+  const g = new THREE.Group(); g.name = 'staff-aura';
+  const ring = new THREE.Mesh(geos.ring, new THREE.MeshBasicMaterial({ color: st.color, transparent: true, opacity: st.ring, side: THREE.DoubleSide, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.07;
+  const shell = new THREE.Mesh(geos.shell, new THREE.MeshBasicMaterial({ color: st.color, transparent: true, opacity: st.shell, side: THREE.DoubleSide, depthWrite: false }));
+  shell.position.y = 0.92;
+  g.add(ring); g.add(shell);
+  g.userData.aura = { ring, shell, baseRing: st.ring, baseShell: st.shell, phase: Math.random() * Math.PI * 2 };
+  staffAuras.add(g);
+  return g;
+}
+function dropAura(g) { if (g) staffAuras.delete(g); }
+function updateAuras(t) {
+  for (const g of staffAuras) {
+    const a = g.userData.aura; if (!a) continue;
+    const s = 0.5 + 0.5 * Math.sin(t * 2.2 + a.phase);
+    a.ring.material.opacity = a.baseRing * (0.78 + 0.30 * s);
+    a.ring.scale.setScalar(1 + 0.07 * s);
+    a.shell.material.opacity = a.baseShell * (0.75 + 0.45 * s);
+  }
+}
+function disposeTag(sp) {
+  if (!sp) return;
+  if (sp.material) { if (sp.material.map) sp.material.map.dispose(); sp.material.dispose(); }
+}
+/* fun7o: (re)apply a peer's staff visuals — badged glowing name
+   plate + aura — from the SERVER roster only. Called when the peer
+   is created/rebuilt and whenever a fresh roster lands; a no-op
+   while the peer's role is unchanged. */
+function applyPeerStaff(p) {
+  if (!p || !p.g) return;
+  const role = staffPeers[p.mid] || null;
+  if (p.role === role) {
+    if (role && !p.aura) { p.aura = makeAura(role); if (p.aura) p.g.add(p.aura); }
+    return;
+  }
+  p.role = role;
+  if (p.tag) { p.g.remove(p.tag); disposeTag(p.tag); }
+  p.tag = nameTag(p.name + ' · Lv ' + (p.level || 1), role ? false : p.vip, role);
+  p.g.add(p.tag);
+  if (p.aura) { p.g.remove(p.aura); dropAura(p.aura); p.aura = null; }
+  if (role) { p.aura = makeAura(role); if (p.aura) p.g.add(p.aura); }
+}
+/* fun7o: the hero's own staff visuals for third-person view (the
+   hero group is hidden in first person, so they only ever show in
+   TP). Keyed re-apply: cheap no-op unless role/name/level changed. */
+function applyHeroStaff() {
+  if (typeof hero === 'undefined' || !hero) return;
+  const role = staffRole;
+  const key = (role || '') + '|' + (L.cleanName(S.playerName) || '') + '|' + levelNow();
+  if (hero.userData.staffKey === key) return;
+  hero.userData.staffKey = key;
+  const prev = hero.getObjectByName('staff-visuals');
+  if (prev) { const a = prev.getObjectByName('staff-aura'); if (a) dropAura(a); hero.remove(prev); }
+  if (!role) return;
+  const wrap = new THREE.Group(); wrap.name = 'staff-visuals';
+  wrap.add(nameTag((L.cleanName(S.playerName) || defaultMpName) + ' · Lv ' + levelNow(), false, role));
+  const aura = makeAura(role); if (aura) wrap.add(aura);
+  hero.add(wrap);
 }
 function mpPeerMesh(id, name, skin, tool, appearance='default',level=1,vip=false,held=0,wpn='') {
   level=tagLevel(level);vip=vip===true;
@@ -5521,6 +5629,7 @@ function mpPeerMesh(id, name, skin, tool, appearance='default',level=1,vip=false
     g.add(tag); scene.add(g);
     p = mpPeers[id] = { g, tag, tx: 56, ty: 16, tz: 56, tyaw: 0, last: performance.now(),
                         name: name || 'Miner', skin, tool, appearance, walk: 0, editTimes: [],
+                        mid: id, role: null, aura: null,
                         held: held || 0, wpn: wpn || '', heldKey: null, heldGroup: null, wpnGrip: null, pickGrip: null };
     toast('👋 ' + p.name + ' joined the world!');
     sfx.pop();
@@ -5531,11 +5640,15 @@ function mpPeerMesh(id, name, skin, tool, appearance='default',level=1,vip=false
     p.name=name;p.tag=nameTag(name+' · Lv '+level,vip);p.g.add(p.tag);p.g.position.copy(pos);scene.add(p.g);
     p.skin = skin; p.tool = tool || p.tool;p.appearance=appearance;
     p.heldKey = null; p.heldGroup = null; p.wpnGrip = null; p.pickGrip = null; // fresh mesh: held layer rebuilds
+    if (p.aura) { dropAura(p.aura); p.aura = null; } // fun7o: aura lived on the old mesh
+    p.role = null; // fun7o: force applyPeerStaff to re-badge the fresh tag below
   }
   // fun7k: held item / weapon are NOT a rebuild trigger — syncPeerHeld
   // swaps only the hand attachments when they change.
   p.held = held || 0; p.wpn = wpn || '';
-  p.level=level;p.vip=vip;return p;
+  p.level=level;p.vip=vip;
+  applyPeerStaff(p); // fun7o: badge/aura from the server roster (no-op when unchanged)
+  return p;
 }
 /* fun7k: a peer's hand shows what the peer actually holds — the gear
    weapon (sword/bow/axe/shovel model in the fist, loadout-style) or,
@@ -5709,7 +5822,7 @@ function mpConnect() {
       handleReferralAck(m);
     } else if (sub === 'bye') {
       const p = mpPeers[String(m.from)];
-      if (p) { scene.remove(p.g); delete mpPeers[String(m.from)]; mpPill(); }
+      if (p) { if (p.aura) dropAura(p.aura); scene.remove(p.g); delete mpPeers[String(m.from)]; mpPill(); }
     }
   });
   const thisClient = mpClient;
@@ -5747,6 +5860,7 @@ function mpSendPresence(force) {
   });
 }
 function mpTick(dt) {
+  updateAuras(performance.now() / 1000); // fun7o: staff aura pulse (mutates numbers only)
   mpPresenceT -= dt;
   if (mpPresenceT <= 0) { mpPresenceT = 0.55; mpSendPresence(); }
   const nowMs = performance.now();
@@ -5754,7 +5868,7 @@ function mpTick(dt) {
   const now = performance.now();
   for (const id in mpPeers) {
     const p = mpPeers[id];
-    if (now - p.last > 7000) { scene.remove(p.g); delete mpPeers[id]; mpPill(); continue; }
+    if (now - p.last > 7000) { if (p.aura) dropAura(p.aura); scene.remove(p.g); delete mpPeers[id]; mpPill(); continue; }
     const dx = p.tx - p.g.position.x, dz = p.tz - p.g.position.z;
     const dist = Math.hypot(dx, dz);
     const k = Math.min(1, dt * 7);
@@ -5804,7 +5918,7 @@ function toggleMultiplayer() {
     mpPublish('bye', { from: mpMyId });
     if (mpClient) { try { mpClient.end(true); } catch (err) {} mpClient = null; }
     mpConnected = false;
-    for (const id in mpPeers) { scene.remove(mpPeers[id].g); delete mpPeers[id]; }
+    for (const id in mpPeers) { if (mpPeers[id].aura) dropAura(mpPeers[id].aura); scene.remove(mpPeers[id].g); delete mpPeers[id]; }
     toast('👥 Multiplayer OFF — solo world');
   } else {
     mpBrokerIdx = 0; mpConnect();
@@ -5860,8 +5974,8 @@ function handleSocialMsg(m) {
     if (typeof m.sess !== 'string' || !/^[a-f0-9]{18}$/.test(m.sess)) return;
     pendingReq = { sess: m.sess, skind: m.skind, from: m.from, name: L.cleanName(m.name) || 'Explorer', pot: m.skind === 'duel' ? L.cleanOffer(m.pot) : null };
     $('req-text').textContent = m.skind === 'duel'
-      ? '⚔️ ' + pendingReq.name + ' challenges you to a stake duel! Their stake: ' + offerListText(pendingReq.pot) + '. Winner takes both stakes.'
-      : '🤝 ' + pendingReq.name + ' wants to trade with you.';
+      ? '⚔️ ' + staffDisplayName(pendingReq.name, pendingReq.from) + ' challenges you to a stake duel! Their stake: ' + offerListText(pendingReq.pot) + '. Winner takes both stakes.'
+      : '🤝 ' + staffDisplayName(pendingReq.name, pendingReq.from) + ' wants to trade with you.';
     $('req-card').style.display = 'block';
     sfx.pop();
   } else if (m.kind === 'nudge') {
@@ -6049,7 +6163,9 @@ function renderSocialInner() {
   const kind = social.kind, v = social.view;
   $('social-title').textContent = kind === 'duel' ? '⚔️ Stake duel' : '🤝 Trade';
   const head = document.createElement('section'); head.className = 'social-sec';
-  const h3 = document.createElement('h3'); h3.textContent = (kind === 'duel' ? '⚔️ Duel with ' : '🤝 Trade with ') + social.peerName; head.appendChild(h3);
+  const h3 = document.createElement('h3'); h3.textContent = (kind === 'duel' ? '⚔️ Duel with ' : '🤝 Trade with ') + staffDisplayName(social.peerName, social.peerId);
+  const peerRole = staffRoleFor(social.peerId); if (peerRole) h3.classList.add('staff-name', 'staff-' + peerRole);
+  head.appendChild(h3);
   const status = document.createElement('p'); status.className = 'social-note'; head.appendChild(status);
   body.appendChild(head);
   const big = (label, fn, disabled) => { const b = document.createElement('button'); b.className = 'tbtn'; b.textContent = label; b.disabled = !!disabled; b.onclick = fn; b.style.cssText = 'width:100%;min-height:52px;font-size:16px;margin:6px 0'; return b; };
@@ -6062,7 +6178,7 @@ function renderSocialInner() {
     return;
   }
   if (social.joinMode) {
-    status.textContent = social.peerName + ' has challenged you. Their stake is below — choose yours to join.';
+    status.textContent = staffDisplayName(social.peerName, social.peerId) + ' has challenged you. Their stake is below — choose yours to join.';
     offerView(body, 'Their stake', social.theirPot);
     const eh = document.createElement('h4'); eh.textContent = 'Your stake'; body.appendChild(eh);
     offerEditor(body, social.draft, () => renderSocial());
@@ -6073,7 +6189,7 @@ function renderSocialInner() {
   // live session
   const myOffer = v ? (v.me === 'a' ? v.offerA : v.offerB) : social.draft;
   const theirOffer = v ? (v.me === 'a' ? v.offerB : v.offerA) : null;
-  if (v && !v.bothIn) status.textContent = 'Waiting for ' + social.peerName + ' to join…';
+  if (v && !v.bothIn) status.textContent = 'Waiting for ' + staffDisplayName(social.peerName, social.peerId) + ' to join…';
   else if (v && v.status === 'open') status.textContent = kind === 'duel'
     ? 'Both stakes are on the table. Read the terms, then both press Accept to start the fight.'
     : 'Adjust your offer freely — any change resets BOTH accepts. The trade happens only when both of you accept the current offers.';
@@ -6212,7 +6328,7 @@ function showDuelHud() { $('duel-hud').style.display = 'flex'; renderDuelHud(); 
 function hideDuelHud() { $('duel-hud').style.display = 'none'; }
 function renderDuelHud() {
   if (!duel) return;
-  $('duel-title').textContent = '⚔️ Duel vs ' + duel.peerName;
+  $('duel-title').textContent = '⚔️ Duel vs ' + staffDisplayName(duel.peerName, duel.peerId);
   $('duel-opp-hp').textContent = 'them: ' + duel.oppHp + ' hp';
   const peer = mpPeers[duel.peerId];
   $('duel-draw').style.display = peer && peerDist(peer) > 40 ? '' : 'none';
@@ -6273,6 +6389,7 @@ function refreshAvatar() {
   const old=hero;const pos=old.position.clone(), rot=old.rotation.y;
   scene.remove(old);hero=heroModel();
   hero.position.copy(pos);hero.rotation.y=rot;heroTool=S.tool;hero.visible=thirdPerson;scene.add(hero);heldKey='';
+  applyHeroStaff(); // fun7o: fresh hero group — re-attach staff visuals
   mpSendPresence(true);
 }
 function equipWardrobe(id) {
@@ -6288,6 +6405,7 @@ function renderProfile() {
   const name=document.createElement('input');name.id='profile-name';name.type='text';name.maxLength=24;name.value=S.playerName||'';name.placeholder='Explorer';name.autocomplete='off';profile.appendChild(name);
   const hint=document.createElement('p');hint.textContent='Visible to other players. Use a nickname, not your personal name.';profile.appendChild(hint);
   if(playerTag){const tag=document.createElement('p');tag.textContent='Player tag'+' · #'+playerTag.toUpperCase();profile.appendChild(tag)}
+  if(staffRole){const sr=document.createElement('p');sr.className='staff-name staff-'+staffRole;sr.textContent=L.roleBadge(staffRole)+' '+(staffRole==='gm'?'Game Master':'Game Sage')+' · your name glows and your avatar carries an aura';profile.appendChild(sr)}
   if(playersTotal!==null){const total=document.createElement('p');total.textContent='Players total · '+playersTotal;profile.appendChild(total)}
   const label=document.createElement('label');label.textContent='Skin tone';profile.appendChild(label);
   const tones=document.createElement('div');tones.className='profile-tones';
@@ -6358,7 +6476,7 @@ function renderProfile() {
   const myWeek=L.weekProgress(S);
   let lbHtml=`<h3>🏆 Weekly leaderboard</h3><p>Most blocks mined this week · a fresh board every Monday (UTC) · friendly only, no prizes</p><p>You: <b>${myWeek}</b> blocks mined${weeklyBoard&&weeklyBoard.me&&weeklyBoard.me.rank?' · #'+weeklyBoard.me.rank+' of '+weeklyBoard.total:''}</p>`;
   if(weeklyBoard&&weeklyBoard.top&&weeklyBoard.top.length){
-    lbHtml+=weeklyBoard.top.map((e,i)=>`<p>${i+1}. ${e.you?'<b>':''}${e.name} · ${e.score}${e.you?'</b>':''}</p>`).join('');
+    lbHtml+=weeklyBoard.top.map((e,i)=>`<p>${i+1}. ${e.you?'<b>':''}${e.role?'<span class="staff-name staff-'+e.role+'">'+L.roleBadge(e.role)+' ':''}${e.name}${e.role?'</span>':''} · ${e.score}${e.you?'</b>':''}</p>`).join('');
   } else {
     lbHtml+=`<p>${inTelegram?'The board fills in as players submit their week.':'Open BlockCraft inside Telegram to join the board.'}</p>`;
   }
@@ -6487,8 +6605,17 @@ async function pulsePlayer(){
  if(!inTelegram||!startedPlaying||document.hidden||presenceBusy||Date.now()<presenceDue)return;
  presenceBusy=true;presenceDue=Date.now()+25000;
  try{
-  const result=await eventRequest('pulse',{name:L.cleanName(S.playerName)||defaultMpName,level:levelNow()});
+  const result=await eventRequest('pulse',{name:L.cleanName(S.playerName)||defaultMpName,level:levelNow(),mid:mpMyId});
   playerTag=result.tag;
+  // fun7o: staff appearance — the server resolved roles from the
+  // VERIFIED telegram id behind this signed pulse; adopt them
+  // verbatim (validated shapes only) and re-badge the world.
+  const newRole=result.role==='gm'||result.role==='gs'?result.role:null;
+  const newStaff=L.staffRoleMap(result.staff);
+  const staffChanged=newRole!==staffRole||JSON.stringify(newStaff)!==JSON.stringify(staffPeers);
+  staffRole=newRole;staffPeers=newStaff;
+  if(staffChanged)for(const id in mpPeers)applyPeerStaff(mpPeers[id]);
+  applyHeroStaff();
   if(result.latest&&!Object.hasOwn(S.eventReceipts||{},result.latest))await syncEvents();
  }catch{presenceDue=Date.now()+30000}
  finally{presenceBusy=false}
