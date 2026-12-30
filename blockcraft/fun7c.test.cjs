@@ -259,7 +259,7 @@ function craftAll() {
   // `gives` it produces still resolve to forms
   for (const t of L.TOOLS.slice(1)) ok(!!t.craft && !t.gives, 'exception (tool upgrade): ' + t.id);
   for (const g of L.GEAR) {
-    ok(Number.isInteger(g.art), 'gear has generated art: ' + g.id);
+    ok(Number.isInteger(g.art) || Number.isInteger(g.art2), 'gear has generated art: ' + g.id); // fun7j: new tiers carry art2 (beginner atlas)
     if (g.gives) for (const id of Object.keys(g.gives).map(Number))
       ok(!!L.itemForm(id), 'gear ' + g.id + ' gives form-covered id ' + id);
   }

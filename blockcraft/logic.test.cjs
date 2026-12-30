@@ -49,8 +49,8 @@ console.log('PASS: progression, day rollover, duplicate claims, market, streak, 
   assert.equal(r.streak,7); assert.equal(r.coins,190); assert.equal(r.items[20],4); assert.ok(st.inv[102]>=2); }
 console.log('PASS gameplay-v1 first60/magnet/daily-escalation');
 // craft-items-v1 gear
-{ assert.equal(L.GEAR.length,13); // fun2: + Wood / Gold / Diamond swords
-  for(const g of L.GEAR){ assert.ok(g.effect.length>5); assert.ok(Number.isInteger(g.art)); assert.ok(Object.keys(g.needs).length); }
+{ assert.equal(L.GEAR.length,17); // fun2: + Wood / Gold / Diamond swords; fun7j: + Wood/Stone axe + shovel
+  for(const g of L.GEAR){ assert.ok(g.effect.length>5); assert.ok(Number.isInteger(g.art) || Number.isInteger(g.art2)); assert.ok(Object.keys(g.needs).length); }
   assert.equal(L.gearDamage('Stone sword'),3); assert.equal(L.gearDamage('Crystal sword'),5); assert.equal(L.gearDamage(''),1); // fun2: Stone 2->3 in the full tier line
   assert.equal(L.gearSpeedMul('Iron axe',5),3); assert.equal(L.gearSpeedMul('Iron axe',3),1);
   assert.equal(L.gearSpeedMul('Iron shovel',2),3); assert.equal(L.gearSpeedMul('Iron shovel',5),1);

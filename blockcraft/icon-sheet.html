@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BlockCraft — item icons (fun7g contact sheet)</title>
+<title>BlockCraft — item icons (fun7j contact sheet)</title>
 <style>
   body{background:#0d252b;color:#e8f5ee;font-family:system-ui,sans-serif;margin:16px}
   h2{font-size:19px;margin:4px 0}
@@ -23,8 +23,33 @@ single descriptor in logic.js — the item's own form in its own material. This 
 exactly what the craft list, the bag, the quick bar, chests, traders and the
 trade window show.</p>
 <div class="grid" id="grid"></div>
-<script src="./logic.js?v=fun7g"></script>
-<script src="./itemicons.js?v=fun7g"></script>
+<h2 style="margin-top:26px">fun7j — generated portraits of the new beginner items</h2>
+<p>The detailed portraits generated for the fun7j beginner set, in the game's
+own atlas style. These are what the craft cards, gear cards and the furnace
+sheet feature; the quick bar and bag keep the form icons above.</p>
+<div class="grid" id="portraits"></div>
+<link rel="stylesheet" href="./turbo.css?v=fun7j">
+<script src="./logic.js?v=fun7j"></script>
+<script src="./itemicons.js?v=fun7j"></script>
+<script>
+  var PORTRAITS = [
+    [0, 'Furnace (block 153)'], [1, 'Crafting Table (block 152)'], [2, 'Charcoal (154)'],
+    [3, 'Bucket (157)'], [4, 'Bucket of Water (158)'], [5, 'Raw Meat (155)'],
+    [6, 'Cooked Meat (156)'], [7, 'Wood Axe (gear)'], [8, 'Stone Axe (gear)'],
+    [9, 'Wood Shovel (gear)'], [10, 'Stone Shovel (gear)']
+  ];
+  var pg = document.getElementById('portraits');
+  for (var q = 0; q < PORTRAITS.length; q++) {
+    var cell2 = document.createElement('div'); cell2.className = 'cell';
+    var d = document.createElement('div');
+    d.className = 'rec-art';
+    d.style.cssText = 'width:72px;height:72px;margin:0 auto;border-radius:8px;--art-x:' +
+      ((PORTRAITS[q][0] % 4) * 100 / 3) + '%;--art-y:' + (Math.floor(PORTRAITS[q][0] / 4) * 100 / 3) + '%';
+    cell2.appendChild(d);
+    var b2 = document.createElement('b'); b2.textContent = PORTRAITS[q][1]; cell2.appendChild(b2);
+    pg.appendChild(cell2);
+  }
+</script>
 <script>
   var L = window.BCLogic;
   var atlas = BCIcons.buildAtlasCanvas();

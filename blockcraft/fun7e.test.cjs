@@ -47,7 +47,7 @@ for (const r of L.RECIPES) for (const id of Object.keys(r.gives).map(Number)) {
   givesEntries++;
   ok(!!L.itemIcon(id), 'recipe ' + r.id + ' product ' + id + ' (' + L.itemName(id) + ') has an icon');
 }
-ok(givesEntries === 74, 'all 74 recipe outputs covered (got ' + givesEntries + ')');
+ok(givesEntries === 78, 'all 78 recipe outputs covered (got ' + givesEntries + ')'); // 74 -> 78: fun7j added 4 recipes
 
 // ================= B. uniqueness =====================================
 // allowed shared-icon groups: the SAME item in the same form+material
@@ -212,7 +212,7 @@ ok(src.slice(src.indexOf('function renderFun7Trader('), src.indexOf('function re
 ok(src.includes('invIcon(151)'), 'sign sheet uses invIcon');
 ok(src.includes('BCIcons.buildAtlasCanvas()'), 'game atlas comes from the shared builder');
 const idx = fs.readFileSync(__dirname + '/index.html', 'utf8');
-ok(idx.includes('./itemicons.js?v=fun7i'), 'index.html loads itemicons.js (fun7i)');
-ok(idx.includes('./logic.js?v=fun7i') && idx.includes('./game.js?v=fun7i'), 'cache-bust is fun7i (bumped by the fun7i fly/jump round)');
+ok(idx.includes('./itemicons.js?v=fun7j'), 'index.html loads itemicons.js (fun7j)');
+ok(idx.includes('./logic.js?v=fun7j') && idx.includes('./game.js?v=fun7j'), 'cache-bust is fun7j (bumped by the fun7j beginner-items/jump round)');
 
 console.log('fun7e.test.cjs: ' + n + ' assertions passed');

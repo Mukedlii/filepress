@@ -288,8 +288,8 @@ function buildStrip(S) {
   ok(b.api.placeBlock() === false && holder.n === 1, 'placeBlock: a genuine problem (no stone left) still toasts');
   ok(!gameSrc.includes('is in your hand — it is a hand item, not a block'),
      'the old hand-item error toast text is gone from game.js');
-  ok(/pressBtn\('btn-place',\s*\n?\s*\(\) => \{ if \(L\.ITEMS\[HOTBAR\[selSlot\]\]\) return;/.test(gameSrc),
-     'the PLACE button handler itself refuses hand items before any placement work');
+  ok(/pressBtn\('btn-place',\s*\n?\s*\(\) => \{ if \(L\.ITEMS\[HOTBAR\[selSlot\]\] && HOTBAR\[selSlot\] !== 158\) return;/.test(gameSrc),
+     'the PLACE button handler itself refuses hand items before any placement work (fun7j: sole exception 158, the water bucket, which pours)');
 }
 
 // ================= E. overlay stack =================================

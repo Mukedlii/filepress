@@ -121,6 +121,18 @@
  }
  RECIPES.push({id:'wheatbread',name:'Wheat loaf',icon:'🍞',needs:{107:2},gives:{103:1}});
  RECIPES.push({id:'compass',name:'Secret Compass',icon:'🧭',needs:{105:2,20:1},gives:{110:1}});
+ /* fun7j (2026-12-30, Mark: "Nézd meg Minecraft itemeket és bővítsd a
+    tutorial videóból amik vannak"): the beginner-loop delta. The starter
+    set from Mark's tutorial video that the game was missing: a Charcoal
+    item (the renewable torch fuel, smelted from logs), Raw Meat (dropped
+    by the meaty hunters) + Cooked Meat (the furnace food), and the
+    Bucket pair (fill at water, pour to place a water cell). The two
+    stations (Crafting Table 152, Furnace 153) are blocks below. */
+ ITEMS[154]={name:'Charcoal',icon:'⚫'};
+ ITEMS[155]={name:'Raw Meat',icon:'🥩'};
+ ITEMS[156]={name:'Cooked Meat',icon:'🍖',food:8};
+ ITEMS[157]={name:'Bucket',icon:'🪣'};
+ ITEMS[158]={name:'Bucket of Water',icon:'💧'};
   function canCraft(state, recipe) {
     return Object.keys(recipe.needs).every(id => (state.inv[id] || 0) >= recipe.needs[id]);
   }
@@ -129,6 +141,49 @@
     spendPaid(state, 0, recipe.needs); // fun6: crafting burns Stars-taint first
     for (const id in recipe.needs) state.inv[id] -= recipe.needs[id];
     for (const id in recipe.gives) state.inv[id] = (state.inv[id] || 0) + recipe.gives[id];
+    return true;
+  }
+  /* fun7j: SMELTING — the Furnace (block 153) is the second station.
+     Pure state machine on the player state, same shape as crafting:
+     a shared fuel tank (state.furnace.fuel, counted in smelts) is
+     filled from fuel items at the furnace sheet, and each smelt burns
+     1 input + 1 fuel unit. Fuel values follow the reference ratios in
+     the game's compressed proportions: a coal-class fuel (Charcoal or
+     a Coal Ore block) smelts 4, a raw Log only 1. Smelting is also the
+     first real source of Iron/Gold bars — until now they were
+     trader-only, which broke the beginner loop the tutorial video
+     teaches (mine ore -> smelt bar -> craft iron gear). */
+  const FUELS = { 154: 4, 10: 4, 5: 1 };
+  const SMELTS = [
+    { id: 'glass',       in: 4,   out: 8,   n: 1 },
+    { id: 'ironbar',     in: 11,  out: 105, n: 1 },
+    { id: 'goldbar',     in: 12,  out: 106, n: 1 },
+    { id: 'charcoal',    in: 5,   out: 154, n: 1 },
+    { id: 'cookedmeat',  in: 155, out: 156, n: 1 },
+  ];
+  function ensureFurnace(state) {
+    if (!state.furnace || typeof state.furnace !== 'object' || Array.isArray(state.furnace)) state.furnace = { fuel: 0 };
+    if (!Number.isFinite(state.furnace.fuel) || state.furnace.fuel < 0) state.furnace.fuel = 0;
+    state.furnace.fuel = Math.floor(state.furnace.fuel);
+    return state.furnace;
+  }
+  function addFuel(state, id) {
+    const v = FUELS[id];
+    if (!v || (state.inv[id] || 0) < 1) return 0;
+    spendPaid(state, 0, { [id]: 1 });
+    state.inv[id] -= 1;
+    ensureFurnace(state).fuel += v;
+    return v;
+  }
+  function canSmelt(state, smelt) {
+    return !!smelt && ensureFurnace(state).fuel >= 1 && (state.inv[smelt.in] || 0) >= 1;
+  }
+  function doSmelt(state, smelt) {
+    if (!canSmelt(state, smelt)) return false;
+    spendPaid(state, 0, { [smelt.in]: 1 }); // same taint rule as crafting
+    state.inv[smelt.in] -= 1;
+    ensureFurnace(state).fuel -= 1;
+    state.inv[smelt.out] = (state.inv[smelt.out] || 0) + smelt.n;
     return true;
   }
   // XP / levels: level n needs 40*n xp cumulative-ish curve
@@ -233,6 +288,14 @@
     boxes: [[0, 0, 0, 1, 0.38, 1], [0.06, 0.38, 0.06, 0.94, 0.52, 0.94]], drop: 149, bed: 'head' };
   BLOCKS[151] = { name: 'Sign', tile: 8, hard: 0.4, passable: true, hit: [], drop: 151, sign: true,
     boxes: [[0.44, 0, 0.44, 0.56, 0.58, 0.56], [0.04, 0.55, 0.44, 0.96, 0.97, 0.56]] };
+  /* fun7j: the two beginner stations. Both follow the game's tinted-tile
+     pattern (Storage Chest = chest tile + tint, Bed = snow tile + tint):
+     the Crafting Table is the planks tile warmed up, the Furnace the
+     stone-brick tile darkened; itemIcon adds the detail layer (grid on
+     the table, firebox mouth on the furnace) so neither reads as its
+     base material. USE opens their sheets (game.js fun7TargetAction). */
+  BLOCKS[152] = { name: 'Crafting Table', tile: 8, tint: [1.06, 0.88, 0.62], hard: 0.6, drop: 152, craftStation: true };
+  BLOCKS[153] = { name: 'Furnace', tile: 30, tint: [0.52, 0.52, 0.58], hard: 1.8, drop: 153, furnace: true };
   RECIPES.push(
     { id: 'door', icon: '🚪', name: 'Door ×2', needs: { 7: 6 }, gives: { 131: 2 } },
     { id: 'fence', icon: '🪵', name: 'Fence ×3', needs: { 7: 4, 101: 2 }, gives: { 139: 3 } },
@@ -242,8 +305,20 @@
     { id: 'bed', icon: '🛏️', name: 'Bed', needs: { 109: 3, 7: 3 }, gives: { 149: 1 } },
     { id: 'sign', icon: '🪧', name: 'Signs ×3', needs: { 7: 6, 101: 1 }, gives: { 151: 3 } },
   );
+  /* fun7j recipes: the two stations + the bucket, at the game's own
+     material ratios (Storage Chest is 8 planks; the Furnace is 8 stone,
+     the classic ring; the Bucket is 3 iron bars, the classic U). The
+     charcoal torch variant sits next to the coal one — same output,
+     renewable fuel. */
+  RECIPES.push(
+    { id: 'craftingtable', icon: '🔨', name: 'Crafting Table', needs: { 7: 4 }, gives: { 152: 1 } },
+    { id: 'furnace', icon: '🔥', name: 'Furnace', needs: { 3: 8 }, gives: { 153: 1 } },
+    { id: 'bucket', icon: '🪣', name: 'Bucket', needs: { 105: 3 }, gives: { 157: 1 } },
+    { id: 'torches2', icon: '🔦', name: 'Torches ×4 (charcoal)', needs: { 101: 1, 154: 1 }, gives: { 28: 4 } },
+  );
   for (let id = 79; id <= 88; id++) PLACEABLE.push(id);
   for (let id = 111; id <= 151; id++) PLACEABLE.push(id);
+  PLACEABLE.push(152, 153);
 
   /* ---- fun7: chest / sign metadata (pure; shared by client, tests
      and mirrored by api/world.js validation) ----------------------- */
@@ -429,6 +504,17 @@
                   [0.40, 0, 0.40, 0.60, 0.10, 0.60, 0xf2f2f2]] },                             // Arrow: shaft, head, fletching
     109: { boxes: [[0.10, 0, 0.10, 0.90, 0.72, 0.90, 0xf2ede2]] },                              // Wool: soft bale
     110: { boxes: [[0.18, 0, 0.18, 0.82, 0.14, 0.82, 0xb08a4e], [0.46, 0.14, 0.46, 0.54, 0.30, 0.54, 0xc62828]] }, // Secret Compass: flat case + needle
+    /* fun7j: the beginner-delta items get their own true-to-scale forms
+       like every other item — charcoal lumps, a meat cut on the bone,
+       the trapezoid bucket (narrower foot, wide rim, handle arc). */
+    154: { boxes: [[0.16, 0, 0.22, 0.52, 0.30, 0.62, 0x232323], [0.46, 0, 0.34, 0.82, 0.26, 0.72, 0x2e2e2e],
+                  [0.30, 0.24, 0.28, 0.62, 0.46, 0.60, 0x1b1b1b]] },              // Charcoal: three dark lumps
+    155: { boxes: [[0.14, 0.06, 0.24, 0.78, 0.36, 0.76, 0xb03030], [0.78, 0.14, 0.44, 1, 0.28, 0.56, 0xf2ede2]] }, // Raw Meat: red cut + bone
+    156: { boxes: [[0.14, 0.06, 0.24, 0.78, 0.36, 0.76, 0x8a4b21], [0.78, 0.14, 0.44, 1, 0.28, 0.56, 0xf2ede2]] }, // Cooked Meat: browned cut + bone
+    157: { boxes: [[0.24, 0, 0.24, 0.76, 0.14, 0.76, 0x9a9a9a], [0.16, 0.14, 0.16, 0.84, 0.58, 0.84, 0xbdbdbd],
+                  [0.20, 0.58, 0.20, 0.80, 0.66, 0.80, 0x8f8f8f], [0.44, 0.66, 0.44, 0.56, 0.92, 0.56, 0x9a9a9a]] }, // Bucket: foot, body, rim, handle
+    158: { boxes: [[0.24, 0, 0.24, 0.76, 0.14, 0.76, 0x9a9a9a], [0.16, 0.14, 0.16, 0.84, 0.58, 0.84, 0xbdbdbd],
+                  [0.20, 0.50, 0.20, 0.80, 0.60, 0.80, 0x2196f3], [0.44, 0.66, 0.44, 0.56, 0.92, 0.56, 0x9a9a9a]] }, // Bucket of Water: + blue water top
   };
   function itemForm(id) {
     if (ITEMS[id]) {
@@ -507,6 +593,19 @@
       } else if (id === 151) { // Sign: two text lines on the board face
         M('z', 0.56, [0.14, 0.78, 0.86, 0.85], '#4a2f14', 0.85);
         M('z', 0.56, [0.14, 0.62, 0.68, 0.69], '#4a2f14', 0.85);
+      } else if (id === 152) { // fun7j Crafting Table: the 3x3 grid on both broad faces (marks only render on z/x faces)
+        for (const ax of ['z', 'x']) {
+          M(ax, 1, [0.35, 0.06, 0.40, 0.94], '#4a2f14', 0.55);
+          M(ax, 1, [0.63, 0.06, 0.68, 0.94], '#4a2f14', 0.55);
+          M(ax, 1, [0.06, 0.35, 0.94, 0.40], '#4a2f14', 0.55);
+          M(ax, 1, [0.06, 0.63, 0.94, 0.68], '#4a2f14', 0.55);
+        }
+      } else if (id === 153) { // fun7j Furnace: dark firebox mouth + ember glow on both broad faces
+        for (const ax of ['z', 'x']) {
+          M(ax, 1, [0.24, 0.14, 0.76, 0.58], '#14100c', 0.92);
+          M(ax, 1, [0.33, 0.20, 0.67, 0.42], '#ff7b24', 0.95);
+          M(ax, 1, [0.42, 0.24, 0.58, 0.36], '#ffd54f', 0.95);
+        }
       }
       if (stairMatOf(id) >= 0) {
         /* fun7f: a bold step profile on the face that shows the
@@ -709,6 +808,7 @@
     { id: 'cave1',    icon: '🕳️', name: 'Explore the Crystal Cave', goal: 1, stat: 'cave', reward: 100 },
     { id: 'king1',    icon: '👑', name: 'Defeat the King Slime', goal: 1,   stat: 'kings',  reward: 300 },
     { id: 'star1',    icon: '🌠', name: 'Catch a Falling Star',  goal: 1,   stat: 'stars',  reward: 150 },
+    { id: 'smelt1',   icon: '🔥', name: 'Smelt in a Furnace',    goal: 1,   stat: 'smelted', reward: 80 },
   ];
 
   // First-open guided tutorial (skippable, replayable). target = HUD element id.
@@ -2583,14 +2683,27 @@
     { id:'Arrows', art:4, needs:{3:1,101:2}, effect:'+12 arrows for the longbow', gives:{108:12} },
     { id:'Shield', art:5, needs:{7:5,105:2}, effect:'Hold SNEAK facing enemies to block hits' },
     { id:'Armour', art:6, needs:{105:2}, effect:'Each level: -16% damage taken (max 3)' },
+    /* fun7j: the beginner tool tiers the tutorial loop expects — wood
+       and stone axes/shovels below the iron ones (which were the only
+       axe/shovel in the game). art2 = cell in the generated
+       beginner-items atlas (assets/beginner-items.webp); the iron pair
+       keeps its original craft-atlas cells. */
+    { id:'Wood axe', art2:7, needs:{7:3,101:2}, effect:'Chop wood and leaves 1.7x faster' },
+    { id:'Stone axe', art2:8, needs:{3:3,101:2}, effect:'Chop wood and leaves 2.3x faster' },
     { id:'Iron axe', art:7, needs:{105:3,101:2}, effect:'Chop wood and leaves 3x faster' },
+    { id:'Wood shovel', art2:9, needs:{7:1,101:2}, effect:'Dig dirt, sand and snow 1.7x faster' },
+    { id:'Stone shovel', art2:10, needs:{3:1,101:2}, effect:'Dig dirt, sand and snow 2.3x faster' },
     { id:'Iron shovel', art:8, needs:{105:1,101:2}, effect:'Dig dirt, sand and snow 3x faster' },
     { id:'Torches', art:9, needs:{101:1,10:1}, effect:'+4 torches: place them to light dark places', gives:{28:4} },
   ];
   const AXE_BLOCKS = [5,6,7,21,22,30], SHOVEL_BLOCKS = [1,2,4,19,23];
+  const GEAR_SPEED = { 'Wood axe': 1.7, 'Stone axe': 2.3, 'Iron axe': 3,
+                       'Wood shovel': 1.7, 'Stone shovel': 2.3, 'Iron shovel': 3 };
   function gearSpeedMul(weapon, blockId) {
-    if (weapon === 'Iron axe' && AXE_BLOCKS.includes(blockId)) return 3;
-    if (weapon === 'Iron shovel' && SHOVEL_BLOCKS.includes(blockId)) return 3;
+    const m = GEAR_SPEED[weapon];
+    if (!m) return 1;
+    if (weapon.endsWith('axe')) return AXE_BLOCKS.includes(blockId) ? m : 1;
+    if (weapon.endsWith('shovel')) return SHOVEL_BLOCKS.includes(blockId) ? m : 1;
     return 1;
   }
   function gearDamage(weapon) { const g = GEAR.find(x => x.id === weapon); return g && g.damage ? g.damage : 1; }
@@ -2853,7 +2966,7 @@
       ? { ghost: true, pickaxe: false, heldBlock: true, crack: false, outline: false }
       : { ghost: false, pickaxe: true, heldBlock: false, crack: true, outline: true };
   }
-  return { GEAR, gearSpeedMul, gearDamage, armourReduction, ARMOR_TIERS, armorTier, HOSTILES, hostileDef, nightMenace, hostileHp, hostileDamage, AGGRO_R, LEASH_R, HOSTILE_HURT_CD, SPAWN_MIN_DIST, chaseDecision, installId, GOLEM, golemEnraged, golemSlamInterval, SECRET_REWARD, ensureSecrets, secretIndexAt, discoverSecret, nearestSecret, compassArrow, compassFor, weekKey, ensureWeek, weekProgress, GRINCH, grinchEnraged, grinchSpeedMul, grinchCdMul, grinchReward, grinchOutcome, TREE_CANOPY, treeCells, presentCell, overlayGet, groundSealCells, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, placementPlan, ghostGeometry, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
+  return { GEAR, gearSpeedMul, gearDamage, armourReduction, ARMOR_TIERS, armorTier, HOSTILES, hostileDef, nightMenace, hostileHp, hostileDamage, AGGRO_R, LEASH_R, HOSTILE_HURT_CD, SPAWN_MIN_DIST, chaseDecision, installId, GOLEM, golemEnraged, golemSlamInterval, SECRET_REWARD, ensureSecrets, secretIndexAt, discoverSecret, nearestSecret, compassArrow, compassFor, weekKey, ensureWeek, weekProgress, GRINCH, grinchEnraged, grinchSpeedMul, grinchCdMul, grinchReward, grinchOutcome, TREE_CANOPY, treeCells, presentCell, overlayGet, groundSealCells, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, placementPlan, ghostGeometry, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft, SMELTS, FUELS, ensureFurnace, addFuel, canSmelt, doSmelt,
            levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL, INTRO, tutorialFlow,
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            CHAIN, CHAIN_FINAL, ensureChain, chainCurrent, chainStageProgress, chainReqProgress, chainOnEvent, chainSettle,

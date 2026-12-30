@@ -2689,9 +2689,9 @@ function renderHotbar() {
   const bpEl = $('btn-place');
   if (bpEl && bpEl.classList) {
     const handItem = !!L.ITEMS[selId];
-    bpEl.classList.toggle('handitem', handItem);
+    bpEl.classList.toggle('handitem', handItem && selId !== 158);
     const sm = bpEl.querySelector ? bpEl.querySelector('small') : null;
-    if (sm) sm.textContent = handItem ? 'IN HAND' : 'PLACE';
+    if (sm) sm.textContent = selId === 158 ? 'POUR 💧' : handItem ? 'IN HAND' : 'PLACE';
   }
   if (hotbarReveal) {
     hotbarReveal = false;
@@ -2783,6 +2783,16 @@ function artStyle(id) {
   return Number.isInteger(i)?'--art-x:'+((i%4)*100/3)+'%;--art-y:'+(Math.floor(i/4)*100/3)+'%':'';
 }
 function craftArt(i){return '<div class="ic craft-art" style="--art-x:'+((i%4)*100/3)+'%;--art-y:'+(Math.floor(i/4)*100/3)+'%" aria-hidden="true"></div>'}
+/* fun7j: generated portraits for the beginner-delta items, in their own
+   4x4 atlas embedded in turbo.css (.rec-art, the same channel and
+   dark-teal portrait style as the gear atlas). Cells: 0 Furnace, 1 Crafting Table, 2 Charcoal,
+   3 Bucket, 4 Bucket of Water, 5 Raw Meat, 6 Cooked Meat, 7 Wood Axe,
+   8 Stone Axe, 9 Wood Shovel, 10 Stone Shovel. Surfaces that feature
+   generated art (craft cards, gear cards, the smelt sheet) show these;
+   the quick bar and bag keep the unified form icon (fun7e) as before. */
+function beginnerArt(i){return '<div class="ic rec-art" style="--art-x:'+((i%4)*100/3)+'%;--art-y:'+(Math.floor(i/4)*100/3)+'%" aria-hidden="true"></div>'}
+const RECIPE_ART2={craftingtable:1,furnace:0,bucket:3};
+const SMELT_ART={154:2,156:6};
 const RECIPE_ART={planks:15,sticks:14,torches:9,bread:13,wheatbread:13};
 function itemArt(id,fallback) {
   return Number.isInteger(ITEM_ART[id]) ? '<div class="ic item-art" style="'+artStyle(id)+'" aria-hidden="true"></div>' :
@@ -3155,6 +3165,20 @@ function placeBlock() {
   L.ensureExpeditions(S);
   const hit = targetBlock();
   const id = HOTBAR[selSlot];
+  /* fun7j: a Bucket of Water POURS instead of placing — the water cell
+     goes where a block would (same placementFor rules), the bucket
+     empties back into the bag. Checked before the hand-item early
+     return below: 158 is an ITEM, but this one has a PLACE action. */
+  if (id === 158) {
+    if (!room && !(S.inv[158] > 0)) { toast('The bucket is empty — fill it at water 🪣'); return false; }
+    const cell = L.placementFor(hit, getB, player.pos, 17);
+    if (!cell.ok) return placeFail(cell.reason, cell);
+    if (room) return roomEdit(cell.x, cell.y, cell.z, 17);
+    S.inv[158]--; addInv(157, 1, true); S.stats.placed++;
+    setB(cell.x, cell.y, cell.z, 17);
+    sfx.place('water'); triggerSwing(true); refreshHUD(); renderHotbar(); save(); checkQuests();
+    return true;
+  }
   /* fun7f: a selected ITEM (stick, gold bar & co.) is simply HELD —
      never an error and never a toast. The PLACE button shows its
      IN HAND state for these (renderHotbar syncs it), so every entry
@@ -3419,7 +3443,7 @@ pressBtn('btn-break', () => { setActionMode('mine'); breakHeld = true; triggerSw
   () => { breakHeld = false; breakProgress = 0; },
   (dx, dy) => rotateLook(dx, dy), 20000);   // slide to turn; 20 s hold for hard blocks/combat
 pressBtn('btn-place',
-  () => { if (L.ITEMS[HOTBAR[selSlot]]) return; // fun7f: hand item selected — PLACE stays quiet (button shows IN HAND)
+  () => { if (L.ITEMS[HOTBAR[selSlot]] && HOTBAR[selSlot] !== 158) return; // fun7f: hand item selected — PLACE stays quiet (button shows IN HAND); fun7j: 158 pours instead
           setActionMode('place'); placeHeld = true; placeTimer = 0.24; placeBlock(); },
   () => { placeHeld = false; },
   (dx, dy) => rotateLook(dx, dy), 20000);   // slide to turn while building
@@ -3826,7 +3850,10 @@ function renderCraft() {
        every slab the same white bar, fence a log, gate a road
        barrier, chest a toolbox), which also disagreed with the bag. */
     const gid0 = Object.keys(r.gives)[0];
-    card.innerHTML = invIcon(+gid0) + '<div class="tx"><b>' + r.name +
+    /* fun7j: the beginner-delta recipes feature their generated
+       portrait (RECIPE_ART2) instead of the form icon — the same
+       treatment the gear cards give their atlas art. */
+    card.innerHTML = (RECIPE_ART2[r.id] != null ? beginnerArt(RECIPE_ART2[r.id]) : invIcon(+gid0)) + '<div class="tx"><b>' + r.name +
       '</b><p>Needs ' + needs + '</p></div>';
     const btn = document.createElement('button'); btn.className = 'buy';
     btn.textContent = 'Craft';
@@ -3877,7 +3904,7 @@ function renderCraft() {
     const cost=Object.keys(needs).map(id=>L.itemName(+id)+' ×'+needs[id]+' (have '+(S.inv[id]||0)+')').join(' + ');
     const owned=g.id==='Shield'?shieldReady():g.id==='Armour'?(c.armor||0)>=3:!!c.gear[g.id];
     const equipped=c.weapon===g.id||(g.id==='Shield'&&shieldReady())||(g.id==='Armour'&&(c.armor||0)>0);
-    card.innerHTML=craftArt(g.art)+'<div class="tx"><b>'+g.id+(g.id==='Armour'?' Lv '+(c.armor||0)+'/3':'')+'</b><p>'+g.effect+'<br>Needs '+cost+'</p></div>';
+    card.innerHTML=(g.art2!=null?beginnerArt(g.art2):craftArt(g.art))+'<div class="tx"><b>'+g.id+(g.id==='Armour'?' Lv '+(c.armor||0)+'/3':'')+'</b><p>'+g.effect+'<br>Needs '+cost+'</p></div>';
     const btn=document.createElement('button');btn.className='buy';
     btn.textContent=g.gives?'Craft':equipped&&owned?'✅ Equipped':owned?'Equip':'Craft & equip';
     btn.disabled=(equipped&&owned&&!g.gives)||(!owned&&!L.canCraft(S,{needs}));
@@ -5164,7 +5191,22 @@ function fun7TargetAction() {
   if (id === 148) return { kind: 'chest', hit, label: '🧰 OPEN' };
   if (id === 149 || id === 150) return { kind: 'bed', hit, label: '🛏️ SET SPAWN' };
   if (id === 151) return { kind: 'sign', hit, label: '🪧 SIGN' };
+  if (id === 152) return { kind: 'crafttable', hit, label: '🔨 CRAFT' };
+  if (id === 153) return { kind: 'furnace', hit, label: '🔥 SMELT' };
   return null;
+}
+/* fun7j: bucket fill targeting — water is liquid, so the solid-block
+   raycast never lands on it. A short cell sampling along the look ray
+   (plus the player's own cells, for standing in a lake) answers "is
+   there water within reach" without touching the mining raycast. */
+function waterInReach() {
+  const e = eyePos(), d = lookDir();
+  for (let t = 0.4; t <= L.REACH; t += 0.25) {
+    if (getB(Math.floor(e.x + d.x * t), Math.floor(e.y + d.y * t), Math.floor(e.z + d.z * t)) === 17) return true;
+  }
+  const p = player.pos;
+  return getB(Math.floor(p.x), Math.floor(p.y + 0.3), Math.floor(p.z)) === 17 ||
+         getB(Math.floor(p.x), Math.floor(p.y + 1.1), Math.floor(p.z)) === 17;
 }
 function updateFun7Use() {
   const btn = $('btn-use'); if (!btn) return;
@@ -5172,7 +5214,11 @@ function updateFun7Use() {
     btn.style.display = 'none'; fun7UseAction = null; return;
   }
   const tr = nearestTrader();
-  const act = tr ? { kind: 'trader', role: tr.trader, label: '🤝 TRADE' } : fun7TargetAction();
+  /* fun7j: an empty Bucket in hand near water outranks block actions —
+     filling it is the bucket's one job. */
+  const act = tr ? { kind: 'trader', role: tr.trader, label: '🤝 TRADE' }
+    : (HOTBAR[selSlot] === 157 && (S.inv[157] || 0) > 0 && waterInReach()) ? { kind: 'fillbucket', label: '🪣 FILL' }
+    : fun7TargetAction();
   fun7UseAction = act;
   if (!act) { btn.style.display = 'none'; return; }
   btn.style.display = 'flex';
@@ -5183,6 +5229,14 @@ setInterval(updateFun7Use, 250);
 function fun7Use() {
   const a = fun7UseAction; if (!a) return;
   if (a.kind === 'trader') { renderFun7Trader(a.role); return; }
+  if (a.kind === 'fillbucket') {
+    if ((S.inv[157] || 0) < 1 || !waterInReach()) return;
+    S.inv[157] -= 1; addInv(158, 1, true);
+    sfx.splash ? sfx.splash() : sfx.pop(); triggerSwing(true);
+    toast('🪣 Filled the bucket — PLACE pours the water out');
+    refreshAll(); save();
+    return;
+  }
   const hit = targetBlock();
   if (!hit) return;
   const { x, y, z } = hit, id = hit.id;
@@ -5209,6 +5263,57 @@ function fun7Use() {
     return;
   }
   if (id === 151) { fun7OpenSign(x, y, z); return; }
+  if (id === 152) { renderCraft(); openSheet('sheet-craft'); return; }
+  if (id === 153) { renderFun7Furnace(); return; }
+}
+/* fun7j: the Furnace sheet (USE on block 153) — the game's sheet
+   pattern, like the chest and trader sheets. Top: the shared fuel
+   tank and the fuels in your bag. Below: every smelt as input ->
+   output. Smelting itself is L.doSmelt (pure, unit-tested); this
+   renderer only reads state and wires the buttons. */
+function renderFun7Furnace() {
+  const body = $('fun7-body'); const keepTop = scrollKeep(body); body.innerHTML = '';
+  const f = L.ensureFurnace(S);
+  const note = document.createElement('p');
+  note.style.cssText = 'opacity:.85;font-size:13px;margin-bottom:10px';
+  note.textContent = 'Smelt ore, sand and food. Fuel in the furnace: ' + f.fuel + ' smelt' + (f.fuel === 1 ? '' : 's') + ' ready.';
+  body.appendChild(note);
+  const h1 = document.createElement('h3'); h1.textContent = '⛽ Add fuel'; body.appendChild(h1);
+  let anyFuel = false;
+  for (const fid of Object.keys(L.FUELS).map(Number)) {
+    const have = S.inv[fid] || 0;
+    if (!have) continue;
+    anyFuel = true;
+    body.appendChild(fun7Card(invIcon(fid), L.itemName(fid) + ' ×' + have,
+      'One burns for ' + L.FUELS[fid] + ' smelt' + (L.FUELS[fid] === 1 ? '' : 's'),
+      'Add', () => {
+        if (L.addFuel(S, fid)) { sfx.pop(); refreshAll(); save(); renderFun7Furnace(); }
+      }));
+  }
+  if (!anyFuel) {
+    const e = document.createElement('p'); e.textContent = 'No fuel in your bag — Charcoal, Coal Ore and Logs all burn.';
+    body.appendChild(e);
+  }
+  const h2 = document.createElement('h3'); h2.textContent = '🔥 Smelt'; h2.style.marginTop = '14px'; body.appendChild(h2);
+  for (const sm of L.SMELTS) {
+    const haveIn = S.inv[sm.in] || 0;
+    const icon = SMELT_ART[sm.out] != null ? beginnerArt(SMELT_ART[sm.out]) : invIcon(sm.out);
+    body.appendChild(fun7Card(icon,
+      L.itemName(sm.in) + ' → ' + L.itemName(sm.out) + ' ×' + sm.n,
+      'You have ' + haveIn + ' · fuel ready: ' + f.fuel,
+      'Smelt',
+      () => {
+        if (L.doSmelt(S, sm)) {
+          S.stats.smelted = (S.stats.smelted || 0) + 1;
+          sfx.buy(); addXp(2);
+          toast('🔥 +' + sm.n + ' ' + L.itemName(sm.out));
+          refreshAll(); save(); checkQuests(); renderFun7Furnace();
+        }
+      },
+      !L.canSmelt(S, sm)));
+  }
+  scrollRestore(body, keepTop);
+  fun7OpenSheet('🔥 Furnace');
 }
 function fun7SpawnDrop(id) {
   const f = lookDir();
@@ -6719,6 +6824,11 @@ function step(now) {
   // is ok, red when it cannot be placed.
   if (actionMode !== 'place') hideGhost(); // mode-fix-v1: no ghost while mining
   else if (performance.now() < placeFlashUntil) { /* keep red flash */ }
+  else if (hit && HOTBAR[selSlot] === 158) { // fun7j: the pour ghost is the water cell itself
+    const cell = L.placementFor(hit, getB, player.pos, 17);
+    if (cell && cell.x !== undefined) setGhost([{ x: cell.x, y: cell.y, z: cell.z, id: 17 }], !!cell.ok);
+    else hideGhost();
+  }
   else if (hit && !L.ITEMS[HOTBAR[selSlot]]) { // fun7f: no placement ghost for a held hand item
     const plan = fun7Plan(hit, HOTBAR[selSlot]);
     if (plan && plan.cells) setGhost(plan.cells, plan.ok);
@@ -6842,6 +6952,12 @@ function step(now) {
           burst(m.g.position.x, m.g.position.y + 0.5, m.g.position.z, 0x69f0ae, 34, 4.5);
           burst(m.g.position.x, m.g.position.y + 0.7, m.g.position.z, 0xffd740, 16, 3);
           S.coins += 8; addInv(104, 1, true);
+          /* fun7j: the meaty hunters (Zombie, Brute) drop Raw Meat 60%
+             of the time — the furnace turns it into Cooked Meat. The
+             Slime stays gel-only (it has no meat to give). */
+          if (species !== 'Slime' && Math.random() < 0.6) {
+            spawnPickup(m.g.position.x, m.g.position.y + 0.4, m.g.position.z, 155, 1);
+          }
           if(species!=='Slime')camp().hunters=(camp().hunters||0)+1;
           if(species==='Slime')S.stats.slimes = (S.stats.slimes || 0) + 1;
           toast(L.hostileDef(species).name+' defeated! +8 🪙 + Slime Gel', 1600);
