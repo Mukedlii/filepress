@@ -165,7 +165,7 @@ const near = (a, b, m) => ok(Math.abs(a - b) < 1e-9, m + ' (' + a + ' vs ' + b +
   ok(gameSrc.includes('if (key === p.heldKey) return;'), 'peer hand swaps only on change (no per-frame rebuild)');
   ok(gameSrc.includes('syncPeerHeld(p); // fun7k'), 'mpTick syncs peer hands');
   ok(gameSrc.includes('makeBowTP()') && gameSrc.includes('makeGearToolTP(p.wpn)'), 'peer weapon models: bow + tier tools');
-  ok(indexSrc.includes('logic.js?v=fun7k') && indexSrc.includes('game.js?v=fun7k'), 'cache-bust is fun7k');
+  ok(indexSrc.includes('logic.js?v=fun7l') && indexSrc.includes('game.js?v=fun7l'), 'cache-bust is fun7l');
 }
 
 // ================= G. real code path: THREE-stub ====================
@@ -199,7 +199,7 @@ const near = (a, b, m) => ok(Math.abs(a - b) < 1e-9, m + ' (' + a + ' vs ' + b +
   ok(headDecl.includes('Wood') && headDecl.includes('Stone') && headDecl.includes('Iron'), 'tool head materials per tier');
   const swordMatDecl = gameSrc.slice(gameSrc.indexOf('const SWORD_MAT'),
                                      gameSrc.indexOf('};', gameSrc.indexOf('const SWORD_MAT')) + 2);
-  const parts = headDecl + '\n' + swordMatDecl + '\n' + ['box', 'makeSword', 'makeToolFP', 'makeBowTP', 'makeGearToolTP',
+  const parts = headDecl + '\n' + swordMatDecl + '\n' + ['box', 'pixelMesh', 'makeSword', 'makeToolFP', 'makeBowTP', 'makeGearToolTP',
                  'formMesh', 'heldFormMesh', 'poseTool', 'syncPeerHeld', 'buildHeld']
     .map(extract).join('\n');
   const sandbox = new Function('THREE', 'L', 'formTileMat', `
@@ -226,8 +226,8 @@ const near = (a, b, m) => ok(Math.abs(a - b) < 1e-9, m + ' (' + a + ' vs ' + b +
     const pose = L.heldPose(101);
     near(held.rotation.z, pose.rot[2], 'FP stick roll = heldPose');
     near(held.position.y, pose.pos[1], 'FP stick height = heldPose');
-    ok(held.children.length === L.itemForm(101).boxes.length + L.heldDetail(101).length,
-       'FP stick mesh = form boxes + detail boxes');
+    ok(held.userData.pixel === 'stick' && held.children.length === L.pixelModel('stick', 'stick').boxes.length,
+       'FP stick mesh = the fun7l pixel model (was form boxes + detail until fun7k)');
   }
   // FP: bucket pose + its 4 form boxes and 2 detail mounts
   {
@@ -242,7 +242,8 @@ const near = (a, b, m) => ok(Math.abs(a - b) < 1e-9, m + ' (' + a + ' vs ' + b +
     ok(m.userData.bow && m.userData.bow.string && m.userData.bow.arrow, 'FP bow exposes string + arrow for the draw');
     const axe = sb.setWeapon('Wood axe');
     const toolG = axe.children[axe.children.length - 1];
-    ok(toolG.children.length === 2, 'FP wood axe = handle + head (not a sword)');
+    ok(toolG.userData.pixel === 'axe' && toolG.children.length === L.pixelModel('axe', 'Wood axe').boxes.length,
+       'FP wood axe = the fun7l pixel axe model (not a sword)');
   }
   // Peers: held item builds, swaps on change, weapon replaces grip
   {
@@ -251,8 +252,8 @@ const near = (a, b, m) => ok(Math.abs(a - b) < 1e-9, m + ' (' + a + ' vs ' + b +
                 g: { userData: { armR, grip: null } } };
     sb.syncPeerHeld(p);
     ok(p.heldGroup && p.heldGroup.parent === armR, 'peer hand holds the stick form');
-    ok(p.heldGroup.children.length === L.itemForm(101).boxes.length + L.heldDetail(101).length,
-       'peer stick = form + detail boxes');
+    ok(p.heldGroup.userData.pixel === 'stick' && p.heldGroup.children.length === L.pixelModel('stick', 'stick').boxes.length,
+       'peer stick = the fun7l pixel model');
     const first = p.heldGroup;
     sb.syncPeerHeld(p);
     ok(p.heldGroup === first, 'unchanged presence does not rebuild the peer hand');

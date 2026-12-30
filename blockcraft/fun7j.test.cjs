@@ -172,7 +172,7 @@ const smelt = id => L.SMELTS.find(r => r.id === id);
   ok(gameSrc.includes('g.art2!=null?beginnerArt(g.art2):craftArt(g.art)'), 'gear cards prefer the beginner portrait when art2 is set');
   for (const g of L.GEAR) if (g.art2 != null) ok(g.art2 >= 7 && g.art2 <= 10, 'gear ' + g.id + ' points at a tools cell (' + g.art2 + ')');
   ok(sheetSrc.includes('rec-art') && sheetSrc.includes('PORTRAITS') && sheetSrc.includes('turbo.css'), 'contact sheet shows the generated portraits by name (via the .rec-art atlas class)');
-  ok(indexSrc.includes('logic.js?v=fun7k') && indexSrc.includes('game.js?v=fun7k'), 'cache-bust is fun7k');
+  ok(indexSrc.includes('logic.js?v=fun7l') && indexSrc.includes('game.js?v=fun7l'), 'cache-bust is fun7l');
 }
 
 console.log('fun7j.test.cjs: ' + n + ' assertions passed');

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BlockCraft — item icons (fun7j contact sheet)</title>
+<title>BlockCraft — item icons (fun7l contact sheet)</title>
 <style>
   body{background:#0d252b;color:#e8f5ee;font-family:system-ui,sans-serif;margin:16px}
   h2{font-size:19px;margin:4px 0}
@@ -28,9 +28,15 @@ trade window show.</p>
 own atlas style. These are what the craft cards, gear cards and the furnace
 sheet feature; the quick bar and bag keep the form icons above.</p>
 <div class="grid" id="portraits"></div>
-<link rel="stylesheet" href="./turbo.css?v=fun7k">
-<script src="./logic.js?v=fun7k"></script>
-<script src="./itemicons.js?v=fun7k"></script>
+<h2 style="margin-top:26px">fun7l — pixel held models (what the hand holds)</h2>
+<p>The chunky pixel drawings the held weapons and tools are built from since
+fun7l: our own 16x16 designs, extruded thin into 3D in the hand (first person,
+the hero and other players). One silhouette per kind; the tier only re-skins
+the palette. Drawn here live from logic.js (PIXEL_GRIDS + PIXEL_PALETTES).</p>
+<div class="grid" id="pixels"></div>
+<link rel="stylesheet" href="./turbo.css?v=fun7l">
+<script src="./logic.js?v=fun7l"></script>
+<script src="./itemicons.js?v=fun7l"></script>
 <script>
   var PORTRAITS = [
     [0, 'Furnace (block 153)'], [1, 'Crafting Table (block 152)'], [2, 'Charcoal (154)'],
@@ -69,6 +75,27 @@ sheet feature; the quick bar and bag keep the form icons above.</p>
     grid.appendChild(cell);
   }
   document.getElementById('meta').textContent = shown + ' items, each with its own icon from its own form + material.';
+</script>
+<script>
+  var px = document.getElementById('pixels');
+  var hex = function (num) { return '#' + (num >>> 0).toString(16).padStart(6, '0').slice(-6); };
+  for (var kind of Object.keys(L.PIXEL_GRIDS)) {
+    for (var tier of Object.keys(L.PIXEL_PALETTES[kind])) {
+      var cell3 = document.createElement('div'); cell3.className = 'cell';
+      var cv = document.createElement('canvas'); cv.width = cv.height = 96;
+      var ctx = cv.getContext('2d'), grid = L.PIXEL_GRIDS[kind], pal = L.PIXEL_PALETTES[kind][tier];
+      for (var r = 0; r < 16; r++) for (var c = 0; c < 16; c++) {
+        var ch = grid[r][c];
+        if (ch === '.' || pal[ch] == null) continue;
+        ctx.fillStyle = hex(pal[ch]);
+        ctx.fillRect(c * 6, r * 6, 6, 6);
+      }
+      cell3.appendChild(cv);
+      var b3 = document.createElement('b'); b3.textContent = tier; cell3.appendChild(b3);
+      var s3 = document.createElement('span'); s3.textContent = kind; cell3.appendChild(s3);
+      px.appendChild(cell3);
+    }
+  }
 </script>
 </body>
 </html>

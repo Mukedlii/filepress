@@ -427,14 +427,11 @@ function loadout(g){
   u.grip=new THREE.Group();u.grip.position.set(0,L.GRIP_Y,.02);u.armR.add(u.grip); // mech-fix-v1: fist centre, straight arm
   const a=u.grip;
   if(c.weapon==='Longbow'){
-   for(let i=-4;i<=4;i++)a.add(box(.06,.115,.08,0xc58245,0,i*.115,-.018*i*i));
-   a.add(box(.02,.93,.02,0xffefda,0,0,-.29),box(.03,.03,.87,0xeeeeee,0,0,.12));
-  }else if(c.weapon==='Iron axe'||c.weapon==='Iron shovel'){
-   a.add(box(.07,.72,.07,0x7a4a26,0,.22,0));
-   if(c.weapon==='Iron axe')a.add(box(.34,.3,.06,0xc6deec,.14,.52,0),box(.1,.2,.07,0x8e94a5,-.05,.52,0));
-   else a.add(box(.26,.34,.05,0xc6deec,0,.68,0),box(.1,.1,.06,0x8e94a5,0,.5,0));
+   a.add(makeBowTP()); // fun7l: pixel bow, same builder as the peers
+  }else if(c.weapon.endsWith('axe')||c.weapon.endsWith('shovel')){
+   a.add(makeGearToolTP(c.weapon)); // fun7l: EVERY tier — a Wood axe used to fall into the sword branch here and wear a stone-sword lookalike on the hero too
   }else{
-   const sw=makeSword(c.weapon);sw.scale.setScalar(.82);a.add(sw); // sword-visual-v2
+   const sw=makeSword(c.weapon);sw.scale.setScalar(.82);a.add(sw); // fun7l: pixel sword
   }
   poseTool(u,0,0);
  }
@@ -1542,39 +1539,48 @@ const PICKAXE_MAT = {
   gold:    { head: 0xf6b900, hi: 0xffef8c, emissive: 0x442700, collar: 0xffca38, grip: 0x9d580e, inset: 0xffe6a5, hex:'#ffcf4d' },
   diamond: { head: 0x12d8db, hi: 0xb5ffff, emissive: 0x005765, collar: 0x41ffff, grip: 0x157c84, inset: 0x2bf7ff, hex:'#52f8e9' },
 };
-function makePickaxe(tier) {
-  const m = S.camp?.finish&&S.owned?.aurora_pick?{...PICKAXE_MAT.diamond,head:0x934aff,hi:0x63ffe0,grip:0x70309b}:PICKAXE_MAT[tier] || PICKAXE_MAT.wood;
+/* fun7l: PIXEL held models. L.pixelModel (logic.js) is the one
+   source: our own 16x16 pixel drawings, merged into boxes. This
+   builder turns them into a THREE group ONCE per build (materials
+   and geometries cached on the function; per frame only transforms
+   move). The group origin is the model's grip point (or its centre
+   with {center:true}); +y is up the drawing, depth is the drawing's
+   thin extrusion. No cylinders, no tapered smooth parts — every edge
+   is a stepped pixel edge, the read Mark asked for. */
+function pixelMesh(kind, tier, opts) {
+  const PX = 1.06 / 16; // world units per pixel (sprite ~1.06 tall)
+  const EMISSIVE = { 'Crystal sword': 0x0d4a46, 'Diamond sword': 0x0a2e33,
+                     'Gold sword': 0x1a1206, 'Iron sword': 0x11161a,
+                     diamond: 0x005765, gold: 0x442700, iron: 0x111921, aurora: 0x2a0a4a };
+  pixelMesh._mats = pixelMesh._mats || new Map();
+  pixelMesh._geos = pixelMesh._geos || new Map();
+  const mat = (color, em) => {
+    const k = color + '|' + em;
+    if (!pixelMesh._mats.has(k)) pixelMesh._mats.set(k, new THREE.MeshLambertMaterial({ color, emissive: em }));
+    return pixelMesh._mats.get(k);
+  };
+  const geo = (w, h, d) => {
+    const k = w.toFixed(4) + 'x' + h.toFixed(4) + 'x' + d.toFixed(4);
+    if (!pixelMesh._geos.has(k)) pixelMesh._geos.set(k, new THREE.BoxGeometry(w, h, d));
+    return pixelMesh._geos.get(k);
+  };
+  const m = L.pixelModel(kind, tier, opts && opts.exclude);
+  if (!m) return null;
   const g = new THREE.Group();
-  const headMat = new THREE.MeshLambertMaterial({ color: m.head, emissive: m.emissive });
-  const hiMat = new THREE.MeshLambertMaterial({ color: m.hi, emissive: m.emissive });
-  const handle = box(0.055, 0.64, 0.055, 0x8a5a33, 0, 0.32, 0);
-  g.add(handle);
-  // grip wraps
-  [0.06, 0.15, 0.24].forEach(y => g.add(box(0.068, 0.045, 0.068, m.grip, 0, y, 0)));
-  // collar where head meets handle
-  g.add(box(0.11, 0.13, 0.11, m.collar, 0, 0.62, 0));
-  // curved head: centre bar + angled arms + pointed tips
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.085, 0.085), headMat);
-  bar.position.set(0, 0.68, 0); g.add(bar);
-  const shine = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.028, 0.09), hiMat);
-  shine.position.set(0, 0.728, 0); g.add(shine);
-  [-1, 1].forEach(side => {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.075, 0.075), headMat);
-    arm.position.set(side * 0.27, 0.615, 0);
-    arm.rotation.z = -side * 0.52;
-    g.add(arm);
-    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.042, 0.24, 4), hiMat);
-    tip.position.set(side * 0.42, 0.5, 0);
-    tip.rotation.z = side * 0.85;
-    g.add(tip);
-  });
-  if(S.camp?.finish&&S.owned?.aurora_pick){headMat.emissive.setHex(0x731bde);hiMat.emissive.setHex(0x49ffda)}
-  // Faceted front and rear rivets make the tier recognizable in both camera modes.
-  for (const z of [-0.052,0.052]) {
-    const inset=box(0.095,0.095,0.025,m.inset,0,0.68,z);
-    inset.rotation.z=Math.PI/4; g.add(inset);
+  const center = !!(opts && opts.center);
+  const ox = center ? m.w / 2 : m.grip[0], oy = center ? m.h / 2 : m.grip[1];
+  const em = EMISSIVE[tier] || 0;
+  for (const b of m.boxes) {
+    const mesh = new THREE.Mesh(geo((b[2] - b[0]) * PX, (b[3] - b[1]) * PX, m.depth * PX), mat(b[4], em));
+    mesh.position.set(((b[0] + b[2]) / 2 - ox) * PX, ((b[1] + b[3]) / 2 - oy) * PX, 0);
+    g.add(mesh);
   }
-  g.add(box(0.077,0.055,0.077,m.collar,0,0.025,0));
+  g.userData.pixel = kind;
+  return g;
+}
+function makePickaxe(tier) {
+  const aurora = S.camp?.finish && S.owned?.aurora_pick;
+  const g = pixelMesh('pickaxe', aurora ? 'aurora' : tier) || pixelMesh('pickaxe', 'wood') || new THREE.Group();
   g.userData.tier = tier;
   return g;
 }
@@ -1592,49 +1598,10 @@ const SWORD_MAT = {
   'Diamond sword': { blade: 0x7df9ff, edge: 0xe6ffff, fuller: 0x37c8d9, guard: 0x546e7a, grip: 0x37474f, gem: 0xffffff, emissive: 0x0a2e33 },
 };
 function makeSword(name) {
-  const m = SWORD_MAT[name] || SWORD_MAT['Stone sword'];
-  const g = new THREE.Group();
-  const bladeMat = new THREE.MeshLambertMaterial({ color: m.blade, emissive: m.emissive });
-  const edgeMat = new THREE.MeshLambertMaterial({ color: m.edge, emissive: m.emissive });
-  const fullerMat = new THREE.MeshLambertMaterial({ color: m.fuller, emissive: m.emissive });
-  // blade: 3 stacked sections tapering to a 4-sided point
-  const sections = [[0.115, 0.30, 0.30], [0.100, 0.28, 0.585], [0.082, 0.24, 0.845]];
-  for (const [w, h, y] of sections) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.034), bladeMat);
-    b.position.set(0, y, 0); g.add(b);
-    for (const sx of [-1, 1]) { // bright cutting edges
-      const e = new THREE.Mesh(new THREE.BoxGeometry(0.016, h, 0.040), edgeMat);
-      e.position.set(sx * (w / 2 - 0.008), y, 0); g.add(e);
-    }
-    for (const sz of [-1, 1]) { // fuller groove, both faces
-      const f = new THREE.Mesh(new THREE.BoxGeometry(0.026, h * 0.94, 0.006), fullerMat);
-      f.position.set(0, y, sz * 0.019); g.add(f);
-    }
-  }
-  const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.002, 0.058, 0.17, 4), edgeMat);
-  tip.position.set(0, 1.045, 0); tip.rotation.y = Math.PI / 4; tip.scale.z = 0.42; g.add(tip);
-  // crossguard: bar, angled quillon tips, centre gem both faces
-  g.add(box(0.34, 0.055, 0.075, m.guard, 0, 0.135, 0));
-  for (const sx of [-1, 1]) {
-    const q = box(0.07, 0.10, 0.07, m.guard, sx * 0.185, 0.165, 0);
-    q.rotation.z = -sx * 0.5; g.add(q);
-  }
-  for (const sz of [-1, 1]) {
-    const gem = box(0.055, 0.055, 0.02, m.gem, 0, 0.135, sz * 0.045);
-    gem.rotation.z = Math.PI / 4; g.add(gem);
-  }
-  // wrapped grip + pommel (grip centre = origin, fist wraps here)
-  g.add(box(0.062, 0.24, 0.062, m.grip, 0, -0.01, 0));
-  [-0.09, -0.03, 0.03, 0.09].forEach((y, i) => {
-    const wrap = box(0.074, 0.032, 0.074, i % 2 ? m.guard : m.fuller, 0, y, 0);
-    wrap.rotation.y = i % 2 ? 0.4 : -0.4; g.add(wrap);
-  });
-  const pommel = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.045, 8),
-    new THREE.MeshLambertMaterial({ color: m.guard, emissive: m.emissive }));
-  pommel.position.set(0, -0.155, 0); g.add(pommel);
-  const pgem = box(0.04, 0.04, 0.04, m.gem, 0, -0.19, 0);
-  pgem.rotation.set(0.6, 0.6, 0); g.add(pgem);
-  return g;
+  // fun7l: the sword is the pixel model now (L.pixelModel 'sword') —
+  // a chunky stepped blade, not the old smooth tapered sections.
+  // SWORD_MAT above stays as the tier palette record for HUD/tests.
+  return pixelMesh('sword', name) || pixelMesh('sword', 'Stone sword') || new THREE.Group();
 }
 function makeCharacter(skinId, toolTier, appearance='default') {
   const base = Object.hasOwn(SKINS,skinId)?SKINS[skinId]:SKINS.default;
@@ -1676,11 +1643,11 @@ function makeCharacter(skinId, toolTier, appearance='default') {
   if (toolTier && toolTier !== 'hand') {
     const pick = makePickaxe(toolTier);
     pick.scale.setScalar(L.PICK_SCALE_TP); // mech-fix-v1 handheld scale 0.85
-    // Grip origin = fist centre, wrapped-handle centre on the origin:
-    // the handle passes through the fist at every swing phase.
+    // fun7l: the pixel model's origin IS its grip point (the fist
+    // wraps the handle there), so no extra offset — the old smooth
+    // model needed -0.22 to pull its base-origin handle into the fist.
     grip = new THREE.Group();
     grip.position.set(0, L.GRIP_Y, 0.02);
-    pick.position.y = -0.22 * pick.scale.y; // handle through fist, grip lower third
     grip.add(pick); // rigid in fist: poseTool sets fixed handheld rotation
     armR.add(grip);
   }
@@ -2421,6 +2388,15 @@ function formMesh(id, fit) {
    space. Ground pickups and placed blocks keep using formMesh — the
    detail exists only in a hand (FP viewmodel, hero, peers). */
 function heldFormMesh(id, fit) {
+  /* fun7l: the Stick's hand model is the pixel drawing (a diagonal
+     wand with grip wraps) instead of its plain form rod — the ground
+     pickup keeps the form, the hand gets the chunk. The pixel sprite
+     is 1.06 world units tall natively; fit scales it like a form. */
+  const pk = L.pixelKindFor(id);
+  if (pk) {
+    const pg = pixelMesh(pk, 'stick', { center: true });
+    if (pg) { pg.scale.setScalar(fit / 1.06); return pg; }
+  }
   const g = formMesh(id, fit);
   if (!g) return null;
   const detail = L.heldDetail(id);
@@ -2489,7 +2465,12 @@ let swingT = 1, swingAmt = 0, swingPeriodCur = 0.42, swingImpact = false;
    faster arm+pickaxe. The hit itself (sound/particles/crack) fires at
    the impact phase (visual peak), never at random. Combat passes its
    0.42s hit cooldown as the period so chop and damage align. */
-function miningSpeedMul(blockId) { return mineBoost() * toolDef().speed * L.outfitBonus(S).mining * L.gearSpeedMul(camp().weapon, blockId); }
+/* fun7l: the tool part of mining speed comes from ONE logic source
+   (L.toolSpeedFor): pickaxe tier x tool class x harvest gate. The
+   rune boost and the outfit mining bonus stay game-side multipliers,
+   and the target label reads the same table via L.mineHint — the HUD
+   can never promise what the swing does not deliver. */
+function miningSpeedMul(blockId) { return mineBoost() * L.outfitBonus(S).mining * L.toolSpeedFor(S.tool, camp().weapon, blockId); }
 function triggerSwing(force, period) {
   if (period) swingPeriodCur = period;
   if (force || swingT >= 0.5) swingT = 0.38; // impact lands almost at once
@@ -2525,12 +2506,14 @@ const TOOL_COLOR = { hand: 0xf2c79b, wood: 0xa9834f, stone: 0x8d8d8d, iron: 0xd8
    (wood brown, stone grey, iron bright), same proportions as iron. */
 const TOOLFP_HEAD = { Wood: 0x9b5b29, Stone: 0x8d8d8d, Iron: 0xc6deec };
 function makeToolFP(name) {
-  const tier = name.split(' ')[0];
-  const head = TOOLFP_HEAD[tier] || TOOLFP_HEAD.Iron;
-  const g = new THREE.Group();
-  g.add(box(.055,.62,.055,0x7a4a26,0,.18,-.11));
-  if (name.endsWith('axe')) g.add(box(.3,.26,.05,head,.12,.44,-.11));
-  else g.add(box(.22,.3,.04,head,0,.58,-.11));
+  // fun7l: FP axe/shovel are the pixel models too (per-tier heads are
+  // palettes in L.pixelModel now; TOOLFP_HEAD above stays as the
+  // tier record). Framing keeps the old builder's placement: slightly
+  // small, low, pushed a touch forward in the viewmodel.
+  const kind = name.endsWith('axe') ? 'axe' : 'shovel';
+  const g = pixelMesh(kind, name) || new THREE.Group();
+  g.scale.setScalar(0.72);
+  g.position.set(0, 0.05, -0.11);
   return g;
 }
 /* fun7k TP helpers for PEER hands (the hero's own loadout() has the
@@ -2538,19 +2521,20 @@ function makeToolFP(name) {
    their weapon models come from here — same proportions, tier heads
    for the axe/shovel family). */
 function makeBowTP() {
-  const a = new THREE.Group();
-  for (let i = -4; i <= 4; i++) a.add(box(.06,.115,.08,0xc58245,0,i*.115,-.018*i*i));
-  a.add(box(.02,.93,.02,0xffefda,0,0,-.29), box(.03,.03,.87,0xeeeeee,0,0,.12));
-  return a;
+  // fun7l: TP/peer bow = the pixel model (limb arc + string + nocked
+  // arrow in one drawing). The FP bow keeps its own build in
+  // buildHeld — its string/arrow are separate meshes the draw
+  // animation moves, which a single merged drawing cannot do.
+  const g = pixelMesh('bow', 'Longbow') || new THREE.Group();
+  g.scale.setScalar(0.9);
+  return g;
 }
 function makeGearToolTP(name) {
-  const tier = name.split(' ')[0];
-  const head = TOOLFP_HEAD[tier] || TOOLFP_HEAD.Iron;
-  const a = new THREE.Group();
-  a.add(box(.07,.72,.07,0x7a4a26,0,.22,0));
-  if (name.endsWith('axe')) a.add(box(.34,.3,.06,head,.14,.52,0), box(.1,.2,.07,0x8e94a5,-.05,.52,0));
-  else a.add(box(.26,.34,.05,head,0,.68,0), box(.1,.1,.06,0x8e94a5,0,.5,0));
-  return a;
+  // fun7l: TP/peer axe/shovel = the pixel models, loadout proportions.
+  const kind = name.endsWith('axe') ? 'axe' : 'shovel';
+  const g = pixelMesh(kind, name) || new THREE.Group();
+  g.scale.setScalar(0.8);
+  return g;
 }
 /* fun7k: FP off-hand shield mesh (own boxes, same palette as the TP
    loadout shield: bronze frame, deep-blue field, metal by armour). */
@@ -3223,6 +3207,7 @@ function fun7BreakBlock(hit) {
   refreshHUD(); save(); checkQuests(); referralCheck();
   if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
 }
+let gateToastAt = 0; // fun7l: harvest-gate explanation toast throttle
 function breakBlock(hit) {
   if(room&&raidModel?.visible&&player.pos.distanceTo(raidModel.position)<reach()+1&&aimedAt(raidModel.position))return;
   if(room)return roomEdit(hit.x,hit.y,hit.z,0);
@@ -3249,21 +3234,33 @@ function breakBlock(hit) {
   setB(hit.x, hit.y, hit.z, 0); spawnPop(hit.x+0.5,hit.y+0.5,hit.z+0.5,hit.id);
   burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_COLOR[hit.id] || 0x999999, 26, 3.8);
   sfx.break(matOf(hit.id)); triggerSwing(true); // swing-fix-v1: final chop (flowers too)
-  const drops=oreYield(hit.id); spawnPickup(hit.x+0.5,hit.y+0.6,hit.z+0.5,def.drop||hit.id,drops);
+  /* fun7l: HARVEST GATE — below the ore's pickaxe level the block
+     still breaks (nobody soft-locks) but drops nothing and pays no
+     coins; the toast below says exactly which pickaxe it needed. */
+  const harvest = L.canHarvest(S.tool, hit.id);
+  const drops = harvest ? oreYield(hit.id) : 0;
+  if (harvest) spawnPickup(hit.x+0.5,hit.y+0.6,hit.z+0.5,def.drop||hit.id,drops);
   if ((hit.id === 6 || hit.id === 21 || hit.id === 22) && Math.random() < 0.16) {
     spawnPickup(hit.x+0.5,hit.y+0.8,hit.z+0.5,102,1); toast('🍎 Apple dropped! Tap EAT when hungry');
   }
-  addXp(def.coins ? 4 + def.coins : 1);
+  addXp(harvest && def.coins ? 4 + def.coins : 1);
   S.stats.mined++;
   if (hit.id === 13) S.stats.diamonds++;
   if (hit.id === 12) S.stats.gold++;
   if (hit.id === 5) { S.stats.logs++; first60Event('log'); }
   chainEvent('mine', hit.id);
   if (hit.id === 3 || hit.id === 10) first60Event('stone');
-  if (def.coins) {
+  if (def.coins && harvest) {
     S.coins += def.coins;
     toast((drops===2?'Echo ×2 · ':'')+'+' + def.coins + ' 🪙 ' + def.name + '!');
     if (hit.id === 13 || hit.id === 12) sfx.rare(); else sfx.coin();
+  } else if (def.coins) {
+    // fun7l: a gated ore broke empty — say why, throttled like placeFail
+    const now = performance.now();
+    if (now - gateToastAt > 2500) {
+      gateToastAt = now;
+      toast('⛏️ ' + def.name + ' needs a ' + L.requiredTool(hit.id).name + ' or better — no drop', 2600);
+    }
   }
   refreshHUD(); save(); checkQuests(); referralCheck();
   if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
@@ -7066,6 +7063,23 @@ function step(now) {
   } else {
     breakProgress = 0; breaking = null; crackMesh.visible = false; // progress resets on release/target loss
     if (step._bpPct !== -1) { step._bpPct = -1; $('breakbar').style.display = 'none'; }
+  }
+  // fun7l: target label — the aimed block's name while mining, and
+  // when the pickaxe is below the ore's harvest level, exactly which
+  // pickaxe it needs (L.mineHint: the same table the swing speed and
+  // the drop gate read, so the label can never lie).
+  {
+    const tl = $('targetlabel');
+    if (tl) {
+      if (hit && actionMode === 'mine' && L.BLOCKS[hit.id] && L.BLOCKS[hit.id].hard !== Infinity) {
+        const hint = L.mineHint(S.tool, camp().weapon, hit.id);
+        const txt = hint.gated ? '🔒 ' + hint.name + ' — needs ' + hint.needName + ' or better' : hint.name;
+        if (step._tlTxt !== txt) {
+          step._tlTxt = txt; tl.textContent = txt;
+          tl.classList.toggle('gated', hint.gated); tl.style.display = 'block';
+        }
+      } else if (step._tlTxt) { step._tlTxt = ''; tl.style.display = 'none'; }
+    }
   }
   swingImpact = false; // swing-sync-v1: consumed or dropped, never stale
   if (keys.KeyX) setActionMode('mine');

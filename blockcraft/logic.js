@@ -646,13 +646,17 @@
     state.saveAt = snap.saveAt;
     return true;
   }
+  /* fun7l: every pickaxe tier also carries a harvest LEVEL — the
+     Minecraft-style gate in the tool-ability system below (wood 1,
+     stone 2, gold 2 but the fastest at its level, iron 3, diamond 4).
+     Speeds are the long-standing ones; only the level is new data. */
   const TOOLS = [
-    { id: 'hand',    name: 'Hand',            speed: 1,   icon: '✋' },
-    { id: 'wood',    name: 'Wood Pickaxe',    speed: 2,   icon: '⛏️', craft: { 5: 3 } },
-    { id: 'stone',   name: 'Stone Pickaxe',   speed: 3.2, icon: '⛏️', craft: { 3: 8, 5: 2 } },
-    { id: 'iron',    name: 'Iron Pickaxe',    speed: 5,   icon: '⛏️', craft: { 11: 6, 5: 2 } },
-    { id: 'gold',    name: 'Gold Pickaxe',    speed: 7,   icon: '⛏️', craft: { 12: 6, 5: 2 } },
-    { id: 'diamond', name: 'Diamond Pickaxe', speed: 10,  icon: '💎', craft: { 13: 4, 5: 2 } },
+    { id: 'hand',    name: 'Hand',            speed: 1,   level: 0, icon: '✋' },
+    { id: 'wood',    name: 'Wood Pickaxe',    speed: 2,   level: 1, icon: '⛏️', craft: { 5: 3 } },
+    { id: 'stone',   name: 'Stone Pickaxe',   speed: 3.2, level: 2, icon: '⛏️', craft: { 3: 8, 5: 2 } },
+    { id: 'iron',    name: 'Iron Pickaxe',    speed: 5,   level: 3, icon: '⛏️', craft: { 11: 6, 5: 2 } },
+    { id: 'gold',    name: 'Gold Pickaxe',    speed: 7,   level: 2, icon: '⛏️', craft: { 12: 6, 5: 2 } },
+    { id: 'diamond', name: 'Diamond Pickaxe', speed: 10,  level: 4, icon: '💎', craft: { 13: 4, 5: 2 } },
   ];
 
 
@@ -2539,6 +2543,203 @@
              rot: L3([0.20, -0.42, 0.06], [0.04, -0.10, 0]) };
   }
 
+  /* fun7l (2026-12-30, Mark, with a screenshot of his hero holding the
+     Diamond sword: "Kard nem olyan pixeles mint a Minecraft ban"):
+     PIXEL HELD MODELS. The fun7k hand models were smooth shaded boxes
+     and tapered cylinders — a glossy blade, not the chunky stepped
+     silhouette the reference's items have. The TECHNIQUE is the
+     reference's (a flat pixel drawing extruded thin), but every
+     drawing below is OUR OWN 16x16 design on our own palettes — no
+     external sprite or texture is used anywhere.
+     PIXEL_GRIDS[kind] is rows top->bottom of palette keys;
+     PIXEL_PALETTES[kind][tier] maps keys to colours (the tier system
+     re-skins the same silhouette: a wood sword and a diamond sword
+     share a shape, never a colour). pixelModel() merges each row's
+     runs into boxes in PIXEL units (x right, y up from the grid's
+     bottom-left, depth centred on 0), so game.js builds the mesh once
+     per (kind, tier) and only transforms it per frame — the ghost
+     system's performance rule. grip is the fist point in pixel coords;
+     anchors carry the bow's string column / arrow row for the FP draw
+     build. The world forms, ground pickups and ghost are untouched:
+     this layer only feeds HAND surfaces (FP viewmodel, hero, peers). */
+  const PIXEL_GRIDS = {
+    sword: [
+      '.......EE.......',
+      '.......EBE......',
+      '......EBBE......',
+      '......EBFE......',
+      '......EBFE......',
+      '......EBFE......',
+      '......EBFE......',
+      '......EBFE......',
+      '......EBFE......',
+      '......EBFE......',
+      '.....GGGGGG.....',
+      '.....GGJJGG.....',
+      '.......HH.......',
+      '.......WW.......',
+      '.......HH.......',
+      '......PPPP......',
+    ],
+    pickaxe: [
+      '.....LLLLLL.....',
+      '...LLMMMMMMLL...',
+      '..LMM..CC..MML..',
+      '..MD...CC...DM..',
+      '.MD....HH....DM.',
+      '.D.....HH.....D.',
+      '.......CC.......',
+      '.......HH.......',
+      '.......WW.......',
+      '.......HH.......',
+      '.......WW.......',
+      '.......HH.......',
+      '.......HH.......',
+      '.......WW.......',
+      '.......HH.......',
+      '.......HH.......',
+    ],
+    axe: [
+      '................',
+      '.......MMMMMME..',
+      '.....PPMMMMMME..',
+      '.....PPMMMMMME..',
+      '.......MMMMMME..',
+      '.......MMMMME...',
+      '.......HMMME....',
+      '.......HH.......',
+      '.......HH.......',
+      '.......WW.......',
+      '.......HH.......',
+      '.......HH.......',
+      '.......WW.......',
+      '.......HH.......',
+      '.......HH.......',
+      '.......HH.......',
+    ],
+    shovel: [
+      '.....LMMMMD.....',
+      '.....LMMMMD.....',
+      '.....LMMMMD.....',
+      '......LMMD......',
+      '.......MM.......',
+      '.......CC.......',
+      '.......HH.......',
+      '.......HH.......',
+      '.......WW.......',
+      '.......HH.......',
+      '.......HH.......',
+      '.......WW.......',
+      '.......HH.......',
+      '......GGGG......',
+      '......G..G......',
+      '......GGGG......',
+    ],
+    bow: [
+      '.....WS.........',
+      '....W.S.........',
+      '...W..S.........',
+      '..W...S.........',
+      '..W...S.........',
+      '..W...S.........',
+      '..W...S.........',
+      '..WFFAAAAAAAATT.',
+      '..W...S.........',
+      '..W...S.........',
+      '..W...S.........',
+      '..W...S.........',
+      '..W...S.........',
+      '...W..S.........',
+      '....W.S.........',
+      '.....WS.........',
+    ],
+    stick: [
+      '..............HH',
+      '.............HH.',
+      '............WW..',
+      '...........HH...',
+      '..........HH....',
+      '.........HH.....',
+      '........HH......',
+      '.......WW.......',
+      '......HH........',
+      '.....HH.........',
+      '....HH..........',
+      '...HH...........',
+      '..WW............',
+      '.HH.............',
+      'HH..............',
+      'H...............',
+    ],
+  };
+  const PIXEL_PALETTES = {
+    sword: {
+      'Wood sword':    { E: 0xd9b77c, B: 0xb08954, F: 0x8a6a3e, G: 0x6d4c2f, J: 0xa8874f, H: 0x54381e, W: 0x6d4c2f, P: 0x6d4c2f },
+      'Stone sword':   { E: 0xc9c9c2, B: 0x9a9a96, F: 0x6f6f6a, G: 0x7a5a33, J: 0x8a8a84, H: 0x5d4023, W: 0x7a5a33, P: 0x7a5a33 },
+      'Iron sword':    { E: 0xffffff, B: 0xd7e3ea, F: 0x9fb4c0, G: 0xc9a24d, J: 0x3f7fbf, H: 0x4a3421, W: 0xc9a24d, P: 0xc9a24d },
+      'Crystal sword': { E: 0xc8fff6, B: 0x4fe8dc, F: 0x1fa8a0, G: 0x8a5adf, J: 0xff5fd2, H: 0x3a2a5d, W: 0x8a5adf, P: 0x8a5adf },
+      'Gold sword':    { E: 0xfff3b0, B: 0xffd54f, F: 0xd9a821, G: 0x8a6d1f, J: 0xff7043, H: 0x4a3421, W: 0x8a6d1f, P: 0x8a6d1f },
+      'Diamond sword': { E: 0xe6ffff, B: 0x7df9ff, F: 0x37c8d9, G: 0x546e7a, J: 0xffffff, H: 0x37474f, W: 0x546e7a, P: 0x546e7a },
+    },
+    pickaxe: {
+      wood:    { L: 0xe9aa56, M: 0x9b5b29, D: 0x673c1e, C: 0xb47c41, H: 0x8a5a33, W: 0x5d321a },
+      stone:   { L: 0xbec5ce, M: 0x686b78, D: 0x454954, C: 0x777e89, H: 0x8a5a33, W: 0x51545b },
+      iron:    { L: 0xffffff, M: 0xc3d0db, D: 0x506675, C: 0x75889a, H: 0x8a5a33, W: 0x6a8292 },
+      gold:    { L: 0xffef8c, M: 0xf6b900, D: 0x9d580e, C: 0xffca38, H: 0x8a5a33, W: 0x9d580e },
+      diamond: { L: 0xb5ffff, M: 0x12d8db, D: 0x157c84, C: 0x41ffff, H: 0x8a5a33, W: 0x157c84 },
+      aurora:  { L: 0x63ffe0, M: 0x934aff, D: 0x4a1a7a, C: 0x70309b, H: 0x8a5a33, W: 0x70309b },
+    },
+    axe: {
+      'Wood axe':  { M: 0x9b5b29, E: 0xc98d4e, P: 0x7a4a26, H: 0x7a4a26, W: 0x54381e },
+      'Stone axe': { M: 0x8d8d8d, E: 0xc9c9c2, P: 0x6f6f6a, H: 0x7a4a26, W: 0x54381e },
+      'Iron axe':  { M: 0xc6deec, E: 0xffffff, P: 0x8e94a5, H: 0x7a4a26, W: 0x54381e },
+    },
+    shovel: {
+      'Wood shovel':  { L: 0xc98d4e, M: 0x9b5b29, D: 0x673c1e, C: 0xb47c41, H: 0x7a4a26, W: 0x54381e, G: 0x7a4a26 },
+      'Stone shovel': { L: 0xc9c9c2, M: 0x8d8d8d, D: 0x5a5a5a, C: 0x777e89, H: 0x7a4a26, W: 0x54381e, G: 0x7a4a26 },
+      'Iron shovel':  { L: 0xffffff, M: 0xc6deec, D: 0x8e94a5, C: 0x75889a, H: 0x7a4a26, W: 0x54381e, G: 0x7a4a26 },
+    },
+    bow: { 'Longbow': { W: 0xb87836, S: 0xffe6bc, F: 0xf2f2f2, A: 0xffd989, T: 0xd8d8d8 } },
+    stick: { 'stick': { H: 0xa9743f, W: 0x6d4c2f } },
+  };
+  const PIXEL_GRIPS = { sword: [8, 2], pickaxe: [8, 4], axe: [8, 4], shovel: [8, 5], bow: [2.5, 7.5], stick: [3.5, 4.5] };
+  const PIXEL_DEPTH = 2; // pixels thick — a flat drawing extruded, never a slab
+  const _pixelCache = new Map();
+  function pixelModel(kind, tier, exclude) {
+    const grid = PIXEL_GRIDS[kind];
+    const pal = PIXEL_PALETTES[kind] && PIXEL_PALETTES[kind][tier];
+    if (!grid || !pal) return null;
+    const ex = exclude && exclude.length ? [...exclude].sort().join('') : '';
+    const key = kind + '|' + tier + '|' + ex;
+    if (_pixelCache.has(key)) return _pixelCache.get(key);
+    const skip = new Set(exclude || []);
+    const boxes = [];
+    for (let r = 0; r < 16; r++) {
+      const row = grid[r], y = 15 - r;
+      let c = 0;
+      while (c < 16) {
+        const ch = row[c];
+        if (ch === '.' || skip.has(ch) || pal[ch] == null) { c++; continue; }
+        let c2 = c + 1;
+        while (c2 < 16 && row[c2] === ch) c2++;
+        boxes.push([c, y, c2, y + 1, pal[ch]]);
+        c = c2;
+      }
+    }
+    const model = { kind, tier, w: 16, h: 16, depth: PIXEL_DEPTH,
+                    grip: (PIXEL_GRIPS[kind] || [8, 4]).slice(), boxes,
+                    anchors: kind === 'bow' ? { stringX: 6.5, arrowY: 8.5 } : null };
+    _pixelCache.set(key, model);
+    return model;
+  }
+  /* Which hotbar ITEM ids get a pixel hand model instead of their
+     form boxes: only the Stick — its "form" was a plain rod, and the
+     pixel drawing (a diagonal wand with grip wraps) is the same rod
+     with the reference's chunk. Blocks keep their form (it IS their
+     world shape); gear/pickaxes go through pixelModel by name. */
+  const HELD_PIXEL_ITEMS = { 101: 'stick' };
+  function pixelKindFor(id) { return HELD_PIXEL_ITEMS[id] || null; }
+
   // Local progression: no cash value. UTC date keys prevent duplicate daily claims
   // within the same save; this is intentionally not an authoritative economy.
   const EXPEDITIONS = [
@@ -2851,6 +3052,91 @@
     if (weapon.endsWith('shovel')) return SHOVEL_BLOCKS.includes(blockId) ? m : 1;
     return 1;
   }
+  /* fun7l (2026-12-30, Mark: "Nincsenek a itemeknek képessége jelen
+     pillanatban csak kinezet de kellene keppeseg... Mint a rendes
+     Minecraft"): TOOL ABILITIES + HARVEST LEVELS. Until now a tool was
+     a speed number and a look: any pickaxe mined any ore at full drop.
+     Now, Minecraft-style (compressed to this game's ladder):
+       - every block has a tool CLASS — axe for wood, shovel for
+         dirt/sand/snow, pickaxe for stone and ores; the right tool in
+         hand is fast, the wrong one (or a weapon, or a bare pickaxe on
+         wood) is markedly slower;
+       - ores carry a required pickaxe LEVEL (ORE_REQ): below it the
+         block still breaks — nobody soft-locks — but slowly and with
+         NO drop and NO coins, and the game says why (the target label
+         names the needed pickaxe before, a toast explains after).
+     toolSpeedFor() is the SINGLE source for the tool part of mining
+     speed: game.js miningSpeedMul is rune-boost x outfit x this, and
+     the target label reads mineHint() from the same table, so the HUD
+     can never promise a speed or a gate the swing does not deliver.
+     The pickaxe ladder stays craftable in order: wood pick (3 logs)
+     -> stone (coal drops at level 1) -> iron pick is crafted FROM
+     iron ore blocks, which the stone pick (level 2) harvests -> gold
+     and diamond ore open at level 3 (iron) -> diamond pick (level 4)
+     from diamond ore blocks. Gold is level 2 like stone but speed 7:
+     the fastest at its level, exactly the reference's trade-off. */
+  const ORE_REQ = { 10: 1, 11: 2, 12: 3, 13: 3, 20: 2 };
+  const TOOL_CLASS_AXE = new Set([...AXE_BLOCKS, 24, 148, 152,
+    131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143,
+    144, 145, 146, 147, 149, 150, 151]);
+  function toolLevel(toolId) {
+    const t = TOOLS.find(t => t.id === toolId);
+    return t ? t.level : 0;
+  }
+  function pickSpeed(toolId) {
+    const t = TOOLS.find(t => t.id === toolId);
+    return t ? t.speed : 1;
+  }
+  function blockToolClass(blockId) {
+    const def = BLOCKS[blockId];
+    if (!def || def.hard === Infinity) return 'none';
+    const sm = slabMatOf(blockId), tm = stairMatOf(blockId);
+    if (sm >= 0) return sm === 0 ? 'axe' : 'pick';
+    if (tm >= 0) return tm === 0 ? 'axe' : 'pick';
+    if (TOOL_CLASS_AXE.has(blockId)) return 'axe';
+    if (SHOVEL_BLOCKS.includes(blockId)) return 'shovel';
+    return 'pick';
+  }
+  function canHarvest(toolId, blockId) {
+    const req = ORE_REQ[blockId];
+    return req == null || toolLevel(toolId) >= req;
+  }
+  function requiredTool(blockId) {
+    const req = ORE_REQ[blockId];
+    if (req == null) return null;
+    const t = TOOLS.find(t => t.level >= req && t.id !== 'hand');
+    return t ? { level: req, name: t.name } : { level: req, name: 'Pickaxe' };
+  }
+  function toolSpeedFor(toolId, weapon, blockId) {
+    const pick = pickSpeed(toolId);
+    const def = BLOCKS[blockId];
+    if (!def) return pick;
+    if (def.hard === Infinity) return 0;
+    const cls = blockToolClass(blockId);
+    const isAxe = typeof weapon === 'string' && weapon.endsWith('axe');
+    const isShovel = typeof weapon === 'string' && weapon.endsWith('shovel');
+    const gearMul = (isAxe || isShovel) ? (GEAR_SPEED[weapon] || 1) : 1;
+    let s;
+    if (cls === 'axe') {
+      s = isAxe ? pick * gearMul : (weapon ? 0.8 : Math.max(1, pick * 0.25));
+    } else if (cls === 'shovel') {
+      s = isShovel ? pick * gearMul : (weapon ? 0.8 : Math.max(1, pick * 0.3));
+    } else { // 'pick'
+      s = (isAxe || isShovel) ? pick * 0.35 : (weapon ? pick * 0.5 : pick);
+      if (!canHarvest(toolId, blockId)) s *= 0.3; // below the gate: a slow, dropless grind
+    }
+    return s;
+  }
+  function mineHint(toolId, weapon, blockId) {
+    const def = BLOCKS[blockId];
+    if (!def) return null;
+    const cls = blockToolClass(blockId);
+    const gated = !canHarvest(toolId, blockId);
+    const need = gated ? requiredTool(blockId) : null;
+    return { id: blockId, name: def.name, cls, gated,
+             needLevel: need ? need.level : 0, needName: need ? need.name : '',
+             speed: toolSpeedFor(toolId, weapon, blockId) };
+  }
   function gearDamage(weapon) { const g = GEAR.find(x => x.id === weapon); return g && g.damage ? g.damage : 1; }
   function armourReduction(tier) { return Math.min(3, Math.max(0, tier || 0)) * 0.16; }
   /* fun2 (2026-12-27, Mark: "tegyük sokkal funabbá"): named armour
@@ -3125,6 +3411,8 @@
            borderGet, voidTarget, groundTopY, pitRim, inPit,
            MOB_LOCO, angDiffTo, makeMobBody, mobStep, separationForce,
            swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir, HELD_CATEGORIES, heldCategory, heldPose, heldDetail, fpGearPose, bowDrawPose, eatPose, shieldPose,
+           ORE_REQ, toolLevel, pickSpeed, blockToolClass, canHarvest, requiredTool, toolSpeedFor, mineHint,
+           PIXEL_GRIDS, PIXEL_PALETTES, PIXEL_DEPTH, pixelModel, HELD_PIXEL_ITEMS, pixelKindFor,
            EYE_H, SNEAK_H, SNEAK_EYE_H, STEP_H, REACH, FOV_DEG, NEAR_PLANE, TP_CAM_DIST, WALK_SPEED, SPRINT_SPEED, SNEAK_SPEED, GRAVITY, JUMP_APEX, JUMP_VEL, fovForAspect, defaultState,
            shapeBoxes, cellTopY, FUN7_MATS, slabId, slabMatOf, stairId, stairMatOf, stairDirOf, doorInfo, doorBase, doorToggleId, gateInfo, gateToggleId, isLadderId, onLadder, cleanChestInv, cleanSignText, cleanMeta, metaBeats, chestTransfer, slabTopForHit, stairDirFor, doorBaseForFacing, gateBaseForHit, ladderIdForHit, bedHeadDelta, dropOne, pickupResting, DROP_REST_S, DROP_REST_DIST, ITEM_FORMS, itemForm, itemIcon, invSnapshot, applyInvSnapshot, TRADERS, traderDef, traderLevel, ensureTrader, traderOffers, doTrade, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
