@@ -121,9 +121,9 @@ ok(gameSrc.includes("g.effect+durTxt+'<br>Needs '"), 'the gear card still render
 ok(gameSrc.includes('${offer.desc}'), 'shop cards still render their descriptions');
 
 // ============ 7. cache-bust =======================================
-ok(indexSrc.includes('logic.js?v=fun7r') && indexSrc.includes('game.js?v=fun7r') &&
-   indexSrc.includes('itemicons.js?v=fun7r') && indexSrc.includes('turbo.css?v=fun7r'),
+ok(indexSrc.includes('logic.js?v=fun7s') && indexSrc.includes('game.js?v=fun7s') &&
+   indexSrc.includes('itemicons.js?v=fun7s') && indexSrc.includes('turbo.css?v=fun7s'),
    'index.html cache-bust is fun7r');
-ok(sheetSrc.includes('logic.js?v=fun7r'), 'icon-sheet cache-bust is fun7r');
+ok(sheetSrc.includes('logic.js?v=fun7s'), 'icon-sheet cache-bust is fun7r');
 
 console.log('fun7q: ' + n + ' assertions passed');

@@ -70,10 +70,10 @@
  #toast{top:calc(env(safe-area-inset-top,0px) + 252px)}
  #banner{top:calc(env(safe-area-inset-top,0px) + 290px)}
  #joy{width:100px;height:100px;left:12px}
- .abtns{grid-template-columns:64px 64px;gap:6px}
+ .abtns{grid-template-columns:64px 64px;gap:10px}
  #btn-jump,#btn-break{width:64px;height:64px;border-radius:18px}
  #btn-jump::after,#btn-break::after{inset:-5px}
- #btn-place{width:134px;height:43px}
+ #btn-place{width:64px;height:43px}/* fun7s: PLACE is one column wide now (was 134px spanning both), diagonally clear of MINE */
  .abtn{width:47px;height:47px}.abtn .ic{width:21px;height:21px}
 }
 @media(max-height:500px){

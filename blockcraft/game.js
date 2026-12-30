@@ -850,7 +850,7 @@ function setCareful(active){
  careful=!!active&&!player.fly;
  const btn=$('btn-careful');
  btn.setAttribute('aria-pressed',String(careful));
- btn.textContent=careful?'✓ SNEAK':'SNEAK';
+ btn.classList.toggle('on',careful); // fun7s: icon-only button — the active state is the .on / aria-pressed styling, no text label any more
  if(careful)sprinting=false;
 }
 function shieldReady(){return !!camp().shield||camp().armor>=3}
@@ -3122,7 +3122,9 @@ function setGhost(cells, ok) {
 function hideGhost() { placeGhost.visible = false; }
 let placeFlashUntil = 0, placeToastAt = 0;
 let breaking = null, breakProgress = 0, breakHeld = false;
-let mineLatch = false; // fun7r: after a block breaks, mining stays latched off until MINE is released and pressed again (L.mineLatchStep)
+/* fun7s: NO mine latch (the fun7r one-press-one-block latch was
+   reverted at Mark's word, 2026-12-30 23:42 — a held MINE mines
+   continuously again, exactly as before fun7r). */
 function lookDir() {
   return new THREE.Vector3(
     -Math.sin(player.yaw) * Math.cos(player.pitch),
@@ -3769,7 +3771,6 @@ function releaseInputs() {
   Object.keys(keys).forEach(k => keys[k] = false);
   joyId = null; joyVec = {x:0,y:0}; knob.style.transform = 'translate(-50%, -50%)';
   sprinting = breakHeld = placeHeld = jumpHeld = flyUpHeld = flyDownHeld = false;
-  mineLatch = false; // fun7r: a dropped input re-arms mining
   jumpBufferUntil = 0; lookPointers.clear(); joyTap.reset();
 }
 addEventListener('blur', releaseInputs);
@@ -7332,14 +7333,13 @@ function step(now) {
   } else hideGhost();
   const wantBreak = actionMode === 'mine' && (breakHeld || keys.KeyX);
   const attacking=camp().weapon&&mobInReach(); // perf-fix-v1: no array spread / Vector3 alloc per frame
-  let brokeNow = false; // fun7r: set when a block breaks this frame (feeds the mine latch below)
   /* fun7r: another player's OWNED chest cannot be mined at all —
      its contents are protected; the way in is opening it (the
      level-scaled robbery rules), not smashing it. Unclaimed and
      own chests mine exactly as before (contents spill, fun7). */
   const protectedChest = !!(hit && hit.id === 148 &&
     L.chestAccess(fun7MetaGet(hit.x, hit.y, hit.z), mpMyId, levelNow(), Date.now()).protectedChest);
-  if (wantBreak && hit&&!attacking && !mineLatch) {
+  if (wantBreak && hit&&!attacking) {
     const key = hit.x + ',' + hit.y + ',' + hit.z;
     if (breaking !== key) { breaking = key; breakProgress = 0; triggerSwing(true, L.swingPeriod(miningSpeedMul())); }
     const def = L.BLOCKS[hit.id];
@@ -7366,16 +7366,15 @@ function step(now) {
         $('breakbar').style.display = 'block';
         $('breakfill').style.width = bpPct + '%';
       }
-      if (breakProgress >= 1) { breakBlock(hit); brokeNow = true; breakProgress = 0; breaking = null; crackMesh.visible = false; }
+      if (breakProgress >= 1) { breakBlock(hit); breakProgress = 0; breaking = null; crackMesh.visible = false; }
     }
   } else {
     breakProgress = 0; breaking = null; crackMesh.visible = false; // progress resets on release/target loss
     if (step._bpPct !== -1) { step._bpPct = -1; $('breakbar').style.display = 'none'; }
   }
-  /* fun7r: ONE PRESS, ONE BLOCK — if a block broke while MINE is
-     still held, the latch now blocks any new crack until the input
-     is released and pressed again (L.mineLatchStep is the rule). */
-  mineLatch = L.mineLatchStep(mineLatch, wantBreak, brokeNow);
+  /* fun7s: continuous mining — while MINE stays held, the next
+     targeted block starts cracking on the very next frame after a
+     break (the fun7p behaviour; the fun7r latch is gone). */
   /* fun7q: NO target label. The fun7l/fun7p aiming label (block
      name + drop condition) is gone — Mark (2026-12-30 23:03):
      "ne írja, hogy mi micsoda folyamatosan, csak a kraftnál írja

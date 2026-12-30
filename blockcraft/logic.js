@@ -3295,22 +3295,12 @@
              needLevel: need ? need.level : 0, needName: need ? need.name : '',
              speed: toolSpeedFor(toolId, weapon, blockId) };
   }
-  /* fun7r (Mark 2026-12-30 23:19): ONE PRESS, ONE BLOCK. He tried to
-     remove a single misplaced block and the held MINE button chained
-     straight into the block behind it, wrecking his build. The rule:
-     when a block breaks, mining latches OFF until the mine input is
-     fully released and pressed again. Pure step function so the
-     frame loop and the tests drive the same rule:
-       input released            -> latch clears (re-armed)
-       a block broke this frame  -> latch sets (while still held)
-       otherwise                 -> latch keeps its state
-     The crack WITHIN one block is untouched (progress, stages, wear
-     per break all as before); mob combat does not pass through here
-     at all — the latch only gates block cracking. */
-  function mineLatchStep(latch, inputHeld, broke) {
-    if (!inputHeld) return false;
-    return broke ? true : !!latch;
-  }
+  /* fun7s (Mark 2026-12-30 23:42): the fun7r one-press-one-block
+     mine latch (mineLatchStep) is REMOVED at his word — "inkább
+     maradjon a régi": a held MINE button mines continuously from
+     block to block again, exactly the pre-fun7r (fun7p) behaviour.
+     There is deliberately no latch rule left in logic; the frame
+     loop cracks whatever is targeted for as long as MINE is held. */
   /* fun7p (Mark 2026-12-30 19:19-19:23, three decisions in one
      thread): (1) a crafted tool must NOT vanish when the next one is
      crafted — the old craft button overwrote S.tool, so his Diamond
@@ -3784,7 +3774,7 @@
            borderGet, voidTarget, groundTopY, pitRim, inPit,
            MOB_LOCO, angDiffTo, makeMobBody, mobStep, separationForce,
            swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir, HELD_CATEGORIES, heldCategory, heldPose, heldDetail, fpGearPose, bowDrawPose, eatPose, shieldPose,
-           ORE_REQ, toolLevel, pickSpeed, blockToolClass, canHarvest, requiredTool, toolSpeedFor, mineHint, dropFor, mineLatchStep,
+           ORE_REQ, toolLevel, pickSpeed, blockToolClass, canHarvest, requiredTool, toolSpeedFor, mineHint, dropFor,
            PICK_DURABILITY, GEAR_DURABILITY, pickDurability, gearDurability, ensureDurability, ownsPick, ownPick, ownGear, bestOwnedPick, durabilityFrac, mineWear, strikeWear, applyWear,
            PIXEL_GRIDS, PIXEL_PALETTES, PIXEL_DEPTH, PIXEL_DEPTHS, pixelModel, HELD_PIXEL_ITEMS, pixelKindFor,
            EYE_H, SNEAK_H, SNEAK_EYE_H, STEP_H, REACH, FOV_DEG, NEAR_PLANE, TP_CAM_DIST, WALK_SPEED, SPRINT_SPEED, SNEAK_SPEED, GRAVITY, JUMP_APEX, JUMP_VEL, fovForAspect, defaultState,

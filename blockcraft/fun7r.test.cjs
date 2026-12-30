@@ -2,8 +2,9 @@
 //  (1) "az ajtó irreálisan kicsi" — the door now fills its 1x2
 //      opening with a realistic 0.19 panel, and the OPEN door is a
 //      full-length panel on the hinge edge instead of a 0.56 stub.
-//  (2) One press, one block: a held MINE button no longer chains
-//      into the block behind the one that just broke (L.mineLatchStep).
+//  (2) One press, one block (L.mineLatchStep) — SHIPPED here, then
+//      REVERTED in fun7s at Mark's word the same evening; section 2
+//      below now pins the latch's absence instead.
 //  (3) Chest system: placed chests have an owner; other players can
 //      rob a level-scaled share (level x 5 items) per robbery, then
 //      a 4-hour cooldown locks the chest; the owner gets an optional
@@ -64,43 +65,17 @@ for (const id of [131, 140]) {
     'door placement still fills exactly the two opening cells (got ' + JSON.stringify(plan.cells) + ')');
 }
 
-/* ---------- 2. one press, one block -------------------------------- */
-// pure rule: latch sets on the break frame, holds while pressed, clears on release
-{
-  let latch = false;
-  latch = L.mineLatchStep(latch, true, false); ok(latch === false, 'latch: cracking in progress does not latch');
-  latch = L.mineLatchStep(latch, true, true);  ok(latch === true,  'latch: the break frame latches mining off');
-  latch = L.mineLatchStep(latch, true, false); ok(latch === true,  'latch: still held after the break stays latched');
-  latch = L.mineLatchStep(latch, true, false); ok(latch === true,  'latch: held frames never re-arm');
-  latch = L.mineLatchStep(latch, false, false); ok(latch === false, 'latch: releasing the button re-arms');
-  latch = L.mineLatchStep(latch, true, false); ok(latch === false, 'latch: a fresh press mines again');
-  ok(L.mineLatchStep(true, false, true) === false, 'latch: release wins even on a break frame');
-}
-// full scenario through the same rule the frame loop runs: two blocks
-// in a row, MINE held down the whole time -> exactly ONE breaks; the
-// block behind it stays whole; release + press -> the second breaks.
-{
-  const blocks = ['A', 'B']; const broken = [];
-  let latch = false, progress = 0;
-  function frame(held) {
-    let broke = false;
-    if (held && !latch && blocks.length) {
-      progress += 0.34; // ~3 frames per block, like a fast pick
-      if (progress >= 1) { broken.push(blocks.shift()); progress = 0; broke = true; }
-    } else progress = 0;
-    latch = L.mineLatchStep(latch, held, broke);
-  }
-  for (let i = 0; i < 30; i++) frame(true);            // MINE held for 30 frames
-  eq(broken, ['A'], 'held MINE breaks exactly ONE block; the block behind it is untouched');
-  for (let i = 0; i < 5; i++) frame(false);           // release
-  for (let i = 0; i < 30; i++) frame(true);           // press again
-  eq(broken, ['A', 'B'], 'after release + a fresh press, the next block mines normally');
-}
-// game.js wiring pins
-ok(gameSrc.includes('let mineLatch = false'), 'game.js declares the mine latch');
-ok(gameSrc.includes('!mineLatch'), 'game.js: the crack block is gated by the latch');
-ok(gameSrc.includes('brokeNow = true'), 'game.js: the break frame reports into the latch');
-ok(gameSrc.includes('mineLatch = L.mineLatchStep(mineLatch, wantBreak, brokeNow)'), 'game.js steps the latch through the logic rule every frame');
+/* ---------- 2. mining latch: INTRODUCED here, REVERTED in fun7s ------
+   fun7r shipped one-press-one-block (L.mineLatchStep). Mark played it
+   the same evening and rejected it (2026-12-30 23:42): "inkább
+   maradjon a régi" — the per-block clicking was worse than the
+   accidental chaining. fun7s removed the latch completely; these
+   pins now lock in its ABSENCE (the full behaviour proof lives in
+   fun7s.test.cjs). */
+ok(typeof L.mineLatchStep === 'undefined', 'fun7s: L.mineLatchStep no longer exists in logic');
+ok(!gameSrc.includes('mineLatch'), 'fun7s: game.js carries no mine latch at all');
+ok(!gameSrc.includes('brokeNow'), 'fun7s: game.js carries no latch break-frame plumbing');
+ok(gameSrc.includes('if (wantBreak && hit&&!attacking) {'), 'fun7s: the crack block is gated only by wantBreak/hit/attacking, as before fun7r');
 
 /* ---------- 3. chests: ownership, robbery, cooldown, marker -------- */
 const ME = 'gme111', OTHER = 'gother22', NOW = 1798200000000;
@@ -193,9 +168,9 @@ ok(indexSrc.includes('id="chestmark"'), 'index.html carries the chest marker HUD
 ok(gameSrc.includes('function updateChestMark()') && gameSrc.includes('L.nearestOwnChest'), 'game.js updates the marker from the logic helper');
 ok(gameSrc.includes('S.chestMark !== false'), 'game.js: the marker defaults ON and is toggleable');
 // cache-bust
-ok(indexSrc.includes('logic.js?v=fun7r') && indexSrc.includes('game.js?v=fun7r') &&
-   indexSrc.includes('itemicons.js?v=fun7r') && indexSrc.includes('turbo.css?v=fun7r'),
+ok(indexSrc.includes('logic.js?v=fun7s') && indexSrc.includes('game.js?v=fun7s') &&
+   indexSrc.includes('itemicons.js?v=fun7s') && indexSrc.includes('turbo.css?v=fun7s'),
    'index.html cache-bust is fun7r');
-ok(sheetSrc.includes('logic.js?v=fun7r'), 'icon-sheet cache-bust is fun7r');
+ok(sheetSrc.includes('logic.js?v=fun7s'), 'icon-sheet cache-bust is fun7r');
 
 console.log('fun7r: ' + n + ' assertions passed');

@@ -110,13 +110,13 @@ canvas{display:block;touch-action:none}
 #joy{width:112px;height:112px;bottom:calc(env(safe-area-inset-bottom,0px) + 112px);background:rgba(13,20,38,.28)}
 #joyknob{width:50px;height:50px;background:rgba(255,255,255,.62);border:2px solid rgba(255,255,255,.75)}
 .controls{position:fixed;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 100px);z-index:11;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
-.abtns{position:static;display:grid;grid-template-columns:78px 78px;gap:8px;grid-template-areas:"eat fly" "place place" "jump mine"}
+.abtns{position:static;display:grid;grid-template-columns:78px 78px;gap:12px;grid-template-areas:"eat fly" "place ." "jump mine"}/* fun7s: PLACE sits over the JUMP column only, diagonally away from MINE, and the grid gap grows 8px -> 12px (Mark: the two buttons blended together and he kept hitting the wrong one) */
 .abtn{width:56px;height:56px;justify-self:center;border-radius:17px;border:1.5px solid rgba(255,255,255,.4);background:rgba(13,20,38,.58);box-shadow:0 3px 10px rgba(0,0,0,.28);position:relative;touch-action:none}
 .abtn .ic{width:25px;height:25px}
 .abtn small{font-size:8.5px;letter-spacing:.7px;margin-top:2px}
 .abtn .badge{position:absolute;top:-5px;right:-5px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#ff7043;color:#fff;font-size:11px;font-weight:900;display:grid;place-items:center;border:2px solid #fff}
 #btn-eat{grid-area:eat}#btn-fly{grid-area:fly}
-#btn-place{grid-area:place;width:164px;height:48px;flex-direction:row;gap:7px}
+#btn-place{grid-area:place;width:78px;height:48px;flex-direction:row;gap:5px}
 #btn-jump{grid-area:jump}#btn-break{grid-area:mine}
 #btn-jump,#btn-break{width:78px;height:78px;border-radius:22px;border-width:2px}
 #btn-jump .ic,#btn-break .ic{width:34px;height:34px}
@@ -151,7 +151,7 @@ canvas{display:block;touch-action:none}
 .controls{z-index:29}
 #joy{z-index:29}
 #toast{pointer-events:none}
-#btn-jump::after,#btn-break::after{content:'';position:absolute;inset:-6px -12px -12px -12px;border-radius:26px}/* fun7j: top extension capped at 6px — the PLACE row sits 8px above JUMP/MINE, so the old 12px reach overlapped PLACE's lower strip and a low PLACE tap could land on JUMP instead */
+#btn-jump::after,#btn-break::after{content:'';position:absolute;inset:-6px -12px -12px -12px;border-radius:26px}/* fun7j: top extension capped at 6px — the PLACE row sits above JUMP/MINE, so the old 12px reach overlapped PLACE's lower strip and a low PLACE tap could land on JUMP instead. fun7s: the row gap is 12px now and PLACE sits over the JUMP column only, so the 6px reach stops well short of it. */
 #breakbar{pointer-events:none}
 .controls,.controls button,#joy{pointer-events:auto}
 #btn-jump.jumpflash{background:#ffd54f!important;color:#263238!important;transform:scale(1.08);box-shadow:0 0 24px #ffd54f}
@@ -159,7 +159,7 @@ canvas{display:block;touch-action:none}
 #underwater{position:fixed;inset:0;z-index:8;pointer-events:none;display:none;background:linear-gradient(180deg,rgba(10,80,180,.42),rgba(4,40,120,.55))}
 #airbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 196px);z-index:26;pointer-events:none;font-size:15px;letter-spacing:2px;text-shadow:0 1px 4px #000;display:none}
 </style>
-<link rel="stylesheet" href="./turbo.css?v=fun7r">
+<link rel="stylesheet" href="./turbo.css?v=fun7s">
 <style>
 #btn-quests.yuletide{box-shadow:0 0 0 2px #ffd26b inset;background:#872741;color:#ffefb3}
 .sheet .winter-card{border:2px solid #edc372;background:radial-gradient(ellipse at 92% 0%,#8f2441,transparent 42%),linear-gradient(150deg,#134f48,#0a2731);padding:16px}
@@ -170,7 +170,16 @@ canvas{display:block;touch-action:none}
 .sheet .winter-link{background:#832442;color:#fff4d5;border:1px solid #eac578;margin:0 0 10px}
 </style>
 <style>
-#btn-careful{position:fixed;left:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 234px);z-index:29;min-width:94px;min-height:44px;background:#10282de6;color:white;font:800 12px system-ui;letter-spacing:1px;border:1px solid #96c8c0;border-radius:16px;touch-action:none}
+/* fun7s: SNEAK is a small icon-only button (52x52, was a 94x44 text
+   pill) showing a crouching figure, and DROP moved to its side —
+   the two sit together in one left-side cluster above the joystick. */
+#sneakrow{position:fixed;left:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 234px);z-index:29;display:flex;gap:10px;align-items:center}
+#btn-careful{width:52px;height:52px;padding:0;display:grid;place-items:center;background:#10282de6;color:white;border:1px solid #96c8c0;border-radius:16px;touch-action:none;cursor:pointer}
+#btn-careful .ic{width:27px;height:27px}
+#btn-careful.on{border-color:#d7ffa2;box-shadow:0 0 10px rgba(215,255,162,.55)}
+#sneakrow #btn-drop{width:52px;height:52px;border-radius:16px}
+#sneakrow #btn-drop span{font-size:19px;line-height:1}
+#sneakrow #btn-drop small{font-size:8px}
 #btn-unstuck{display:none;position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 300px);z-index:30;min-width:110px;min-height:48px;background:#b71c1ce6;color:#fff;font:800 13px system-ui;letter-spacing:1px;border:2px solid #ffcdd2;border-radius:16px;touch-action:none;box-shadow:0 4px 14px rgba(0,0,0,.4)}
 #btn-unstuck.show{display:block}
 .fun7row{display:flex;gap:8px}
@@ -179,7 +188,7 @@ canvas{display:block;touch-action:none}
 #sheet-fun7 input{color:#10222b;background:#fff;border:2px solid rgba(255,255,255,.35)}
 #sheet-fun7 h3{margin:4px 0 8px}
 #btn-careful[aria-pressed=true]{background:#d7ffa2;color:#123629}
-@media(max-height:540px){#btn-careful{bottom:calc(env(safe-area-inset-bottom,0px) + 180px)}}
+@media(max-height:540px){#sneakrow{bottom:calc(env(safe-area-inset-bottom,0px) + 180px)}}
 </style>
 </head>
 <body>
@@ -199,6 +208,7 @@ canvas{display:block;touch-action:none}
 <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6"/></symbol>
 <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v13M6 13l6 6 6-6"/></symbol>
 <symbol id="i-brick" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 12h18M9 6v6M15 12v6M15 6v6M9 12v6"/></symbol>
+<symbol id="i-crouch" viewBox="0 0 24 24"><circle cx="13" cy="4.4" r="2.3"/><path d="M12.4 7.2 9.8 12.6M9.8 12.6l4.4 2.8-.4 5M9.8 12.6l-3.2 3.2.8 4.6M11.2 9.8l3.8 3"/></symbol>
 <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5S4 15.4 4 9.6A4.4 4.4 0 0 1 12 7a4.4 4.4 0 0 1 8 2.6c0 5.8-8 10.9-8 10.9Z"/></symbol>
 <symbol id="i-food" viewBox="0 0 24 24"><path d="M15.5 4.5a5 5 0 1 1-6.7 6.7L5 15"/><circle cx="5" cy="18" r="2.4"/><path d="M7.2 15.8 9 17.6"/></symbol>
 <symbol id="i-cube" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></symbol>
@@ -237,13 +247,16 @@ canvas{display:block;touch-action:none}
   <div class="dots" id="tut-dots"></div>
   <div class="trow"><button id="tut-skip">Skip</button><button id="tut-next">Next ▶</button></div>
 </div>
-<button type="button" id="btn-careful" aria-pressed="false">SNEAK</button>
+<div id="sneakrow">
+  <button type="button" id="btn-careful" aria-pressed="false" aria-label="Sneak" title="Sneak"><svg class="ic"><use href="#i-crouch"/></svg></button>
+  <button class="abtn" id="btn-drop"><span>🫳</span><small>DROP</small></button>
+</div>
 <button type="button" id="btn-unstuck">🛟 UNSTUCK</button>
 <div id="joy"><div id="joyknob"></div></div>
 <div class="controls">
   <div class="fun7row">
     <button class="abtn" id="btn-use" style="display:none"><span>🚪</span><small>USE</small></button>
-    <button class="abtn" id="btn-drop"><span>🫳</span><small>DROP</small></button>
+    <!-- fun7s: DROP moved out of this row to the SNEAK side (#sneakrow, left) at Mark's word -->
   </div>
   <div class="flybtns" id="flybtns">
     <button class="flybtn" id="btn-fly-down"><svg class="ic"><use href="#i-down"/></svg><small>DOWN</small></button>
@@ -294,9 +307,9 @@ canvas{display:block;touch-action:none}
   <div class="sub" id="winter-hint" style="font-size:12px">Hammer → Fishing · Craft a rod and catch fish by the shore</div>
 </div>
 <audio id="soundtrack-player" preload="none" hidden></audio>
-<script src="./logic.js?v=fun7r"></script>
-<script src="./itemicons.js?v=fun7r"></script>
+<script src="./logic.js?v=fun7s"></script>
+<script src="./itemicons.js?v=fun7s"></script>
 <script src="./music.js"></script>
-<script src="./game.js?v=fun7r"></script>
+<script src="./game.js?v=fun7s"></script>
 </body>
 </html>
