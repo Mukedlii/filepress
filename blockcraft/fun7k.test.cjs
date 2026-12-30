@@ -91,10 +91,10 @@ const near = (a, b, m) => ok(Math.abs(a - b) < 1e-9, m + ' (' + a + ' vs ' + b +
     ok(!!L.fpGearPose(g.id), 'fpGearPose covers gear ' + g.id);
   }
   const sw = L.fpGearPose('Diamond sword');
-  near(sw.scale, 0.78, 'sword FP scale is the tuned 0.78');
+  near(sw.scale, 0.95, 'sword FP scale is the fun7m-tuned 0.95 (was 0.78 in fun7k)');
   near(sw.rot[2], 0.62, 'sword FP diagonal roll');
   const pk = L.fpGearPose('pickaxe');
-  near(pk.scale, 0.60, 'pickaxe FP scale'); near(pk.rot[2], 0.80, 'pickaxe steep diagonal');
+  near(pk.scale, 0.75, 'pickaxe FP scale (fun7m, was 0.60)'); near(pk.rot[2], 0.80, 'pickaxe steep diagonal');
   ok(L.fpGearPose('Longbow').scale === 1, 'bow built in place');
   ok(L.fpGearPose('Nonsense') === null, 'unknown gear -> null');
 }
@@ -165,7 +165,7 @@ const near = (a, b, m) => ok(Math.abs(a - b) < 1e-9, m + ' (' + a + ' vs ' + b +
   ok(gameSrc.includes('if (key === p.heldKey) return;'), 'peer hand swaps only on change (no per-frame rebuild)');
   ok(gameSrc.includes('syncPeerHeld(p); // fun7k'), 'mpTick syncs peer hands');
   ok(gameSrc.includes('makeBowTP()') && gameSrc.includes('makeGearToolTP(p.wpn)'), 'peer weapon models: bow + tier tools');
-  ok(indexSrc.includes('logic.js?v=fun7l') && indexSrc.includes('game.js?v=fun7l'), 'cache-bust is fun7l');
+  ok(indexSrc.includes('logic.js?v=fun7m') && indexSrc.includes('game.js?v=fun7m'), 'cache-bust is fun7l');
 }
 
 // ================= G. real code path: THREE-stub ====================

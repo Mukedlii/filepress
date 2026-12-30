@@ -431,7 +431,7 @@ function loadout(g){
   }else if(c.weapon.endsWith('axe')||c.weapon.endsWith('shovel')){
    a.add(makeGearToolTP(c.weapon)); // fun7l: EVERY tier — a Wood axe used to fall into the sword branch here and wear a stone-sword lookalike on the hero too
   }else{
-   const sw=makeSword(c.weapon);sw.scale.setScalar(.82);a.add(sw); // fun7l: pixel sword
+   const sw=makeSword(c.weapon);sw.scale.setScalar(.95);a.add(sw); // fun7l: pixel sword; fun7m: fuller length in the fist (was .82)
   }
   poseTool(u,0,0);
  }
@@ -1547,8 +1547,13 @@ const PICKAXE_MAT = {
    with {center:true}); +y is up the drawing, depth is the drawing's
    thin extrusion. No cylinders, no tapered smooth parts — every edge
    is a stepped pixel edge, the read Mark asked for. */
+/* fun7m: the pixel sprite renders ~1.22 world units tall (was 1.06
+   in fun7l) — with the bigger FP/TP scales the held item fills the
+   lower-right of the view, reference-style. heldFormMesh divides by
+   the same constant for the stick's fit scaling. */
+const PIXEL_WORLD_H = 1.22;
 function pixelMesh(kind, tier, opts) {
-  const PX = 1.06 / 16; // world units per pixel (sprite ~1.06 tall)
+  const PX = 1.22 / 16; // world units per pixel (= PIXEL_WORLD_H / 16; kept a literal so this builder stays self-contained when tests extract it)
   const EMISSIVE = { 'Crystal sword': 0x0d4a46, 'Diamond sword': 0x0a2e33,
                      'Gold sword': 0x1a1206, 'Iron sword': 0x11161a,
                      diamond: 0x005765, gold: 0x442700, iron: 0x111921, aurora: 0x2a0a4a };
@@ -2391,11 +2396,12 @@ function heldFormMesh(id, fit) {
   /* fun7l: the Stick's hand model is the pixel drawing (a diagonal
      wand with grip wraps) instead of its plain form rod — the ground
      pickup keeps the form, the hand gets the chunk. The pixel sprite
-     is 1.06 world units tall natively; fit scales it like a form. */
+     is PIXEL_WORLD_H world units tall natively; fit scales it like a
+     form. */
   const pk = L.pixelKindFor(id);
   if (pk) {
     const pg = pixelMesh(pk, 'stick', { center: true });
-    if (pg) { pg.scale.setScalar(fit / 1.06); return pg; }
+    if (pg) { pg.scale.setScalar(fit / 1.22); return pg; } // 1.22 = PIXEL_WORLD_H (literal: this builder is extracted standalone by tests)
   }
   const g = formMesh(id, fit);
   if (!g) return null;
@@ -2512,7 +2518,7 @@ function makeToolFP(name) {
   // small, low, pushed a touch forward in the viewmodel.
   const kind = name.endsWith('axe') ? 'axe' : 'shovel';
   const g = pixelMesh(kind, name) || new THREE.Group();
-  g.scale.setScalar(0.72);
+  g.scale.setScalar(0.88); // fun7m: bigger in the fist (was 0.72)
   g.position.set(0, 0.05, -0.11);
   return g;
 }
@@ -2526,14 +2532,14 @@ function makeBowTP() {
   // buildHeld — its string/arrow are separate meshes the draw
   // animation moves, which a single merged drawing cannot do.
   const g = pixelMesh('bow', 'Longbow') || new THREE.Group();
-  g.scale.setScalar(0.9);
+  g.scale.setScalar(1.02); // fun7m: fuller bow on the avatar (was 0.9)
   return g;
 }
 function makeGearToolTP(name) {
   // fun7l: TP/peer axe/shovel = the pixel models, loadout proportions.
   const kind = name.endsWith('axe') ? 'axe' : 'shovel';
   const g = pixelMesh(kind, name) || new THREE.Group();
-  g.scale.setScalar(0.8);
+  g.scale.setScalar(0.95); // fun7m: bigger in the fist (was 0.8)
   return g;
 }
 /* fun7k: FP off-hand shield mesh (own boxes, same palette as the TP
@@ -2579,7 +2585,7 @@ function buildHeld() {
     // L.bowDrawPose while MINE is held. Refs ride on the group so the
     // per-frame code never rebuilds geometry.
     const bowG = new THREE.Group();
-    for(let i=-4;i<=4;i++)bowG.add(box(.045,.1,.05,0xb87836,0,i*.085,-.23+.008*i*i));
+    for(let i=-4;i<=4;i++)bowG.add(box(.045,.1,.05,0xa06a30,0,i*.085,-.23+.008*i*i)); // fun7m: same limb wood as the pixel bow palette
     const bowString = box(.009,.7,.009,0xffe6bc,0,0,-.10);
     const bowArrow = box(.02,.02,.58,0xffd989,0,0,-.26);
     bowG.add(bowString); bowG.add(bowArrow);
@@ -5558,7 +5564,7 @@ function syncPeerHeld(p) {
     let model = null, sc = 1;
     if (p.wpn === 'Longbow') model = makeBowTP();
     else if (p.wpn.endsWith('axe') || p.wpn.endsWith('shovel')) model = makeGearToolTP(p.wpn);
-    else { model = makeSword(p.wpn); sc = 0.82; }
+    else { model = makeSword(p.wpn); sc = 0.95; } // fun7m: same fuller sword scale as the hero (was 0.82)
     if (model) { model.scale.setScalar(sc); grip.add(model); }
     u.armR.add(grip); u.grip = grip; p.wpnGrip = grip;
     poseTool(u, 0, 0);

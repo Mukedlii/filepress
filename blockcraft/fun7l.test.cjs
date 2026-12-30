@@ -45,7 +45,8 @@ for (const [kind, tiers] of Object.entries(KINDS)) {
     const m = L.pixelModel(kind, tier);
     ok(m, kind + '/' + tier + ' has a pixel model');
     eq(m.w, 16, kind + ' grid width'); eq(m.h, 16, kind + ' grid height');
-    eq(m.depth, 2, kind + ' extrusion is a thin 2px');
+    eq(m.depth, L.PIXEL_DEPTHS[kind], kind + ' extrusion is its fun7m per-kind depth (3px bladed tools, 2px bow/stick)');
+    ok(m.depth >= 2 && m.depth <= 3, kind + ' extrusion stays a thin flat drawing, never a slab');
     ok(m.boxes.length >= 12 && m.boxes.length <= 120,
        kind + '/' + tier + ' box count is phone-sane (' + m.boxes.length + ')');
     ok(m.grip[0] >= 0 && m.grip[0] <= 16 && m.grip[1] >= 0 && m.grip[1] <= 16, kind + ' grip inside the grid');
@@ -76,7 +77,7 @@ eq(L.pixelModel('nope', 'wood'), null, 'unknown kind -> null');
 // the bow's FP limb variant: string/arrow/fletching/tip cells excluded
 {
   const limb = L.pixelModel('bow', 'Longbow', ['S', 'A', 'F', 'T']);
-  ok(limb.boxes.length > 0 && limb.boxes.every(b => b[4] === 0xb87836), 'bow limb-only variant is pure limb wood');
+  ok(limb.boxes.length > 0 && limb.boxes.every(b => b[4] === 0xa06a30), 'bow limb-only variant is pure limb wood (fun7m palette)');
   const full = L.pixelModel('bow', 'Longbow');
   ok(full.boxes.length > limb.boxes.length, 'full bow has more than the limb');
   eq(full.anchors.stringX, 6.5, 'bow string anchor'); eq(full.anchors.arrowY, 8.5, 'bow arrow anchor');
@@ -124,7 +125,7 @@ ok(gameSrc.includes('L.pixelKindFor(id)'), 'heldFormMesh routes pixel items');
     const S = { camp: null, owned: {} };
     ${parts}
     return { pixelMesh, makeSword, makePickaxe, makeToolFP, makeGearToolTP, makeBowTP };`)(THREE, L);
-  const PX = 1.06 / 16;
+  const PX = 1.22 / 16; // fun7m: PIXEL_WORLD_H in game.js (was 1.06 in fun7l)
   const sword = sb.makeSword('Diamond sword');
   const sm = L.pixelModel('sword', 'Diamond sword');
   eq(sword.userData.pixel, 'sword', 'FP/TP sword group is the pixel model');

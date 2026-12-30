@@ -2503,9 +2503,9 @@
      table makes them one testable source. Axe/shovel gear is built
      in-place by its builder, so its pose is the identity. */
   function fpGearPose(name) {
-    if (name === 'pickaxe') return { pos: [0.06, -0.09, -0.08], rot: [-0.30, 0.05, 0.80], scale: 0.60 };
+    if (name === 'pickaxe') return { pos: [0.06, -0.09, -0.08], rot: [-0.30, 0.05, 0.80], scale: 0.75 };
     if (typeof name === 'string' && name.endsWith('sword'))
-      return { pos: [0.02, -0.04, -0.11], rot: [-0.18, 0.28, 0.62], scale: 0.78 };
+      return { pos: [0.01, -0.03, -0.10], rot: [-0.18, 0.28, 0.62], scale: 0.95 };
     if (name === 'Longbow') return { pos: [0, 0, 0], rot: [0, 0, 0], scale: 1 };
     if (typeof name === 'string' && (name.endsWith('axe') || name.endsWith('shovel')))
       return { pos: [0, 0, 0], rot: [0, 0, 0], scale: 1 };
@@ -2561,73 +2561,85 @@
      system's performance rule. grip is the fist point in pixel coords;
      anchors carry the bow's string column / arrow row for the FP draw
      build. The world forms, ground pickups and ghost are untouched:
-     this layer only feeds HAND surfaces (FP viewmodel, hero, peers). */
+     this layer only feeds HAND surfaces (FP viewmodel, hero, peers).
+     fun7m (2026-12-30, Mark: "Alakul alakul de meg nem az igazi,
+     finomitsd"): the drawings were REDRAWN bolder — wider blades with
+     a dark outline side (new D key on the sword), a 10px crossguard,
+     a two-row pickaxe head band with thicker prongs, a bigger axe
+     head, a wider shovel blade, two-pixel bow limbs — and the tier
+     palettes were re-spread (bigger light/mid/dark distance per
+     material, so the tier reads at a glance). Extrusion depth is now
+     per kind (PIXEL_DEPTHS: 3px for the bladed tools, 2 for bow and
+     stick) and game.js renders the sprite larger (PIXEL_WORLD_H
+     1.06 -> 1.22) with bigger FP/TP scales, so the held item fills
+     the lower-right of the view like the reference. Same rule as
+     fun7l: our own drawings and palettes only, no external asset. */
   const PIXEL_GRIDS = {
     sword: [
-      '.......EE.......',
-      '.......EBE......',
-      '......EBBE......',
-      '......EBFE......',
-      '......EBFE......',
-      '......EBFE......',
-      '......EBFE......',
-      '......EBFE......',
-      '......EBFE......',
-      '......EBFE......',
-      '.....GGGGGG.....',
-      '.....GGJJGG.....',
-      '.......HH.......',
-      '.......WW.......',
-      '.......HH.......',
+      '.......EB.......',
+      '......EBFB......',
+      '......EBFBD.....',
+      '......EBFBD.....',
+      '......EBFBD.....',
+      '......EBFBD.....',
+      '......EBFBD.....',
+      '......EBFBD.....',
+      '......EBFBD.....',
+      '......EBFBD.....',
+      '...GGGGJJGGGG...',
+      '....GGGJJGGG....',
+      '.......HW.......',
+      '.......WH.......',
+      '.......HW.......',
       '......PPPP......',
     ],
     pickaxe: [
       '.....LLLLLL.....',
       '...LLMMMMMMLL...',
-      '..LMM..CC..MML..',
-      '..MD...CC...DM..',
-      '.MD....HH....DM.',
-      '.D.....HH.....D.',
+      '..LMMM....MMML..',
+      '..LM........ML..',
+      '...MD..HH..DM...',
+      '...D...HH...D...',
       '.......CC.......',
       '.......HH.......',
       '.......WW.......',
       '.......HH.......',
       '.......WW.......',
       '.......HH.......',
-      '.......HH.......',
       '.......WW.......',
       '.......HH.......',
+      '.......WW.......',
       '.......HH.......',
     ],
     axe: [
       '................',
-      '.......MMMMMME..',
-      '.....PPMMMMMME..',
-      '.....PPMMMMMME..',
-      '.......MMMMMME..',
-      '.......MMMMME...',
-      '.......HMMME....',
-      '.......HH.......',
-      '.......HH.......',
-      '.......WW.......',
-      '.......HH.......',
+      '........PPMMMME.',
+      '.......PPPMMMMME',
+      '.......PPPMMMMME',
+      '........PPMMMME.',
+      '........PPMMME..',
+      '.......HH.MME...',
       '.......HH.......',
       '.......WW.......',
       '.......HH.......',
+      '.......WW.......',
       '.......HH.......',
+      '.......WW.......',
+      '.......HH.......',
+      '.......WW.......',
       '.......HH.......',
     ],
     shovel: [
-      '.....LMMMMD.....',
-      '.....LMMMMD.....',
+      '....LLMMMMDD....',
+      '....LMMMMMMD....',
+      '....LMMMMMMD....',
       '.....LMMMMD.....',
       '......LMMD......',
-      '.......MM.......',
       '.......CC.......',
-      '.......HH.......',
       '.......HH.......',
       '.......WW.......',
       '.......HH.......',
+      '.......WW.......',
       '.......HH.......',
       '.......WW.......',
       '.......HH.......',
@@ -2636,22 +2648,22 @@
       '......GGGG......',
     ],
     bow: [
-      '.....WS.........',
-      '....W.S.........',
-      '...W..S.........',
-      '..W...S.........',
-      '..W...S.........',
-      '..W...S.........',
-      '..W...S.........',
-      '..WFFAAAAAAAATT.',
-      '..W...S.........',
-      '..W...S.........',
-      '..W...S.........',
-      '..W...S.........',
-      '..W...S.........',
-      '...W..S.........',
-      '....W.S.........',
-      '.....WS.........',
+      '....WWS.........',
+      '...WW.S.........',
+      '..WW..S.........',
+      '..WW..S.........',
+      '..WW..S.........',
+      '..WW..S.........',
+      '..WW..S.........',
+      '..WWFFAAAAAAAATT',
+      '..WW..S.........',
+      '..WW..S.........',
+      '..WW..S.........',
+      '..WW..S.........',
+      '..WW..S.........',
+      '..WW..S.........',
+      '...WW.S.........',
+      '....WWS.........',
     ],
     stick: [
       '..............HH',
@@ -2659,14 +2671,14 @@
       '............WW..',
       '...........HH...',
       '..........HH....',
-      '.........HH.....',
+      '.........WW.....',
       '........HH......',
-      '.......WW.......',
-      '......HH........',
+      '.......HH.......',
+      '......WW........',
       '.....HH.........',
       '....HH..........',
-      '...HH...........',
-      '..WW............',
+      '...WW...........',
+      '..HH............',
       '.HH.............',
       'HH..............',
       'H...............',
@@ -2674,36 +2686,39 @@
   };
   const PIXEL_PALETTES = {
     sword: {
-      'Wood sword':    { E: 0xd9b77c, B: 0xb08954, F: 0x8a6a3e, G: 0x6d4c2f, J: 0xa8874f, H: 0x54381e, W: 0x6d4c2f, P: 0x6d4c2f },
-      'Stone sword':   { E: 0xc9c9c2, B: 0x9a9a96, F: 0x6f6f6a, G: 0x7a5a33, J: 0x8a8a84, H: 0x5d4023, W: 0x7a5a33, P: 0x7a5a33 },
-      'Iron sword':    { E: 0xffffff, B: 0xd7e3ea, F: 0x9fb4c0, G: 0xc9a24d, J: 0x3f7fbf, H: 0x4a3421, W: 0xc9a24d, P: 0xc9a24d },
-      'Crystal sword': { E: 0xc8fff6, B: 0x4fe8dc, F: 0x1fa8a0, G: 0x8a5adf, J: 0xff5fd2, H: 0x3a2a5d, W: 0x8a5adf, P: 0x8a5adf },
-      'Gold sword':    { E: 0xfff3b0, B: 0xffd54f, F: 0xd9a821, G: 0x8a6d1f, J: 0xff7043, H: 0x4a3421, W: 0x8a6d1f, P: 0x8a6d1f },
-      'Diamond sword': { E: 0xe6ffff, B: 0x7df9ff, F: 0x37c8d9, G: 0x546e7a, J: 0xffffff, H: 0x37474f, W: 0x546e7a, P: 0x546e7a },
+      'Wood sword':    { E: 0xe8c98a, B: 0xa87c4c, F: 0x6e4f2a, D: 0x4e3517, G: 0x5d4023, J: 0xc9a24d, H: 0x4a2e16, W: 0x77572e, P: 0x5d4023 },
+      'Stone sword':   { E: 0xe2e2da, B: 0x9d9d97, F: 0x5f5f5a, D: 0x3d3d3a, G: 0x7a5a33, J: 0xbdbdb4, H: 0x54381e, W: 0x6d4c2f, P: 0x7a5a33 },
+      'Iron sword':    { E: 0xffffff, B: 0xcfe0ec, F: 0x7e97a8, D: 0x4c6070, G: 0xd9ab3c, J: 0x2f6fb2, H: 0x3d2817, W: 0xc9a24d, P: 0xc9a24d },
+      'Crystal sword': { E: 0xd8fff8, B: 0x3fe0d4, F: 0x14857e, D: 0x0b4f52, G: 0x7a4fd0, J: 0xff4fc8, H: 0x2e2050, W: 0x7a4fd0, P: 0x7a4fd0 },
+      'Gold sword':    { E: 0xfff7ae, B: 0xffcf3d, F: 0xc78d12, D: 0x8a5f08, G: 0x7a5c14, J: 0xff6a3d, H: 0x4a3421, W: 0x7a5c14, P: 0x7a5c14 },
+      'Diamond sword': { E: 0xf2ffff, B: 0x6ff3ff, F: 0x25b3d9, D: 0x14708c, G: 0x46555f, J: 0xffffff, H: 0x2c383e, W: 0x46555f, P: 0x46555f },
     },
     pickaxe: {
-      wood:    { L: 0xe9aa56, M: 0x9b5b29, D: 0x673c1e, C: 0xb47c41, H: 0x8a5a33, W: 0x5d321a },
-      stone:   { L: 0xbec5ce, M: 0x686b78, D: 0x454954, C: 0x777e89, H: 0x8a5a33, W: 0x51545b },
-      iron:    { L: 0xffffff, M: 0xc3d0db, D: 0x506675, C: 0x75889a, H: 0x8a5a33, W: 0x6a8292 },
-      gold:    { L: 0xffef8c, M: 0xf6b900, D: 0x9d580e, C: 0xffca38, H: 0x8a5a33, W: 0x9d580e },
-      diamond: { L: 0xb5ffff, M: 0x12d8db, D: 0x157c84, C: 0x41ffff, H: 0x8a5a33, W: 0x157c84 },
-      aurora:  { L: 0x63ffe0, M: 0x934aff, D: 0x4a1a7a, C: 0x70309b, H: 0x8a5a33, W: 0x70309b },
+      wood:    { L: 0xf2b25c, M: 0x9b5b29, D: 0x5d3416, C: 0xc07f3e, H: 0x8a5a33, W: 0x54381e },
+      stone:   { L: 0xd4dae2, M: 0x71757f, D: 0x3f4249, C: 0x888f99, H: 0x8a5a33, W: 0x494c52 },
+      iron:    { L: 0xffffff, M: 0xbfcfdd, D: 0x46586a, C: 0x71859a, H: 0x8a5a33, W: 0x5f7488 },
+      gold:    { L: 0xfff28c, M: 0xf5b400, D: 0x8f4f06, C: 0xffc933, H: 0x8a5a33, W: 0x8f4f06 },
+      diamond: { L: 0xc8ffff, M: 0x10d4da, D: 0x0f6a72, C: 0x3df2f7, H: 0x8a5a33, W: 0x0f6a72 },
+      aurora:  { L: 0x7dffe6, M: 0x934aff, D: 0x3d1470, C: 0x70309b, H: 0x8a5a33, W: 0x70309b },
     },
     axe: {
-      'Wood axe':  { M: 0x9b5b29, E: 0xc98d4e, P: 0x7a4a26, H: 0x7a4a26, W: 0x54381e },
-      'Stone axe': { M: 0x8d8d8d, E: 0xc9c9c2, P: 0x6f6f6a, H: 0x7a4a26, W: 0x54381e },
-      'Iron axe':  { M: 0xc6deec, E: 0xffffff, P: 0x8e94a5, H: 0x7a4a26, W: 0x54381e },
+      'Wood axe':  { M: 0x9b5b29, E: 0xe0a45c, P: 0x6e421e, H: 0x7a4a26, W: 0x4e3016 },
+      'Stone axe': { M: 0x8d8d8d, E: 0xdededa, P: 0x5a5a5a, H: 0x7a4a26, W: 0x4e3016 },
+      'Iron axe':  { M: 0xc6deec, E: 0xffffff, P: 0x77808f, H: 0x7a4a26, W: 0x4e3016 },
     },
     shovel: {
-      'Wood shovel':  { L: 0xc98d4e, M: 0x9b5b29, D: 0x673c1e, C: 0xb47c41, H: 0x7a4a26, W: 0x54381e, G: 0x7a4a26 },
-      'Stone shovel': { L: 0xc9c9c2, M: 0x8d8d8d, D: 0x5a5a5a, C: 0x777e89, H: 0x7a4a26, W: 0x54381e, G: 0x7a4a26 },
-      'Iron shovel':  { L: 0xffffff, M: 0xc6deec, D: 0x8e94a5, C: 0x75889a, H: 0x7a4a26, W: 0x54381e, G: 0x7a4a26 },
+      'Wood shovel':  { L: 0xe0a45c, M: 0x9b5b29, D: 0x5d3416, C: 0xb47c41, H: 0x7a4a26, W: 0x4e3016, G: 0x6e421e },
+      'Stone shovel': { L: 0xdededa, M: 0x8d8d8d, D: 0x4a4a4a, C: 0x777e89, H: 0x7a4a26, W: 0x4e3016, G: 0x6e421e },
+      'Iron shovel':  { L: 0xffffff, M: 0xc6deec, D: 0x77808f, C: 0x75889a, H: 0x7a4a26, W: 0x4e3016, G: 0x6e421e },
     },
-    bow: { 'Longbow': { W: 0xb87836, S: 0xffe6bc, F: 0xf2f2f2, A: 0xffd989, T: 0xd8d8d8 } },
-    stick: { 'stick': { H: 0xa9743f, W: 0x6d4c2f } },
+    bow: { 'Longbow': { W: 0xa06a30, S: 0xffe6bc, F: 0xf2f2f2, A: 0xffd989, T: 0xd8d8d8 } },
+    stick: { 'stick': { H: 0xa9743f, W: 0x5d3a1e } },
   };
-  const PIXEL_GRIPS = { sword: [8, 2], pickaxe: [8, 4], axe: [8, 4], shovel: [8, 5], bow: [2.5, 7.5], stick: [3.5, 4.5] };
-  const PIXEL_DEPTH = 2; // pixels thick — a flat drawing extruded, never a slab
+  const PIXEL_GRIPS = { sword: [7.5, 2], pickaxe: [7.5, 4], axe: [7.5, 5], shovel: [7.5, 5], bow: [2.5, 7.5], stick: [4, 4.5] };
+  const PIXEL_DEPTH = 2; // default pixels thick — a flat drawing extruded, never a slab
+  /* fun7m: the bladed tools extrude 3px — a chunkier read in the hand;
+     the bow and the stick stay at the slim 2px. */
+  const PIXEL_DEPTHS = { sword: 3, pickaxe: 3, axe: 3, shovel: 3, bow: 2, stick: 2 };
   const _pixelCache = new Map();
   function pixelModel(kind, tier, exclude) {
     const grid = PIXEL_GRIDS[kind];
@@ -2726,7 +2741,7 @@
         c = c2;
       }
     }
-    const model = { kind, tier, w: 16, h: 16, depth: PIXEL_DEPTH,
+    const model = { kind, tier, w: 16, h: 16, depth: PIXEL_DEPTHS[kind] || PIXEL_DEPTH,
                     grip: (PIXEL_GRIPS[kind] || [8, 4]).slice(), boxes,
                     anchors: kind === 'bow' ? { stringX: 6.5, arrowY: 8.5 } : null };
     _pixelCache.set(key, model);
@@ -3412,7 +3427,7 @@
            MOB_LOCO, angDiffTo, makeMobBody, mobStep, separationForce,
            swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir, HELD_CATEGORIES, heldCategory, heldPose, heldDetail, fpGearPose, bowDrawPose, eatPose, shieldPose,
            ORE_REQ, toolLevel, pickSpeed, blockToolClass, canHarvest, requiredTool, toolSpeedFor, mineHint,
-           PIXEL_GRIDS, PIXEL_PALETTES, PIXEL_DEPTH, pixelModel, HELD_PIXEL_ITEMS, pixelKindFor,
+           PIXEL_GRIDS, PIXEL_PALETTES, PIXEL_DEPTH, PIXEL_DEPTHS, pixelModel, HELD_PIXEL_ITEMS, pixelKindFor,
            EYE_H, SNEAK_H, SNEAK_EYE_H, STEP_H, REACH, FOV_DEG, NEAR_PLANE, TP_CAM_DIST, WALK_SPEED, SPRINT_SPEED, SNEAK_SPEED, GRAVITY, JUMP_APEX, JUMP_VEL, fovForAspect, defaultState,
            shapeBoxes, cellTopY, FUN7_MATS, slabId, slabMatOf, stairId, stairMatOf, stairDirOf, doorInfo, doorBase, doorToggleId, gateInfo, gateToggleId, isLadderId, onLadder, cleanChestInv, cleanSignText, cleanMeta, metaBeats, chestTransfer, slabTopForHit, stairDirFor, doorBaseForFacing, gateBaseForHit, ladderIdForHit, bedHeadDelta, dropOne, pickupResting, DROP_REST_S, DROP_REST_DIST, ITEM_FORMS, itemForm, itemIcon, invSnapshot, applyInvSnapshot, TRADERS, traderDef, traderLevel, ensureTrader, traderOffers, doTrade, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
