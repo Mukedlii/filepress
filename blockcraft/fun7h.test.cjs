@@ -54,8 +54,8 @@ const ok = (c, m) => { assert.ok(c, m); n++; };
 
 // ---- D. cache-bust -------------------------------------------------
 {
-  ok(indexSrc.includes('logic.js?v=fun7o'), 'index loads logic.js?v=fun7o');
-  ok(indexSrc.includes('game.js?v=fun7o'), 'index loads game.js?v=fun7o');
+  ok(indexSrc.includes('logic.js?v=fun7p'), 'index loads logic.js?v=fun7p');
+  ok(indexSrc.includes('game.js?v=fun7p'), 'index loads game.js?v=fun7p');
   ok(!indexSrc.includes('?v=fun7g'), 'no stale fun7g cache-bust left');
 }
 

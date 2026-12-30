@@ -61,6 +61,7 @@ function adoptState(parsed) {
   const old = !parsed.worldVersion || parsed.worldVersion < L.WORLD_VERSION;
   S = Object.assign(L.defaultState(), parsed);
   L.ensureWardrobe(S);
+  L.ensureDurability(S); // fun7p: owned picks/gear gain full durability on migration
   if(cloudWardrobe)mergeWardrobe(cloudWardrobe);
   if (old) {
     for (const k in S.worlds) if (S.worlds[k]) S.worlds[k].edits = {};
@@ -1100,12 +1101,12 @@ function survival(tab='Explore'){
      the Longbow) — one source of truth for names, needs and damage. */
   for(const gdef of L.GEAR.filter(g=>g.damage)){
    const name=gdef.id, needs=gdef.needs;
-   if(c.gear[name])btn(box,'Equip '+name+' · '+gdef.damage+' dmg',()=>{c.weapon=name;done()},c.weapon===name);
-   else trade(name+' · '+gdef.damage+' dmg',needs,()=>{c.gear[name]=true;c.weapon=name});
+   if(c.gear[name])btn(box,'Equip '+name+' · '+gdef.damage+' dmg'+(c.gdur&&c.gdur[name]!=null?' · ⛏ '+c.gdur[name]+'/'+L.gearDurability(name):''),()=>{c.weapon=name;done()},c.weapon===name);
+   else trade(name+' · '+gdef.damage+' dmg',needs,()=>{L.ownGear(S,name);c.weapon=name});
   }
   trade('Arrows ×12',{3:1,101:2},()=>addInv(108,12,true));
   if((c.armor||0)<3){const at=L.armorTier((c.armor||0)+1);trade('Forge '+at.name+' · -'+Math.round(at.reduction*100)+'% damage taken',{105:2+(c.armor||0)*2},()=>c.armor=(c.armor||0)+1);}
-  if(!shieldReady())trade('Forge shield · use SNEAK to guard',{7:5,105:2},()=>c.shield=true);
+  if(!shieldReady())trade('Forge shield · use SNEAK to guard',{7:5,105:2},()=>L.ownGear(S,'Shield'));
   else note('Shield equipped · face an enemy in SNEAK to block frontal hits.');
   btn(box,'Use pickaxe',()=>{c.weapon='';done()});
   if(S.owned.aurora_pick)btn(box,'Aurora pickaxe finish · '+(c.finish?'on':'off'),()=>{c.finish=!c.finish;heldKey='';refreshAvatar();done()});
@@ -1178,9 +1179,23 @@ function clearShot(p){ // perf-fix-v1: scalar, zero allocation
  const distance=Math.hypot(dx,dy,dz); dx/=distance; dy/=distance; dz/=distance;
  return distance<=reach()+.5&&!L.raycast(getB,ox,oy,oz,dx,dy,dz,distance-.4);
 }
+/* fun7p: durability feedback — one toast per break, the equip slot
+   has already fallen back inside L.applyWear; heldKey='' forces the
+   hand model to rebuild around whatever is held now. */
+function toolBrokeToast(name){
+ toast('💔 Your ' + name + ' broke!', 2800);
+ sfx.denied();
+ if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+ heldKey=''; refreshAvatar(); save();
+}
+function wearStrike(shot){
+ const broke = L.applyWear(S, L.strikeWear(S.tool, camp().weapon, shot));
+ if (broke) toolBrokeToast(broke);
+}
 function strikePower(dist){
  const w=camp().weapon;combatUntil=performance.now()+8000;
- if(w==='Longbow'&&S.inv[108]>0){S.inv[108]--;sfx.jump();return 3}
+ if(w==='Longbow'&&S.inv[108]>0){S.inv[108]--;sfx.jump();wearStrike(true);return 3}
+ wearStrike(false);
  return L.gearDamage(w);
 }
 function reach(){return camp().weapon==='Longbow'&&S.inv[108]>0?17:L.REACH} // mech-fix-v1 survival reach 4.5
@@ -2851,7 +2866,11 @@ function addXp(n) {
 function damage(n, why, attacker) {
   if(room||n<=0)return; n=Math.ceil(n*(1-(camp().armor||0)*.16));
   if (n <= 0 || hurtCd > 0 || player.fly) return;
-  if(canGuard(attacker)){hurtCd=.65;sfx.pop();toast('🛡 Blocked',750);return}
+  if(canGuard(attacker)){hurtCd=.65;sfx.pop();toast('🛡 Blocked',750);
+  /* fun7p: a blocked hit wears the Shield (only when the guard came
+     from an actual shield — armour tier 3 can guard without one). */
+  if(camp().shield){const sb=L.applyWear(S,{slot:'shield',n:1});if(sb)toolBrokeToast(sb);else save();}
+  return}
   if(why==='fall'&&camp().rune==='drift')n=Math.ceil(n/2);
   /* fun5: a landed hunter hit buys 1.05s of hunter-invulnerability
      (HOSTILE_HURT_CD, +50% vs the general 0.7s) — chain-hits from a
@@ -2935,6 +2954,18 @@ function refreshHUD() {
   }
   const material = PICKAXE_MAT[S.tool], toolPill = $('toolpill');
   toolPill.querySelector('span').textContent = toolDef().name.replace(' Pickaxe', '');
+  /* fun7p: the equipped pickaxe's durability bar under the pill. */
+  const durEl = $('toolpill-dur');
+  if (durEl) {
+    const frac = L.durabilityFrac('pick', S.tool, S);
+    if (frac == null) durEl.style.display = 'none';
+    else {
+      durEl.style.display = 'block';
+      const fill = durEl.querySelector('i');
+      fill.style.width = Math.max(2, Math.round(frac * 100)) + '%';
+      fill.style.background = frac > 0.5 ? '#69f0ae' : frac > 0.25 ? '#ffd54f' : '#ff5252';
+    }
+  }
   toolPill.style.setProperty('--tier-color',material?.hex || '#c4e6d7');
   toolPill.dataset.tier=S.tool;
   const toolIcon = toolPill.querySelector('.ic');
@@ -3177,6 +3208,13 @@ function updateCompass() {
    canonical drop; a mined storage chest spills its whole contents as
    pickups (nothing is ever lost); a mined sign drops the sign and
    its text meta is tombstoned. */
+/* fun7p: one wear call per block the PLAYER actually breaks (NPC
+   mining runs through npcWorkEdit and never lands here). The wear
+   table itself is L.mineWear — the same logic the tests drive. */
+function wearMine(blockId) {
+  const broke = L.applyWear(S, L.mineWear(S.tool, camp().weapon, blockId));
+  if (broke) toolBrokeToast(broke);
+}
 function fun7BreakBlock(hit) {
   const { x, y, z } = hit, id = hit.id, def = L.BLOCKS[id];
   const spill = [];
@@ -3208,6 +3246,7 @@ function fun7BreakBlock(hit) {
   spawnPop(x + 0.5, y + 0.5, z + 0.5, id);
   burst(x + 0.5, y + 0.5, z + 0.5, BLOCK_COLOR[id] || 0x999999, 26, 3.8);
   sfx.break(matOf(id)); triggerSwing(true);
+  wearMine(id); // fun7p: doors/beds/chests/signs wear the tool too
   addXp(def.coins ? 4 + def.coins : 1);
   S.stats.mined++;
   chainEvent('mine', id);
@@ -3241,10 +3280,14 @@ function breakBlock(hit) {
   setB(hit.x, hit.y, hit.z, 0); spawnPop(hit.x+0.5,hit.y+0.5,hit.z+0.5,hit.id);
   burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_COLOR[hit.id] || 0x999999, 26, 3.8);
   sfx.break(matOf(hit.id)); triggerSwing(true); // swing-fix-v1: final chop (flowers too)
+  wearMine(hit.id); // fun7p: the swing that broke it wears the tool in hand
   /* fun7l: HARVEST GATE — below the ore's pickaxe level the block
      still breaks (nobody soft-locks) but drops nothing and pays no
-     coins; the toast below says exactly which pickaxe it needed. */
-  const harvest = L.canHarvest(S.tool, hit.id);
+     coins; the toast below says exactly which pickaxe it needed.
+     fun7p: the payout rule is L.dropFor — ores by level, stone-like
+     blocks need any pickaxe at all, soft blocks always drop. Mining
+     itself is never blocked (Mark: "mindennel lehet mindent"). */
+  const harvest = L.dropFor(S.tool, hit.id);
   const drops = harvest ? oreYield(hit.id) : 0;
   if (harvest) spawnPickup(hit.x+0.5,hit.y+0.6,hit.z+0.5,def.drop||hit.id,drops);
   if ((hit.id === 6 || hit.id === 21 || hit.id === 22) && Math.random() < 0.16) {
@@ -3262,11 +3305,14 @@ function breakBlock(hit) {
     toast((drops===2?'Echo ×2 · ':'')+'+' + def.coins + ' 🪙 ' + def.name + '!');
     if (hit.id === 13 || hit.id === 12) sfx.rare(); else sfx.coin();
   } else if (def.coins) {
-    // fun7l: a gated ore broke empty — say why, throttled like placeFail
+    // fun7l: a gated ore broke empty — say why, throttled like placeFail.
+    // fun7p: the wording states the DROP condition (never a ban), and
+    // reads mineHint so label and toast can never disagree.
     const now = performance.now();
     if (now - gateToastAt > 2500) {
       gateToastAt = now;
-      toast('⛏️ ' + def.name + ' needs a ' + L.requiredTool(hit.id).name + ' or better — no drop', 2600);
+      const h = L.mineHint(S.tool, camp().weapon, hit.id);
+      toast('⛏️ ' + def.name + ' — no drop: drop needs ' + (h ? h.needName : 'a better pickaxe') + ' or better', 2600);
     }
   }
   refreshHUD(); save(); checkQuests(); referralCheck();
@@ -3706,7 +3752,7 @@ document.querySelectorAll('[data-close]').forEach(b => pressBtn(b.id || (b.id = 
 function grantItem(item) {
   const g = item.grant;
   if (g.blocks) for (const id in g.blocks) addInv(+id, g.blocks[id], true);
-  if (g.tool) S.tool = g.tool;
+  if (g.tool) { L.ownPick(S, g.tool); S.tool = g.tool; } // fun7p: a granted pickaxe is OWNED, not a replacement
   if (g.skin) { S.skin = g.skin; scene.remove(hero); hero = heroModel(); heroTool = S.tool; hero.visible = thirdPerson; scene.add(hero); applyHeroStaff(); }
   if (g.pet) { S.pet = g.pet; refreshPet(); }
   if (g.coins) S.coins += g.coins;
@@ -3969,9 +4015,19 @@ function renderInventory() {
   tool.className = 'card item-card';
   tool.innerHTML = itemArt(S.tool,toolDef().icon) + '<div class="tx"><b>' +
     toolDef().name + '</b><p>Mining speed ×' + toolDef().speed +
+    (S.tool !== 'hand' && S.picks && S.picks[S.tool] != null
+      ? ' · Durability ' + S.picks[S.tool] + '/' + L.pickDurability(S.tool) + ' ' + durBarHtml(L.durabilityFrac('pick', S.tool, S))
+      : '') +
     ' · Level ' + L.levelForXp(S.xp || 0).level + ' · ' + (S.xp || 0) + ' XP</p></div>';
   body.appendChild(tool);
   scrollRestore(body, keepTop);
+}
+/* fun7p: Minecraft-style durability bar (green -> yellow -> red). */
+function durBarHtml(frac) {
+  if (frac == null) return '';
+  const pct = Math.max(2, Math.round(frac * 100));
+  const col = frac > 0.5 ? '#69f0ae' : frac > 0.25 ? '#ffd54f' : '#ff5252';
+  return '<span class="durbar"><i style="width:' + pct + '%;background:' + col + '"></i></span>';
 }
 function renderCraft() {
   const body = $('craft-body'); const keepTop = scrollKeep(body); body.innerHTML = '';
@@ -4019,21 +4075,32 @@ function renderCraft() {
   toolTitle.style.margin = '12px 0 8px';
   body.appendChild(toolTitle);
   for (const t of L.TOOLS.slice(1)) {
+    /* fun7p: pickaxes are OWNED once crafted (S.picks) — switching to
+       an owned one is free, only a first craft (or a re-craft after
+       one broke) costs materials. The old button overwrote S.tool
+       and silently destroyed the previous pickaxe. */
+    const ownedPick = L.ownsPick(S, t.id);
     const card = document.createElement('div'); card.className = 'card';
     const cost = Object.keys(t.craft).map(id => L.itemName(+id) + ' ×' + t.craft[id] +
       ' (have ' + (S.inv[id] || 0) + ')').join(' + ');
     const can = Object.keys(t.craft).every(id => (S.inv[id] || 0) >= t.craft[id]);
     card.className = 'card item-card tier-card';
     card.style.setProperty('--tier-color',PICKAXE_MAT[t.id].hex);
+    const durTxt = ownedPick ? '<br>Durability ' + S.picks[t.id] + '/' + L.pickDurability(t.id) +
+      ' ' + durBarHtml(L.durabilityFrac('pick', t.id, S)) : '';
     card.innerHTML = itemArt(t.id,t.icon) + '<div class="tx"><b>' + t.name +
-      '</b><p>Mine ' + t.speed + 'x faster · needs ' + cost + '</p></div>';
+      '</b><p>Mine ' + t.speed + 'x faster' + (ownedPick ? durTxt : ' · needs ' + cost) + '</p></div>';
     const btn = document.createElement('button'); btn.className = 'buy';
-    btn.textContent = S.tool === t.id ? '✅ Equipped' : 'Craft';
-    btn.disabled = S.tool === t.id || !can;
+    btn.textContent = S.tool === t.id ? '✅ Equipped' : ownedPick ? 'Equip' : 'Craft & equip';
+    btn.disabled = S.tool === t.id || (!ownedPick && !can);
     btn.onclick = () => {
-      for (const id in t.craft) S.inv[id] -= t.craft[id];
-      S.tool = t.id; heldKey = ''; sfx.buy(); addXp(10); first60Event('pickaxe'); chainEvent('tool', t.id);
-      banner(t.icon + ' ' + t.name + '!');
+      if (!ownedPick) {
+        for (const id in t.craft) S.inv[id] -= t.craft[id];
+        L.ownPick(S, t.id);
+        addXp(10); first60Event('pickaxe'); chainEvent('tool', t.id);
+        banner(t.icon + ' ' + t.name + '!');
+      }
+      S.tool = t.id; heldKey = ''; sfx.buy();
       refreshAll(); save(); renderCraft();
     };
     card.appendChild(btn); body.appendChild(card);
@@ -4047,7 +4114,11 @@ function renderCraft() {
     const cost=Object.keys(needs).map(id=>L.itemName(+id)+' ×'+needs[id]+' (have '+(S.inv[id]||0)+')').join(' + ');
     const owned=g.id==='Shield'?shieldReady():g.id==='Armour'?(c.armor||0)>=3:!!c.gear[g.id];
     const equipped=c.weapon===g.id||(g.id==='Shield'&&shieldReady())||(g.id==='Armour'&&(c.armor||0)>0);
-    card.innerHTML=(g.art2!=null?beginnerArt(g.art2):craftArt(g.art))+'<div class="tx"><b>'+g.id+(g.id==='Armour'?' Lv '+(c.armor||0)+'/3':'')+'</b><p>'+g.effect+'<br>Needs '+cost+'</p></div>';
+    /* fun7p: owned gear with durability shows its remaining life —
+       a broken one is simply not owned any more, so Craft returns. */
+    const gMax=L.gearDurability(g.id), gLeft=c.gdur?c.gdur[g.id]:undefined;
+    const durTxt=(gMax&&gLeft!=null)?'<br>Durability '+gLeft+'/'+gMax+' '+durBarHtml(L.durabilityFrac('gear',g.id,S)):'';
+    card.innerHTML=(g.art2!=null?beginnerArt(g.art2):craftArt(g.art))+'<div class="tx"><b>'+g.id+(g.id==='Armour'?' Lv '+(c.armor||0)+'/3':'')+'</b><p>'+g.effect+durTxt+'<br>Needs '+cost+'</p></div>';
     const btn=document.createElement('button');btn.className='buy';
     btn.textContent=g.gives?'Craft':equipped&&owned?'✅ Equipped':owned?'Equip':'Craft & equip';
     btn.disabled=(equipped&&owned&&!g.gives)||(!owned&&!L.canCraft(S,{needs}));
@@ -4056,9 +4127,9 @@ function renderCraft() {
       if(g.gives){for(const k in g.gives)addInv(+k,g.gives[k],true);
         const [gid, gcnt] = Object.entries(g.gives)[0] || [];
         if (gid !== undefined) toast('+' + gcnt + ' ' + L.itemName(+gid));}
-      else if(g.id==='Shield')c.shield=true;
+      else if(g.id==='Shield')L.ownGear(S,'Shield'); // fun7p: owned + full durability
       else if(g.id==='Armour')c.armor=Math.min(3,(c.armor||0)+1);
-      else{c.gear[g.id]=true;c.weapon=g.id;}
+      else{L.ownGear(S,g.id);c.weapon=g.id;}
       heldKey='';sfx.buy();addXp(5);banner('⚔️ '+g.id+' ready!');
       refreshAvatar();refreshAll();save();renderCraft();
     };
@@ -7206,7 +7277,9 @@ function step(now) {
     if (tl) {
       if (hit && actionMode === 'mine' && L.BLOCKS[hit.id] && L.BLOCKS[hit.id].hard !== Infinity) {
         const hint = L.mineHint(S.tool, camp().weapon, hit.id);
-        const txt = hint.gated ? '🔒 ' + hint.name + ' — needs ' + hint.needName + ' or better' : hint.name;
+        /* fun7p: informational only — mining is never forbidden, so
+           the label states the DROP condition, not a requirement. */
+        const txt = hint.gated ? hint.name + ' — drop: ' + hint.needName + ' or better' : hint.name;
         if (step._tlTxt !== txt) {
           step._tlTxt = txt; tl.textContent = txt;
           tl.classList.toggle('gated', hint.gated); tl.style.display = 'block';
@@ -7616,7 +7689,7 @@ if (debugMode) window.__bc = { get mobs() { return mobs; }, inWater, headInWater
   get lastChunkRebuildMs() { return lastChunkRebuildMs; },
   get breakProgress() { return breakProgress; }, get breaking() { return breaking; },
   rotateLook, rebuildChunkAt, get npcs() { return npcs; }, spawnNPCs, npcStats, npcHouseBlueprint, collides,
-  setTool: t => { S.tool = t; heldKey = ''; refreshHUD(); },
+  setTool: t => { L.ownPick(S, t); S.tool = t; heldKey = ''; refreshHUD(); }, // fun7p: equipping owns the pick
   inviteLink, shareInvite, parseReferral, referralCheck, handleReferralMsg, myRefId, renderQuests, refreshAll, get pixelRatio() { return pixelRatio; } };
 })();
 

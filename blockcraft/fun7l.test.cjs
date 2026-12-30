@@ -9,7 +9,7 @@
 //       a gold axe-val csak aranyat lehet törni stb. Mint a rendes
 //       Minecraft" — tool abilities + harvest levels: block tool
 //       classes (axe/shovel/pickaxe), pickaxe levels (wood 1, stone 2,
-//       gold 2-fastest, iron 3, diamond 4), ores gated (below the
+//       gold 3-fastest since fun7p, iron 3, diamond 4), ores gated (below the
 //       level: slow break, NO drop, NO coins), one speed source
 //       (L.toolSpeedFor) shared by the swing and the target label.
 //   (C) Missing icons: the Wood/Stone shovel (and axe, and every
@@ -152,7 +152,7 @@ ok(gameSrc.includes('L.pixelKindFor(id)'), 'heldFormMesh routes pixel items');
 // ================= B. tool abilities + harvest levels ================
 {
   const levels = Object.fromEntries(L.TOOLS.map(t => [t.id, t.level]));
-  assert.deepEqual(levels, { hand: 0, wood: 1, stone: 2, iron: 3, gold: 2, diamond: 4 });
+  assert.deepEqual(levels, { hand: 0, wood: 1, stone: 2, iron: 3, gold: 3, diamond: 4 }); // fun7p: gold rose to iron's level (Mark: the gold pickaxe must mine gold)
   n++;
 }
 const CLS = [[5, 'axe'], [7, 'axe'], [30, 'axe'], [24, 'axe'], [152, 'axe'], [131, 'axe'], [139, 'axe'],
@@ -166,7 +166,7 @@ const HARVEST = [
   ['hand', 10, false], ['hand', 3, true], ['hand', 11, false],
   ['wood', 10, true], ['wood', 11, false], ['wood', 12, false],
   ['stone', 11, true], ['stone', 12, false], ['stone', 13, false], ['stone', 20, true],
-  ['gold', 11, true], ['gold', 12, false], ['gold', 13, false],
+  ['gold', 11, true], ['gold', 12, true], ['gold', 13, true], // fun7p: gold (level 3) harvests gold + diamond ore
   ['iron', 12, true], ['iron', 13, true], ['iron', 20, true],
   ['diamond', 10, true], ['diamond', 11, true], ['diamond', 12, true], ['diamond', 13, true],
 ];
@@ -186,7 +186,7 @@ const SPEED = [
   ['stone', 'Stone axe', 7, 3.2 * 2.3],
   ['hand', '', 2, 1], ['wood', '', 2, 1], ['iron', 'Iron shovel', 2, 15], // shovel class
   ['wood', '', 11, 0.6], ['stone', '', 11, 3.2],                        // gate: slow grind below level
-  ['gold', '', 12, 2.1], ['iron', '', 12, 5], ['diamond', '', 13, 10], ['hand', '', 10, 0.3],
+  ['gold', '', 12, 7], ['iron', '', 12, 5], ['diamond', '', 13, 10], ['hand', '', 10, 0.3], // fun7p: gold on gold ore is ungated now — full speed 7
   ['diamond', 'Iron axe', 3, 3.5],                                      // wrong tool in hand: 0.35x
   ['diamond', 'Iron sword', 3, 5],                                      // weapon in hand: 0.5x
   ['diamond', 'Longbow', 5, 0.8], ['diamond', 'Iron shovel', 5, 0.8],   // non-matching gear on wood
@@ -220,9 +220,11 @@ for (const [tool, wpn, id, want] of SPEED)
 }
 // game.js wiring: one speed source, the gate in breakBlock, the label
 ok(gameSrc.includes('L.toolSpeedFor(S.tool, camp().weapon, blockId)'), 'miningSpeedMul reads L.toolSpeedFor');
-ok(gameSrc.includes('const harvest = L.canHarvest(S.tool, hit.id);'), 'breakBlock computes the harvest gate');
+ok(gameSrc.includes('const harvest = L.dropFor(S.tool, hit.id);'), 'breakBlock computes the drop rule (fun7p: L.dropFor)');
 ok(gameSrc.includes('if (harvest) spawnPickup('), 'gated ore spawns no drop');
-ok(gameSrc.includes("L.requiredTool(hit.id).name + ' or better — no drop'"), 'gated break explains itself');
+ok(gameSrc.includes("no drop: drop needs "), 'gated break explains the drop condition (fun7p wording)');
+ok(!gameSrc.includes("'🔒 ' + hint.name"), 'the target label carries no lock icon — mining is never forbidden (fun7p)');
+ok(gameSrc.includes("hint.name + ' — drop: ' + hint.needName + ' or better'"), 'target label states the drop condition, not a ban');
 ok(gameSrc.includes("L.mineHint(S.tool, camp().weapon, hit.id)"), 'frame loop labels the target from mineHint');
 ok(indexSrc.includes('id="targetlabel"'), 'index.html has the target label element');
 ok(indexSrc.includes('#targetlabel.gated'), 'the gated label has its warning style');

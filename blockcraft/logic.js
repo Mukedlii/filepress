@@ -633,8 +633,15 @@
      (inv + coins + tool + xp, ~1 KB) that ALWAYS fits the cloud limit,
      merged back by saveAt whenever the loaded main state is older. */
   function invSnapshot(state) {
+    /* fun7p: the snapshot also carries tool OWNERSHIP + DURABILITY
+       (picks map, gear durability, shield flag) — a stale main save
+       must never roll back a crafted pickaxe or resurrect a broken
+       one. The maps hold only owned items, so they stay tiny. */
+    const c = state.camp && typeof state.camp === 'object' ? state.camp : {};
     return { saveAt: state.saveAt || 0, inv: { ...(state.inv || {}) },
-             coins: state.coins || 0, tool: state.tool, xp: state.xp || 0 };
+             coins: state.coins || 0, tool: state.tool, xp: state.xp || 0,
+             picks: { ...(state.picks || {}) },
+             gdur: { ...(c.gdur || {}) }, shield: !!c.shield };
   }
   function applyInvSnapshot(state, snap) {
     if (!snap || typeof snap !== 'object' || !snap.inv || typeof snap.inv !== 'object') return false;
@@ -643,19 +650,31 @@
     if (Number.isFinite(snap.coins)) state.coins = snap.coins;
     if (snap.tool) state.tool = snap.tool;
     if (Number.isFinite(snap.xp)) state.xp = snap.xp;
+    if (snap.picks && typeof snap.picks === 'object') state.picks = { ...snap.picks };
+    if (snap.gdur && typeof snap.gdur === 'object') {
+      const c = campOf(state);
+      c.gdur = { ...snap.gdur };
+      for (const name of Object.keys(c.gdur)) if (name !== 'Shield') c.gear[name] = true;
+      c.shield = !!snap.shield;
+    }
+    ensureDurability(state);
     state.saveAt = snap.saveAt;
     return true;
   }
   /* fun7l: every pickaxe tier also carries a harvest LEVEL — the
-     Minecraft-style gate in the tool-ability system below (wood 1,
-     stone 2, gold 2 but the fastest at its level, iron 3, diamond 4).
-     Speeds are the long-standing ones; only the level is new data. */
+     Minecraft-style gate in the tool-ability system below.
+     fun7p (Mark 2026-12-30 19:19, gold pickaxe in hand facing gold
+     ore, game said "needs Iron Pickaxe"): "az arany csákány vigye az
+     aranyat" — GOLD IS LEVEL 3, level with iron, and still the
+     fastest pickaxe at that level (speed 7). The ladder is now
+     wood 1, stone 2, iron 3, gold 3-fastest, diamond 4.
+     Speeds are the long-standing ones; only gold's level changed. */
   const TOOLS = [
     { id: 'hand',    name: 'Hand',            speed: 1,   level: 0, icon: '✋' },
     { id: 'wood',    name: 'Wood Pickaxe',    speed: 2,   level: 1, icon: '⛏️', craft: { 5: 3 } },
     { id: 'stone',   name: 'Stone Pickaxe',   speed: 3.2, level: 2, icon: '⛏️', craft: { 3: 8, 5: 2 } },
     { id: 'iron',    name: 'Iron Pickaxe',    speed: 5,   level: 3, icon: '⛏️', craft: { 11: 6, 5: 2 } },
-    { id: 'gold',    name: 'Gold Pickaxe',    speed: 7,   level: 2, icon: '⛏️', craft: { 12: 6, 5: 2 } },
+    { id: 'gold',    name: 'Gold Pickaxe',    speed: 7,   level: 3, icon: '⛏️', craft: { 12: 6, 5: 2 } },
     { id: 'diamond', name: 'Diamond Pickaxe', speed: 10,  level: 4, icon: '💎', craft: { 13: 4, 5: 2 } },
   ];
 
@@ -2827,7 +2846,7 @@
 
   function defaultState() {
     return {
-      v: 1, worldVersion: WORLD_VERSION, coins: 0, tool: 'hand', skin: 'default', pet: null,
+      v: 1, worldVersion: WORLD_VERSION, coins: 0, tool: 'hand', picks: {}, skin: 'default', pet: null,
       worlds: { meadow: { seed: 20261220, edits: {} } },
       worldKind: 'meadow', unlockedSky: false, mpOff: true, playerName: '', appearance:'default', wardrobe:{freeClaimed:false,minedBaseline:0,freeOwned:[]},
       inv: { 2: 32, 7: 16, 8: 8, 3: 16, 5: 4, 102: 3 },
@@ -3098,8 +3117,9 @@
      -> stone (coal drops at level 1) -> iron pick is crafted FROM
      iron ore blocks, which the stone pick (level 2) harvests -> gold
      and diamond ore open at level 3 (iron) -> diamond pick (level 4)
-     from diamond ore blocks. Gold is level 2 like stone but speed 7:
-     the fastest at its level, exactly the reference's trade-off. */
+     from diamond ore blocks. fun7p: gold is level 3 like iron (Mark:
+     the gold pickaxe must mine gold) but speed 7 — the fastest at
+     its level, and (fun7p durability) the most fragile. */
   const ORE_REQ = { 10: 1, 11: 2, 12: 3, 13: 3, 20: 2 };
   const TOOL_CLASS_AXE = new Set([...AXE_BLOCKS, 24, 148, 152,
     131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143,
@@ -3152,15 +3172,201 @@
     }
     return s;
   }
+  /* fun7p (Mark 2026-12-30 19:22: "Mindennel lehet mindent mint
+     Minecraftban"): the DROP rule, completed. canHarvest above is the
+     ORE gate only; dropFor is what breakBlock actually pays out on:
+       - ores (ORE_REQ): the pickaxe level must meet the requirement
+         (canHarvest);
+       - soft blocks (axe/shovel classes — wood, dirt, sand, snow,
+         leaves...) and passable decor (torch, flower): ALWAYS drop,
+         bare hands included;
+       - the remaining pick-class blocks (stone, brick, sandstone,
+         furnace, glass, decor stone): the drop needs A pickaxe in
+         hand — any tier; bare hands break them (free mining, nobody
+         is hard-blocked) but take nothing home.
+     Breaking is NEVER gated: toolSpeedFor only ever slows the swing.
+     The target label and the after-break toast both read this one
+     function, so the game can only ever state the drop condition —
+     never a prohibition. */
+  function dropFor(toolId, blockId) {
+    const def = BLOCKS[blockId];
+    if (!def || def.hard === Infinity) return false;
+    if (ORE_REQ[blockId] != null) return canHarvest(toolId, blockId);
+    if (def.passable) return true;
+    if (blockToolClass(blockId) === 'pick') return toolId !== 'hand';
+    return true;
+  }
   function mineHint(toolId, weapon, blockId) {
     const def = BLOCKS[blockId];
     if (!def) return null;
     const cls = blockToolClass(blockId);
-    const gated = !canHarvest(toolId, blockId);
-    const need = gated ? requiredTool(blockId) : null;
+    const gated = !dropFor(toolId, blockId);
+    let need = gated ? requiredTool(blockId) : null;
+    if (gated && !need) need = { level: 1, name: 'Wood Pickaxe' }; // any pickaxe at all
     return { id: blockId, name: def.name, cls, gated,
              needLevel: need ? need.level : 0, needName: need ? need.name : '',
              speed: toolSpeedFor(toolId, weapon, blockId) };
+  }
+  /* fun7p (Mark 2026-12-30 19:19-19:23, three decisions in one
+     thread): (1) a crafted tool must NOT vanish when the next one is
+     crafted — the old craft button overwrote S.tool, so his Diamond
+     pickaxe erased his Gold one and he had to re-craft it; (2) "ha
+     mással csináljuk, akkor gyorsabban tönkre megy és lassabban
+     sikerül" — the wrong tool is slower (fun7l) AND wears faster;
+     (3) "ha tönkre megy, újra kell craftolni" — tools WEAR OUT and
+     BREAK, and breaking is the ONLY way to lose one.
+     So: OWNERSHIP + DURABILITY, Minecraft-style.
+       - Pickaxes live in S.picks { toolId: durabilityLeft } — the
+         map IS the owned set; S.tool stays "the equipped one".
+       - Gear (swords, axes, shovels, Longbow, Shield) keeps its
+         camp().gear ownership map and gains camp().gdur
+         { gearName: durabilityLeft }; Shield ownership stays
+         camp().shield, its durability rides in gdur too.
+       - Durability numbers are the reference's proportions at this
+         game's scale: wood low, stone a bit more, GOLD THE LOWEST
+         (fastest and most fragile — its trade-off), iron high,
+         diamond far above everything.
+       - Wear lands on the tool IN HAND at the moment of the event:
+         a block break wears the equipped gear weapon if one is
+         held (axe/shovel 1 on their own class, 3 off-class; a sword
+         swung at blocks 2), otherwise the pickaxe (1 on pick-class,
+         3 off-class); a mob hit wears the weapon 1 (the Longbow 1
+         per shot actually fired); with no gear weapon the pickaxe
+         takes the mob hit for 2, like the reference. Bare hands
+         never wear. A blocked hit wears the Shield 1.
+       - At 0 the tool BREAKS: it leaves the owned set, the equip
+         slot falls back (best remaining pickaxe, else hand; weapon
+         slot empties), and re-crafting it costs the usual materials.
+     ensureDurability() is the migration: any pre-fun7p save's
+     equipped pickaxe and owned gear enter at FULL durability —
+     tools lost to the old overwrite bug are not in the save and
+     cannot be restored from it (Mark's old Diamond pickaxe among
+     them; his currently equipped Gold is the starting owned pick). */
+  const PICK_DURABILITY = { wood: 60, stone: 130, iron: 250, gold: 32, diamond: 1250 };
+  const GEAR_DURABILITY = {
+    'Wood sword': 60, 'Stone sword': 130, 'Iron sword': 250, 'Gold sword': 32,
+    'Crystal sword': 500, 'Diamond sword': 1250,
+    'Wood axe': 60, 'Stone axe': 130, 'Iron axe': 250,
+    'Wood shovel': 60, 'Stone shovel': 130, 'Iron shovel': 250,
+    'Longbow': 380, 'Shield': 330,
+  };
+  function pickDurability(toolId) { return PICK_DURABILITY[toolId] || 0; }
+  function gearDurability(name) { return GEAR_DURABILITY[name] || 0; }
+  function campOf(S) {
+    if (!S.camp || typeof S.camp !== 'object') S.camp = { plots: [], flock: 2, gear: {}, harvest: 0, depth: 0 };
+    if (!S.camp.gear || typeof S.camp.gear !== 'object') S.camp.gear = {};
+    return S.camp;
+  }
+  function ensureDurability(S) {
+    if (!S || typeof S !== 'object') return S;
+    if (!S.picks || typeof S.picks !== 'object' || Array.isArray(S.picks)) S.picks = {};
+    for (const id of Object.keys(S.picks)) {
+      if (!PICK_DURABILITY[id]) { delete S.picks[id]; continue; }
+      const v = Math.floor(Number(S.picks[id]));
+      S.picks[id] = Number.isFinite(v) ? Math.min(PICK_DURABILITY[id], Math.max(1, v)) : PICK_DURABILITY[id];
+    }
+    // migration: the equipped pickaxe of a pre-fun7p save is owned, full
+    if (S.tool && S.tool !== 'hand' && PICK_DURABILITY[S.tool] && !(S.tool in S.picks))
+      S.picks[S.tool] = PICK_DURABILITY[S.tool];
+    if (S.tool && S.tool !== 'hand' && !PICK_DURABILITY[S.tool]) S.tool = 'hand';
+    if (S.tool && S.tool !== 'hand' && !(S.tool in S.picks)) S.tool = bestOwnedPick(S);
+    const c = campOf(S);
+    if (!c.gdur || typeof c.gdur !== 'object' || Array.isArray(c.gdur)) c.gdur = {};
+    for (const name of Object.keys(c.gdur)) {
+      if (!GEAR_DURABILITY[name]) { delete c.gdur[name]; continue; }
+      const v = Math.floor(Number(c.gdur[name]));
+      c.gdur[name] = Number.isFinite(v) ? Math.min(GEAR_DURABILITY[name], Math.max(1, v)) : GEAR_DURABILITY[name];
+    }
+    for (const name of Object.keys(c.gear)) // migration: owned gear enters full
+      if (c.gear[name] && GEAR_DURABILITY[name] && !(name in c.gdur)) c.gdur[name] = GEAR_DURABILITY[name];
+    if (c.shield && !('Shield' in c.gdur)) c.gdur['Shield'] = GEAR_DURABILITY['Shield'];
+    if (!c.shield) delete c.gdur['Shield'];
+    return S;
+  }
+  function bestOwnedPick(S) {
+    let best = 'hand', bl = -1;
+    for (const id of Object.keys(S.picks || {})) {
+      const t = TOOLS.find(t => t.id === id);
+      if (t && t.level > bl) { bl = t.level; best = id; }
+    }
+    return best;
+  }
+  function ownsPick(S, toolId) { return !!(S.picks && toolId in S.picks); }
+  function ownPick(S, toolId) { // craft/grant: enters owned at full durability
+    ensureDurability(S);
+    if (PICK_DURABILITY[toolId] && !(toolId in S.picks)) S.picks[toolId] = PICK_DURABILITY[toolId];
+    return ownsPick(S, toolId);
+  }
+  function ownGear(S, name) { // craft/forge: owned + full durability (Shield rides c.shield)
+    ensureDurability(S);
+    const c = campOf(S);
+    if (name === 'Shield') { c.shield = true; if (!('Shield' in c.gdur)) c.gdur['Shield'] = GEAR_DURABILITY['Shield']; return true; }
+    if (!GEAR.find(g => g.id === name)) return false;
+    c.gear[name] = true;
+    if (GEAR_DURABILITY[name] && !(name in c.gdur)) c.gdur[name] = GEAR_DURABILITY[name];
+    return true;
+  }
+  function durabilityFrac(kind, key, S) {
+    if (kind === 'pick') {
+      const max = PICK_DURABILITY[key];
+      if (!max || !S.picks || !(key in S.picks)) return null;
+      return Math.max(0, Math.min(1, S.picks[key] / max));
+    }
+    const max = GEAR_DURABILITY[key];
+    if (!max || !S.camp || !S.camp.gdur || !(key in S.camp.gdur)) return null;
+    return Math.max(0, Math.min(1, S.camp.gdur[key] / max));
+  }
+  /* What a block break wears, and by how much. slot 'pick' wears the
+     equipped pickaxe, 'gear' the equipped gear weapon. */
+  function mineWear(toolId, weapon, blockId) {
+    const cls = blockToolClass(blockId);
+    if (cls === 'none') return null;
+    if (weapon && weapon.endsWith('axe')) return { slot: 'gear', n: cls === 'axe' ? 1 : 3 };
+    if (weapon && weapon.endsWith('shovel')) return { slot: 'gear', n: cls === 'shovel' ? 1 : 3 };
+    if (weapon && weapon !== 'Longbow' && GEAR_DURABILITY[weapon]) return { slot: 'gear', n: 2 }; // sword on blocks
+    if (toolId === 'hand') return null;
+    return { slot: 'pick', n: cls === 'pick' ? 1 : 3 };
+  }
+  /* What landing a hit on a mob wears. shot=true is a Longbow arrow
+     actually fired (strikePower consumed one). */
+  function strikeWear(toolId, weapon, shot) {
+    if (weapon === 'Longbow') return shot ? { slot: 'gear', n: 1 } : null;
+    if (weapon && GEAR_DURABILITY[weapon]) return { slot: 'gear', n: 1 };
+    if (toolId && toolId !== 'hand') return { slot: 'pick', n: 2 }; // pickaxe used as the weapon
+    return null;
+  }
+  /* Apply wear; returns the broken item's display name or null.
+     On a break the item leaves the owned set and the equip slot
+     falls back — the game never wedges. */
+  function applyWear(S, wear) {
+    if (!wear || !(wear.n > 0)) return null;
+    ensureDurability(S);
+    const c = campOf(S);
+    if (wear.slot === 'pick') {
+      const id = S.tool;
+      if (!id || id === 'hand' || !(id in S.picks)) return null;
+      S.picks[id] -= wear.n;
+      if (S.picks[id] > 0) return null;
+      delete S.picks[id];
+      const name = (TOOLS.find(t => t.id === id) || {}).name || id;
+      S.tool = bestOwnedPick(S);
+      return name;
+    }
+    const name = c.weapon;
+    if (wear.slot === 'shield') {
+      if (!c.shield || !('Shield' in c.gdur)) return null;
+      c.gdur['Shield'] -= wear.n;
+      if (c.gdur['Shield'] > 0) return null;
+      delete c.gdur['Shield']; c.shield = false;
+      return 'Shield';
+    }
+    if (!name || !(name in c.gdur)) return null;
+    c.gdur[name] -= wear.n;
+    if (c.gdur[name] > 0) return null;
+    delete c.gdur[name];
+    delete c.gear[name];
+    if (c.weapon === name) c.weapon = '';
+    return name;
   }
   function gearDamage(weapon) { const g = GEAR.find(x => x.id === weapon); return g && g.damage ? g.damage : 1; }
   function armourReduction(tier) { return Math.min(3, Math.max(0, tier || 0)) * 0.16; }
@@ -3474,7 +3680,8 @@
            borderGet, voidTarget, groundTopY, pitRim, inPit,
            MOB_LOCO, angDiffTo, makeMobBody, mobStep, separationForce,
            swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir, HELD_CATEGORIES, heldCategory, heldPose, heldDetail, fpGearPose, bowDrawPose, eatPose, shieldPose,
-           ORE_REQ, toolLevel, pickSpeed, blockToolClass, canHarvest, requiredTool, toolSpeedFor, mineHint,
+           ORE_REQ, toolLevel, pickSpeed, blockToolClass, canHarvest, requiredTool, toolSpeedFor, mineHint, dropFor,
+           PICK_DURABILITY, GEAR_DURABILITY, pickDurability, gearDurability, ensureDurability, ownsPick, ownPick, ownGear, bestOwnedPick, durabilityFrac, mineWear, strikeWear, applyWear,
            PIXEL_GRIDS, PIXEL_PALETTES, PIXEL_DEPTH, PIXEL_DEPTHS, pixelModel, HELD_PIXEL_ITEMS, pixelKindFor,
            EYE_H, SNEAK_H, SNEAK_EYE_H, STEP_H, REACH, FOV_DEG, NEAR_PLANE, TP_CAM_DIST, WALK_SPEED, SPRINT_SPEED, SNEAK_SPEED, GRAVITY, JUMP_APEX, JUMP_VEL, fovForAspect, defaultState,
            shapeBoxes, cellTopY, FUN7_MATS, slabId, slabMatOf, stairId, stairMatOf, stairDirOf, doorInfo, doorBase, doorToggleId, gateInfo, gateToggleId, isLadderId, onLadder, cleanChestInv, cleanSignText, cleanMeta, metaBeats, chestTransfer, slabTopForHit, stairDirFor, doorBaseForFacing, gateBaseForHit, ladderIdForHit, bedHeadDelta, dropOne, pickupResting, DROP_REST_S, DROP_REST_DIST, ITEM_FORMS, itemForm, itemIcon, invSnapshot, applyInvSnapshot, TRADERS, traderDef, traderLevel, ensureTrader, traderOffers, doTrade, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };

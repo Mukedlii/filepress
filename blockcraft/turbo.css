@@ -112,6 +112,13 @@
 #toolpill .tier-icon{width:27px;height:27px;stroke:none;color:transparent}
 #toolpill .tier-icon use{display:none}
 #toolpill span{color:var(--tier-color,#fff)}
+/* fun7p: durability bars — the tool pill carries one under the tool
+   name; craft/gear cards use the inline .durbar span. */
+#toolpill{position:relative}
+#toolpill .durbar{position:absolute;left:8px;right:8px;bottom:3px;height:3px;border-radius:2px;background:#00000055;overflow:hidden}
+#toolpill .durbar i{display:block;height:100%;border-radius:2px}
+.durbar{display:inline-block;width:64px;height:5px;border-radius:3px;background:#00000055;overflow:hidden;vertical-align:middle}
+.durbar i{display:block;height:100%;border-radius:3px}
 .payment-status{background:#112b32;border:1px solid #8cc9a84d;border-radius:12px;padding:10px;margin-bottom:12px;display:flex;align-items:center;gap:8px;font-size:12px;color:#cce7d7}
 .payment-status div{flex:1}
 .payment-status button{flex:none;min-height:36px;font-size:11px;padding:7px 10px}

@@ -201,7 +201,7 @@ function buildStrip(S) {
     extractConst('ITEM_ART'),
     extract('artStyle'), extract('itemArt'),
     extract('scrollKeep'), extract('scrollRestore'),
-    extract('tileDataURL'), extract('invIcon'), extract('toolDef'),
+    extract('tileDataURL'), extract('invIcon'), extract('toolDef'), extract('durBarHtml'),
     extract('formTileMat'), extract('formMesh'),
     extract('hotbarEligible'), extract('hotbarIds'), extract('syncHotbar'), extract('selectHotbarId'),
     extract('renderHotbar'), extract('renderInventory'),

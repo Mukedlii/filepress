@@ -165,7 +165,7 @@ const near = (a, b, m) => ok(Math.abs(a - b) < 1e-9, m + ' (' + a + ' vs ' + b +
   ok(gameSrc.includes('if (key === p.heldKey) return;'), 'peer hand swaps only on change (no per-frame rebuild)');
   ok(gameSrc.includes('syncPeerHeld(p); // fun7k'), 'mpTick syncs peer hands');
   ok(gameSrc.includes('makeBowTP()') && gameSrc.includes('makeGearToolTP(p.wpn)'), 'peer weapon models: bow + tier tools');
-  ok(indexSrc.includes('logic.js?v=fun7o') && indexSrc.includes('game.js?v=fun7o'), 'cache-bust is fun7l');
+  ok(indexSrc.includes('logic.js?v=fun7p') && indexSrc.includes('game.js?v=fun7p'), 'cache-bust is fun7l');
 }
 
 // ================= G. real code path: THREE-stub ====================
