@@ -3478,14 +3478,17 @@ function tutRing(targetId) {
 }
 function showTutorial(step) {
   tutStep = step;
-  const t = L.TUTORIAL[step];
+  // fun7h: the flow opens with L.INTRO (one sentence: what the game
+  // is), then the unchanged 5 how-to steps of L.TUTORIAL.
+  const flow = L.tutorialFlow();
+  const t = flow[step];
   if (!t) { endTutorial(); return; }
   $('tutorial').classList.add('open');
   $('tut-icon').textContent = t.icon;
   $('tut-title').textContent = t.title;
   $('tut-text').textContent = t.text;
-  $('tut-dots').textContent = L.TUTORIAL.map((_, i) => i === step ? '●' : '○').join('');
-  $('tut-next').textContent = step === L.TUTORIAL.length - 1 ? '▶ Play!' : 'Next ▶';
+  $('tut-dots').textContent = flow.map((_, i) => i === step ? '●' : '○').join('');
+  $('tut-next').textContent = step === flow.length - 1 ? '▶ Play!' : 'Next ▶';
   requestAnimationFrame(() => tutRing(t.target));
 }
 function endTutorial() {
@@ -3497,7 +3500,7 @@ function endTutorial() {
 $('tut-next').addEventListener('pointerdown', e => { e.preventDefault(); sfx.pop(); showTutorial(tutStep + 1); });
 $('tut-skip').addEventListener('pointerdown', e => { e.preventDefault(); endTutorial(); toast('❓ Tap ? anytime to replay the guide'); });
 pressBtn('btn-help', () => showTutorial(0));
-addEventListener('resize', () => { if (tutStep >= 0) tutRing(L.TUTORIAL[tutStep].target); });
+addEventListener('resize', () => { if (tutStep >= 0) { const t = L.tutorialFlow()[tutStep]; if (t) tutRing(t.target); } });
 
 // ---- sheets: shop / quests / craft -------------------------------------------
 /* scroll-keep-v1 (Mark 2026-12-28 23:41): sheet lists are rebuilt with

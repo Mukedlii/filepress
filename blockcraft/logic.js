@@ -725,6 +725,16 @@
       text: 'At night slimes bounce around — and the King Slime may appear! Check 🏆 for quests and your daily chest.' },
   ];
 
+  /* fun7h (2026-12-30, napi javítási kör 2. tétel): the game opens
+     with ONE sentence stating what BlockCraft IS and what the player
+     is here to do — the essence up front, before the how-to steps
+     (Mark's starter tutorial-video pattern). The 5 TUTORIAL steps
+     stay untouched; INTRO is a separate first card in the flow, with
+     no ring target (nothing to point at yet). */
+  const INTRO = { icon: '🌍', title: 'Welcome to BlockCraft!', target: null,
+    text: 'Mine blocks, craft tools and build anything you can imagine in your own voxel world — explore by day, survive the night!' };
+  function tutorialFlow() { return [INTRO, ...TUTORIAL]; }
+
   // gameplay-v1 first-60-seconds chain: sequential, skippable, persisted
   const FIRST60 = [
     { id:'log',     icon:'🌳', name:'Punch a tree — get 1 Log',        reward:10 },
@@ -2794,7 +2804,7 @@
       : { ghost: false, pickaxe: true, heldBlock: false, crack: true, outline: true };
   }
   return { GEAR, gearSpeedMul, gearDamage, armourReduction, ARMOR_TIERS, armorTier, HOSTILES, hostileDef, nightMenace, hostileHp, hostileDamage, AGGRO_R, LEASH_R, HOSTILE_HURT_CD, SPAWN_MIN_DIST, chaseDecision, installId, GOLEM, golemEnraged, golemSlamInterval, SECRET_REWARD, ensureSecrets, secretIndexAt, discoverSecret, nearestSecret, compassArrow, compassFor, weekKey, ensureWeek, weekProgress, GRINCH, grinchEnraged, grinchSpeedMul, grinchCdMul, grinchReward, grinchOutcome, TREE_CANOPY, treeCells, presentCell, overlayGet, groundSealCells, cleanMode, modeVisibility, winterDay, winterProgress, winterReward, SNOW, precipVisible, weatherCycle, targetBlockAt, placementFor, placementPlan, ghostGeometry, mulberry32, fbm, BLOCKS, ITEMS, itemName, RECIPES, canCraft, doCraft,
-           levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL,
+           levelForXp, PLACEABLE, TOOLS, SHOP, QUESTS, TUTORIAL, INTRO, tutorialFlow,
            nextQuest, FIRST60, ensureFirst60, first60Next, advanceFirst60, skipFirst60, magnetStep, rollChest,
            CHAIN, CHAIN_FINAL, ensureChain, chainCurrent, chainStageProgress, chainReqProgress, chainOnEvent, chainSettle,
            localDayKey, DAILY_CHALLENGES, ensureDailyChallenge, dailyChallengeProgress, dailyChallengeStreak, completeDailyChallenge,
