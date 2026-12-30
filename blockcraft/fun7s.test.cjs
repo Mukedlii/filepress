@@ -6,6 +6,10 @@
 //      figure), DROP moves to the SNEAK side, and PLACE shrinks and
 //      separates diagonally from MINE ("összefolyik sokszor és
 //      rosszat nyomok" — they blended and he kept mis-tapping).
+// fun7t (2026-12-30 23:52, Mark): "Inkább legyen a place rendes
+//      méret, mint ami volt" — the PLACE shrink is reverted: section 4
+//      below now pins the ORIGINAL fun7r geometry (164x48 spanning
+//      both columns). Everything else in this file stays as fun7s.
 // Run: node fun7s.test.cjs
 const fs = require('fs');
 const path = require('path');
@@ -81,31 +85,26 @@ ok(gameSrc.includes("pressBtn('btn-careful'"), 'the SNEAK press binding is uncha
   ok(gameSrc.includes("pressBtn('btn-drop', () => dropSelected())"), 'the DROP binding is unchanged (function untouched)');
 }
 
-/* ---------- 4. PLACE smaller and clearly apart from MINE ----------- */
+/* ---------- 4. PLACE: original size restored in fun7t ------------- */
 {
   const place = indexSrc.match(/#btn-place\{([^}]*)\}/);
-  ok(!!place && /width:78px/.test(place[1]) && /height:48px/.test(place[1]), 'PLACE is 78x48 (was 164x48 spanning both columns)');
-  ok(indexSrc.includes('grid-template-areas:"eat fly" "place ." "jump mine"'), 'PLACE occupies only the JUMP column; the cell above MINE is empty');
+  ok(!!place && /width:164px/.test(place[1]) && /height:48px/.test(place[1]), 'fun7t: PLACE is 164x48 again, spanning both columns (the fun7s 78x48 shrink reverted at his word)');
+  ok(indexSrc.includes('grid-template-areas:"eat fly" "place place" "jump mine"'), 'PLACE spans both columns in the row directly above MINE (the fun7r layout)');
   const grid = indexSrc.match(/\.abtns\{[^}]*grid-template-areas[^}]*\}/);
-  ok(!!grid && /gap:12px/.test(grid[0]), 'action grid gap grows 8px -> 12px (the effective .abtns rule, the one carrying the areas)');
-  ok(/#btn-place\{width:64px;height:43px\}/.test(turboSrc), 'small-screen PLACE is 64px wide too (was 134px)');
-  ok(/\.abtns\{grid-template-columns:64px 64px;gap:10px\}/.test(turboSrc), 'small-screen grid gap grows 6px -> 10px');
-  // geometry, base layout: columns 78px, PLACE in col 1 / row 2,
-  // MINE in col 2 / row 3. fun7r: PLACE spanned 164px directly above
-  // MINE with an 8px gap, and MINE's touch halo reached 6px up, so
-  // the effective clearance was 2px. fun7s: nearest-corner distance
-  // between the two buttons is sqrt(dx^2 + dy^2) with dx = the 12px
-  // column gap and dy = the 12px row gap.
-  const before = 8 - 6;                       // fun7r effective clearance: 2px
-  const dx = 12, dy = 12;                     // fun7s: PLACE right edge -> MINE left edge, PLACE bottom -> MINE top
-  const after = Math.hypot(dx, dy);           // ~17px, and the buttons no longer share an edge at all
-  ok(after > before * 8, 'PLACE-MINE clearance grows from ~' + before + 'px (shared edge) to ~' + Math.round(after) + 'px (diagonal, no shared edge)');
+  ok(!!grid && /gap:8px/.test(grid[0]), 'action grid gap is back to 8px (fun7s had grown it to 12px)');
+  ok(/#btn-place\{width:134px;height:43px\}/.test(turboSrc), 'small-screen PLACE is 134px wide again, spanning both columns (fun7s: 64px)');
+  ok(/\.abtns\{grid-template-columns:64px 64px;gap:6px\}/.test(turboSrc), 'small-screen grid gap is back to 6px (fun7s: 10px)');
+  // geometry check, base layout: two 78px columns + the 8px gap add
+  // up to exactly the 164px PLACE width, so the restored button sits
+  // flush over both columns again, as in fun7r.
+  eq(78 + 8 + 78, 164, 'columns + gap = the restored 164px PLACE width (flush span)');
+  eq(64 + 6 + 64, 134, 'small-screen columns + gap = the restored 134px PLACE width');
   const mine = indexSrc.match(/#btn-jump,#btn-break\{([^}]*)\}/);
-  ok(!!mine && /width:78px/.test(mine[1]) && /height:78px/.test(mine[1]), 'MINE (and JUMP) keep their full 78x78 size — only PLACE shrank');
+  ok(!!mine && /width:78px/.test(mine[1]) && /height:78px/.test(mine[1]), 'MINE (and JUMP) keep their full 78x78 size');
 }
 
 /* ---------- 5. cache-bust ------------------------------------------ */
-eq((indexSrc.match(/v=fun7s/g) || []).length, 4, 'index.html references ?v=fun7s x4');
-ok(!indexSrc.includes('v=fun7r'), 'no stale fun7r asset reference remains');
+eq((indexSrc.match(/v=fun7t/g) || []).length, 4, 'index.html references ?v=fun7t x4');
+ok(!indexSrc.includes('v=fun7s'), 'no stale fun7s asset reference remains');
 
 console.log('fun7s.test.cjs: ' + n + ' assertions passed');

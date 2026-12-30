@@ -110,13 +110,13 @@ canvas{display:block;touch-action:none}
 #joy{width:112px;height:112px;bottom:calc(env(safe-area-inset-bottom,0px) + 112px);background:rgba(13,20,38,.28)}
 #joyknob{width:50px;height:50px;background:rgba(255,255,255,.62);border:2px solid rgba(255,255,255,.75)}
 .controls{position:fixed;right:10px;bottom:calc(env(safe-area-inset-bottom,0px) + 100px);z-index:11;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
-.abtns{position:static;display:grid;grid-template-columns:78px 78px;gap:12px;grid-template-areas:"eat fly" "place ." "jump mine"}/* fun7s: PLACE sits over the JUMP column only, diagonally away from MINE, and the grid gap grows 8px -> 12px (Mark: the two buttons blended together and he kept hitting the wrong one) */
+.abtns{position:static;display:grid;grid-template-columns:78px 78px;gap:8px;grid-template-areas:"eat fly" "place place" "jump mine"}/* fun7t: PLACE is back to its original full size spanning both columns (164x48) at Mark's word — the fun7s shrink (78px, JUMP column only, 12px gap) is reverted; only the PLACE geometry changes, the fun7s SNEAK/DROP cluster and latch-free mining stay */
 .abtn{width:56px;height:56px;justify-self:center;border-radius:17px;border:1.5px solid rgba(255,255,255,.4);background:rgba(13,20,38,.58);box-shadow:0 3px 10px rgba(0,0,0,.28);position:relative;touch-action:none}
 .abtn .ic{width:25px;height:25px}
 .abtn small{font-size:8.5px;letter-spacing:.7px;margin-top:2px}
 .abtn .badge{position:absolute;top:-5px;right:-5px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:#ff7043;color:#fff;font-size:11px;font-weight:900;display:grid;place-items:center;border:2px solid #fff}
 #btn-eat{grid-area:eat}#btn-fly{grid-area:fly}
-#btn-place{grid-area:place;width:78px;height:48px;flex-direction:row;gap:5px}
+#btn-place{grid-area:place;width:164px;height:48px;flex-direction:row;gap:7px}
 #btn-jump{grid-area:jump}#btn-break{grid-area:mine}
 #btn-jump,#btn-break{width:78px;height:78px;border-radius:22px;border-width:2px}
 #btn-jump .ic,#btn-break .ic{width:34px;height:34px}
@@ -151,7 +151,7 @@ canvas{display:block;touch-action:none}
 .controls{z-index:29}
 #joy{z-index:29}
 #toast{pointer-events:none}
-#btn-jump::after,#btn-break::after{content:'';position:absolute;inset:-6px -12px -12px -12px;border-radius:26px}/* fun7j: top extension capped at 6px — the PLACE row sits above JUMP/MINE, so the old 12px reach overlapped PLACE's lower strip and a low PLACE tap could land on JUMP instead. fun7s: the row gap is 12px now and PLACE sits over the JUMP column only, so the 6px reach stops well short of it. */
+#btn-jump::after,#btn-break::after{content:'';position:absolute;inset:-6px -12px -12px -12px;border-radius:26px}/* fun7j: top extension capped at 6px — the PLACE row sits 8px above JUMP/MINE, so the old 12px reach overlapped PLACE's lower strip and a low PLACE tap could land on JUMP instead. fun7t: PLACE spans both columns again at its original size, so this is once more the fun7r geometry the cap was tuned for. */
 #breakbar{pointer-events:none}
 .controls,.controls button,#joy{pointer-events:auto}
 #btn-jump.jumpflash{background:#ffd54f!important;color:#263238!important;transform:scale(1.08);box-shadow:0 0 24px #ffd54f}
@@ -159,7 +159,7 @@ canvas{display:block;touch-action:none}
 #underwater{position:fixed;inset:0;z-index:8;pointer-events:none;display:none;background:linear-gradient(180deg,rgba(10,80,180,.42),rgba(4,40,120,.55))}
 #airbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 196px);z-index:26;pointer-events:none;font-size:15px;letter-spacing:2px;text-shadow:0 1px 4px #000;display:none}
 </style>
-<link rel="stylesheet" href="./turbo.css?v=fun7s">
+<link rel="stylesheet" href="./turbo.css?v=fun7t">
 <style>
 #btn-quests.yuletide{box-shadow:0 0 0 2px #ffd26b inset;background:#872741;color:#ffefb3}
 .sheet .winter-card{border:2px solid #edc372;background:radial-gradient(ellipse at 92% 0%,#8f2441,transparent 42%),linear-gradient(150deg,#134f48,#0a2731);padding:16px}
@@ -307,9 +307,9 @@ canvas{display:block;touch-action:none}
   <div class="sub" id="winter-hint" style="font-size:12px">Hammer → Fishing · Craft a rod and catch fish by the shore</div>
 </div>
 <audio id="soundtrack-player" preload="none" hidden></audio>
-<script src="./logic.js?v=fun7s"></script>
-<script src="./itemicons.js?v=fun7s"></script>
+<script src="./logic.js?v=fun7t"></script>
+<script src="./itemicons.js?v=fun7t"></script>
 <script src="./music.js"></script>
-<script src="./game.js?v=fun7s"></script>
+<script src="./game.js?v=fun7t"></script>
 </body>
 </html>

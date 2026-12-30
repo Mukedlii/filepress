@@ -204,6 +204,6 @@ checkProjection('pickaxe/diamond', G.makeCharacter('royal', 'diamond'));
 }
 
 // ================= cache-bust ======================================
-ok(indexSrc.includes('logic.js?v=fun7s') && indexSrc.includes('game.js?v=fun7s'), 'cache-bust is fun7n');
+ok(indexSrc.includes('logic.js?v=fun7t') && indexSrc.includes('game.js?v=fun7t'), 'cache-bust is fun7n');
 
 console.log('fun7n.test.cjs: ' + n + ' assertions passed');

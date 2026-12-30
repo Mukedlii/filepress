@@ -168,9 +168,9 @@ ok(indexSrc.includes('id="chestmark"'), 'index.html carries the chest marker HUD
 ok(gameSrc.includes('function updateChestMark()') && gameSrc.includes('L.nearestOwnChest'), 'game.js updates the marker from the logic helper');
 ok(gameSrc.includes('S.chestMark !== false'), 'game.js: the marker defaults ON and is toggleable');
 // cache-bust
-ok(indexSrc.includes('logic.js?v=fun7s') && indexSrc.includes('game.js?v=fun7s') &&
-   indexSrc.includes('itemicons.js?v=fun7s') && indexSrc.includes('turbo.css?v=fun7s'),
+ok(indexSrc.includes('logic.js?v=fun7t') && indexSrc.includes('game.js?v=fun7t') &&
+   indexSrc.includes('itemicons.js?v=fun7t') && indexSrc.includes('turbo.css?v=fun7t'),
    'index.html cache-bust is fun7r');
-ok(sheetSrc.includes('logic.js?v=fun7s'), 'icon-sheet cache-bust is fun7r');
+ok(sheetSrc.includes('logic.js?v=fun7t'), 'icon-sheet cache-bust is fun7r');
 
 console.log('fun7r: ' + n + ' assertions passed');
