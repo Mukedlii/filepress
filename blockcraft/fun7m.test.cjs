@@ -44,20 +44,24 @@ ok(WORLD_H * L.fpGearPose('Diamond sword').scale * fpScale >= 0.58,
    'FP sword effective height >= 0.58 (fun7l: 0.43)');
 ok(WORLD_H * L.fpGearPose('pickaxe').scale * fpScale >= 0.46,
    'FP pickaxe effective height >= 0.46 (fun7l: 0.33)');
-// TP scales in the builders
-ok(gameSrc.includes('sw.scale.setScalar(.95);a.add(sw)'), 'hero sword TP scale is .95 (fun7l: .82)');
-ok(gameSrc.includes('model = makeSword(p.wpn); sc = 0.95;'), 'peer sword TP scale is 0.95 (fun7l: 0.82)');
+// TP scales in the builders — fun7n RE-SIZED these down (Mark's photo:
+// the TP held sprite loomed in front of the character); the fun7m
+// values live on in FP only. Current TP pins are asserted here so this
+// file stays the scale ledger; fun7n.test.cjs measures the geometry.
+ok(gameSrc.includes('sw.scale.setScalar(.74);a.add(sw)'), 'hero sword TP scale is .74 (fun7m: .95, fun7n re-size)');
+ok(gameSrc.includes('model = makeSword(p.wpn); sc = 0.74;'), 'peer sword TP scale is 0.74 (fun7m: 0.95, fun7n re-size)');
 {
   const toolFP = gameSrc.slice(gameSrc.indexOf('function makeToolFP('), gameSrc.indexOf('function makeBowTP('));
   ok(toolFP.includes('setScalar(0.88)'), 'FP axe/shovel scale is 0.88 (fun7l: 0.72)');
   const gearTP = gameSrc.slice(gameSrc.indexOf('function makeGearToolTP('), gameSrc.indexOf('function makeShieldFP('));
-  ok(gearTP.includes('setScalar(0.95)'), 'TP axe/shovel scale is 0.95 (fun7l: 0.8)');
+  ok(gearTP.includes('setScalar(0.74)'), 'TP axe/shovel scale is 0.74 (fun7m: 0.95, fun7n re-size)');
   const bowTP = gameSrc.slice(gameSrc.indexOf('function makeBowTP('), gameSrc.indexOf('function makeGearToolTP('));
-  ok(bowTP.includes('setScalar(1.02)'), 'TP bow scale is 1.02 (fun7l: 0.9)');
+  ok(bowTP.includes('setScalar(0.78)'), 'TP bow scale is 0.78 (fun7m: 1.02, fun7n re-size)');
 }
-// TP sword world length: sprite x scale — a full-length sword at the
-// avatar's side, reference-style (fun7l: 1.06*0.82 = 0.87).
-ok(WORLD_H * 0.95 >= 1.1, 'TP sword renders >= 1.1 world units long (fun7l: 0.87)');
+// TP sword world length: sprite x scale. fun7m pushed this to
+// 1.22*0.95 = 1.16 (65% of the avatar) — fun7n pulled TP back to the
+// reference band: 1.22*0.74 = 0.90, ~50% of avatar height.
+ok(WORLD_H * 0.74 >= 0.85 && WORLD_H * 0.74 <= 0.95, 'TP sword renders ~0.90 world units long (fun7n band; fun7m: 1.16)');
 
 // ================= 2. bolder silhouettes ===========================
 const G = L.PIXEL_GRIDS;
@@ -139,6 +143,6 @@ for (const kind of Object.keys(G)) {
 }
 
 // ================= cache-bust ======================================
-ok(indexSrc.includes('logic.js?v=fun7m') && indexSrc.includes('game.js?v=fun7m'), 'cache-bust is fun7m');
+ok(indexSrc.includes('logic.js?v=fun7n') && indexSrc.includes('game.js?v=fun7n'), 'cache-bust is fun7m');
 
 console.log('fun7m.test.cjs: ' + n + ' assertions passed');

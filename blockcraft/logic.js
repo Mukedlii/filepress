@@ -2303,7 +2303,17 @@
      phase — only the shoulder angle animates. */
   const GRIP_Y = -0.52;
   const GRIP_X = 0.68, GRIP_Z = 0.45; // outward roll: head readable from behind // fixed handheld transform
-  const PICK_SCALE_TP = 0.85, PICK_GRIP_FRAC = 0.34;
+  /* fun7n: TP held-item scales came DOWN across the board (Mark's
+     2026-12-30 photo: the third-person held sprite loomed like a
+     giant flat "vesszo" in front of the character). The fun7m bump
+     (sprite 1.22 + TP scales .85-.95) made the TP pickaxe a
+     1.04-unit near-square panel = ~58% of the avatar's height,
+     face-on to the rear camera. TP now targets the reference
+     proportion (long axis ~45-55% of avatar height): pickaxe .66
+     (0.81 world), sword/axe/shovel .74 (0.90), bow .78 (0.95) —
+     the .74/.78 live in game.js builders; FP scales are UNCHANGED
+     (fpGearPose / makeToolFP / PIXEL_WORLD_H stay fun7m). */
+  const PICK_SCALE_TP = 0.66, PICK_GRIP_FRAC = 0.34;
   const TOOL_HEAD_DIST = (0.68 - 0.22) * PICK_SCALE_TP; // fist -> head centre
   /* Shoulder swing curve: raise (wind-up) to peak at phase 0.35,
      strike down through impact at SWING_IMPACT=0.5, follow-through,

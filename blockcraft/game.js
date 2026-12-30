@@ -431,7 +431,7 @@ function loadout(g){
   }else if(c.weapon.endsWith('axe')||c.weapon.endsWith('shovel')){
    a.add(makeGearToolTP(c.weapon)); // fun7l: EVERY tier — a Wood axe used to fall into the sword branch here and wear a stone-sword lookalike on the hero too
   }else{
-   const sw=makeSword(c.weapon);sw.scale.setScalar(.95);a.add(sw); // fun7l: pixel sword; fun7m: fuller length in the fist (was .82)
+   const sw=makeSword(c.weapon);sw.scale.setScalar(.74);a.add(sw); // fun7l: pixel sword; fun7m: .95 fuller length; fun7n: TP re-sized to .74 (0.90 world, ~50% of avatar height) — the .95 panel loomed in front of the character
   }
   poseTool(u,0,0);
  }
@@ -1647,7 +1647,7 @@ function makeCharacter(skinId, toolTier, appearance='default') {
   let grip = null;
   if (toolTier && toolTier !== 'hand') {
     const pick = makePickaxe(toolTier);
-    pick.scale.setScalar(L.PICK_SCALE_TP); // mech-fix-v1 handheld scale 0.85
+    pick.scale.setScalar(L.PICK_SCALE_TP); // mech-fix-v1 handheld scale; fun7n: L.PICK_SCALE_TP .85 -> .66 (TP only, FP untouched)
     // fun7l: the pixel model's origin IS its grip point (the fist
     // wraps the handle there), so no extra offset — the old smooth
     // model needed -0.22 to pull its base-origin handle into the fist.
@@ -2532,14 +2532,14 @@ function makeBowTP() {
   // buildHeld — its string/arrow are separate meshes the draw
   // animation moves, which a single merged drawing cannot do.
   const g = pixelMesh('bow', 'Longbow') || new THREE.Group();
-  g.scale.setScalar(1.02); // fun7m: fuller bow on the avatar (was 0.9)
+  g.scale.setScalar(0.78); // fun7m: 1.02 fuller bow; fun7n: TP re-sized to 0.78 (0.95 world)
   return g;
 }
 function makeGearToolTP(name) {
   // fun7l: TP/peer axe/shovel = the pixel models, loadout proportions.
   const kind = name.endsWith('axe') ? 'axe' : 'shovel';
   const g = pixelMesh(kind, name) || new THREE.Group();
-  g.scale.setScalar(0.95); // fun7m: bigger in the fist (was 0.8)
+  g.scale.setScalar(0.74); // fun7m: 0.95 bigger in the fist; fun7n: TP re-sized to 0.74 (0.90 world)
   return g;
 }
 /* fun7k: FP off-hand shield mesh (own boxes, same palette as the TP
@@ -5564,7 +5564,7 @@ function syncPeerHeld(p) {
     let model = null, sc = 1;
     if (p.wpn === 'Longbow') model = makeBowTP();
     else if (p.wpn.endsWith('axe') || p.wpn.endsWith('shovel')) model = makeGearToolTP(p.wpn);
-    else { model = makeSword(p.wpn); sc = 0.95; } // fun7m: same fuller sword scale as the hero (was 0.82)
+    else { model = makeSword(p.wpn); sc = 0.74; } // fun7m: 0.95, same as the hero; fun7n: TP re-sized to 0.74, hero and peers in step
     if (model) { model.scale.setScalar(sc); grip.add(model); }
     u.armR.add(grip); u.grip = grip; p.wpnGrip = grip;
     poseTool(u, 0, 0);

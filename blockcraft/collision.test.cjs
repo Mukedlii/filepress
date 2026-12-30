@@ -414,7 +414,7 @@ for (const [speed, dt] of [[5.4, 0.02], [8.9, 0.02], [11, 0.05], [11, 0.12], [30
   const headIdle = L.toolHeadPos(0, 0);
   ok(headIdle.y > hand.y + 0.2 && headIdle.z < L.PLAYER_R,
      `idle head above fist, inside wall face when pressed: ${JSON.stringify(headIdle)}`);
-  ok(L.PICK_SCALE_TP === 0.85 && L.PICK_GRIP_FRAC > 0 && L.PICK_GRIP_FRAC < 0.4,
+  ok(L.PICK_SCALE_TP === 0.66 && L.PICK_GRIP_FRAC > 0 && L.PICK_GRIP_FRAC < 0.4,
      'TP handheld scale 0.85, grip lower third');
 
   // no-penetration sim: facing a wall at any mining distance, with
