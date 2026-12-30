@@ -3122,6 +3122,7 @@ function setGhost(cells, ok) {
 function hideGhost() { placeGhost.visible = false; }
 let placeFlashUntil = 0, placeToastAt = 0;
 let breaking = null, breakProgress = 0, breakHeld = false;
+let mineLatch = false; // fun7r: after a block breaks, mining stays latched off until MINE is released and pressed again (L.mineLatchStep)
 function lookDir() {
   return new THREE.Vector3(
     -Math.sin(player.yaw) * Math.cos(player.pitch),
@@ -3205,6 +3206,31 @@ function updateCompass() {
   }
   if (txt !== compassText) { compassText = txt; el.textContent = txt; el.style.display = txt ? 'block' : 'none'; }
 }
+/* fun7r: own-chest marker — while enabled (S.chestMark !== false,
+   toggled in the chest sheet), a small pill under the compass
+   points at the player's NEAREST OWN chest with an 8-way arrow +
+   distance, exactly the compass pattern above. Other players'
+   chests are never shown (L.nearestOwnChest filters by owner).
+   Hidden while standing at the chest itself (< 2.5 blocks). */
+let chestMarkText = '';
+function updateChestMark() {
+  const el = $('chestmark'); if (!el) return;
+  let txt = '';
+  if (S.chestMark !== false && !room) {
+    const entries = [];
+    for (const [k, e] of fun7MetaMap) {
+      if (!e || !e.meta || e.meta.t !== 'chest') continue;
+      const q = k.split(',').map(Number);
+      if (q.length === 3) entries.push({ x: q[0], y: q[1], z: q[2], meta: e.meta });
+    }
+    const n = L.nearestOwnChest(entries, mpMyId, player.pos);
+    if (n && n.dist > 2.5) {
+      const heading = Math.atan2(-Math.sin(player.yaw), -Math.cos(player.yaw));
+      txt = '🧰 ' + L.compassArrow(Math.atan2(n.dx, n.dz) - heading) + ' ' + Math.round(n.dist) + ' blocks';
+    }
+  }
+  if (txt !== chestMarkText) { chestMarkText = txt; el.textContent = txt; el.style.display = txt ? 'block' : 'none'; }
+}
 /* fun7: paired blocks (door, bed) clear BOTH cells with a single
    canonical drop; a mined storage chest spills its whole contents as
    pickups (nothing is ever lost); a mined sign drops the sign and
@@ -3259,6 +3285,11 @@ function breakBlock(hit) {
   if(room)return roomEdit(hit.x,hit.y,hit.z,0);
   L.ensureExpeditions(S);
   const def = L.BLOCKS[hit.id];
+  /* fun7r: defense in depth — another player's owned chest never
+     breaks through ANY path (the frame loop already refuses to
+     crack it). Own and unclaimed chests fall through to the fun7
+     spill below. */
+  if (hit.id === 148 && L.chestAccess(fun7MetaGet(hit.x, hit.y, hit.z), mpMyId, levelNow(), Date.now()).protectedChest) return;
   if (L.doorInfo(hit.id) || hit.id === 149 || hit.id === 150 || hit.id === 148 || hit.id === 151) { fun7BreakBlock(hit); return; }
   if (hit.id === 24) { // treasure chest
     setB(hit.x, hit.y, hit.z, 0);
@@ -3379,6 +3410,7 @@ function placeBlock() {
     S.inv[id]--; S.stats.placed++; first60Event('placed');
     for (const c of plan.cells) setB(c.x, c.y, c.z, c.id);
     sfx.place(matOf(id)); triggerSwing(true); refreshHUD(); renderHotbar(); save(); checkQuests();
+    if (id === 148) fun7MetaSet(plan.cells[0].x, plan.cells[0].y, plan.cells[0].z, { t: 'chest', inv: {}, own: mpMyId }); // fun7r: a placed chest belongs to its placer
     if (id === 151) fun7OpenSign(plan.cells[0].x, plan.cells[0].y, plan.cells[0].z);
     return true;
   }
@@ -3737,6 +3769,7 @@ function releaseInputs() {
   Object.keys(keys).forEach(k => keys[k] = false);
   joyId = null; joyVec = {x:0,y:0}; knob.style.transform = 'translate(-50%, -50%)';
   sprinting = breakHeld = placeHeld = jumpHeld = flyUpHeld = flyDownHeld = false;
+  mineLatch = false; // fun7r: a dropped input re-arms mining
   jumpBufferUntil = 0; lookPointers.clear(); joyTap.reset();
 }
 addEventListener('blur', releaseInputs);
@@ -5298,40 +5331,104 @@ function fun7Card(iconHtml, title, sub, btnText, onClick, disabled) {
   }
   return card;
 }
+/* fun7r: chest meta writes go through ONE merge-preserving helper —
+   contents, owner and the robbery stamp always travel together, so
+   a store/take can never silently wipe the ownership. */
+let fun7RobSession = null; // {key, taken} — the running robbery on the currently open chest
+function fun7ChestWrite(x, y, z, inv, extra) {
+  const cur = fun7MetaGet(x, y, z);
+  const m = { t: 'chest', inv: L.cleanChestInv(inv) };
+  const own = (extra && extra.own) || (cur && cur.own);
+  if (own) m.own = own;
+  const robAt = extra && extra.robAt !== undefined ? extra.robAt : (cur && cur.robAt);
+  if (robAt) { m.robAt = robAt; const rb = (extra && extra.robBy) || (cur && cur.robBy); if (rb) m.robBy = rb; }
+  fun7MetaSet(x, y, z, m);
+}
+function fun7ChestCdText(ms) {
+  const mins = Math.ceil(ms / 60000);
+  return mins >= 60 ? Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm' : mins + 'm';
+}
 function renderFun7Chest() {
   if (!fun7ChestCell) return;
   const [x, y, z] = fun7ChestCell;
   if (getB(x, y, z) !== 148) { closeSheets(); return; }
   const meta = fun7MetaGet(x, y, z);
   const chest = L.cleanChestInv(meta && meta.t === 'chest' ? meta.inv : {});
+  const access = L.chestAccess(meta, mpMyId, levelNow(), Date.now());
+  const key = x + ',' + y + ',' + z;
+  if (!fun7RobSession || fun7RobSession.key !== key) fun7RobSession = { key, taken: 0 };
   const body = $('fun7-body'); const keepTop = scrollKeep(body); body.innerHTML = '';
   const note = document.createElement('p');
   note.style.cssText = 'opacity:.85;font-size:13px;margin-bottom:10px';
-  note.textContent = 'Shared storage: anyone can open this chest and take from it — there is no lock. Tap a stack to move the whole stack.';
+  if (access.owner) {
+    note.textContent = '🔐 Your chest. Only you can mine it up. Other players may open it and take a level-sized share (their level × ' + L.CHEST_ROB_PER_LEVEL + ' items) — their first take then locks it for ' + (L.CHEST_ROB_COOLDOWN_MS / 3600000) + ' hours. Tap a stack to move the whole stack.';
+  } else if (access.canRob) {
+    note.textContent = '🧰 Another player\'s chest. You may take up to ' + access.robLimit + ' items (your level ' + levelNow() + ' × ' + L.CHEST_ROB_PER_LEVEL + ')' +
+      (fun7RobSession.taken ? ' — taken so far: ' + fun7RobSession.taken + ' / ' + access.robLimit + '.' : '.') +
+      ' Your first take locks this chest for ' + (L.CHEST_ROB_COOLDOWN_MS / 3600000) + ' hours.';
+  } else {
+    note.textContent = '🔒 Recently robbed — this chest is locked for ' + fun7ChestCdText(access.cooldownLeft) + '. You can look inside and store, but not take.';
+  }
   body.appendChild(note);
   const h1 = document.createElement('h3'); h1.textContent = '🧰 In the chest'; body.appendChild(h1);
   const chestIds = Object.keys(chest).map(Number).sort((a, b) => a - b);
   if (!chestIds.length) { const e = document.createElement('p'); e.textContent = 'Empty.'; body.appendChild(e); }
   for (const id of chestIds) {
-    body.appendChild(fun7Card(invIcon(id), L.itemName(id) + ' ×' + chest[id], 'Stored here', 'Take', () => {
-      const ch = L.cleanChestInv(chest);
-      const moved = L.chestTransfer(S.inv, ch, id, ch[id] || 0, 'out');
-      if (moved) { fun7MetaSet(x, y, z, { t: 'chest', inv: ch }); sfx.pickup(); refreshAll(); save(); renderFun7Chest(); }
-    }));
+    const takeLabel = access.owner ? 'Take' : (access.canRob ? 'Take' : 'Locked');
+    body.appendChild(fun7Card(invIcon(id), L.itemName(id) + ' ×' + chest[id], 'Stored here', takeLabel, () => {
+      /* re-read the meta at click time: the rules run on the freshest
+         shared state, never on the render-time snapshot. */
+      const fresh = fun7MetaGet(x, y, z);
+      const acc2 = L.chestAccess(fresh, mpMyId, levelNow(), Date.now());
+      const ch = L.cleanChestInv(fresh && fresh.t === 'chest' ? fresh.inv : {});
+      if (acc2.owner) {
+        const moved = L.chestTransfer(S.inv, ch, id, ch[id] || 0, 'out');
+        if (moved) { fun7ChestWrite(x, y, z, ch); sfx.pickup(); refreshAll(); save(); renderFun7Chest(); }
+        return;
+      }
+      if (!acc2.canRob) { toast('🔒 This chest is locked for ' + fun7ChestCdText(acc2.cooldownLeft)); renderFun7Chest(); return; }
+      const n = L.chestRobTake(acc2, fun7RobSession.taken, ch[id] || 0);
+      if (n <= 0) { toast('🧰 That is your whole share — ' + acc2.robLimit + ' items at your level'); renderFun7Chest(); return; }
+      const firstTake = fun7RobSession.taken === 0;
+      const moved = L.chestTransfer(S.inv, ch, id, n, 'out');
+      if (moved) {
+        fun7RobSession.taken += moved;
+        fun7ChestWrite(x, y, z, ch, firstTake ? { robAt: Date.now(), robBy: mpMyId } : undefined);
+        sfx.pickup(); refreshAll(); save(); renderFun7Chest();
+      }
+    }, !access.owner && !access.canRob));
   }
   const h2 = document.createElement('h3'); h2.textContent = '🎒 Your bag'; h2.style.marginTop = '14px'; body.appendChild(h2);
   const bagIds = Object.keys(S.inv).map(Number).filter(id => S.inv[id] > 0).sort((a, b) => a - b);
   if (!bagIds.length) { const e = document.createElement('p'); e.textContent = 'Your bag is empty.'; body.appendChild(e); }
   for (const id of bagIds) {
     body.appendChild(fun7Card(invIcon(id), L.itemName(id) + ' ×' + S.inv[id], 'In your bag', 'Store', () => {
-      const ch = L.cleanChestInv(chest);
+      const fresh = fun7MetaGet(x, y, z);
+      const ch = L.cleanChestInv(fresh && fresh.t === 'chest' ? fresh.inv : {});
       const moved = L.chestTransfer(S.inv, ch, id, S.inv[id] || 0, 'in');
-      if (moved) { fun7MetaSet(x, y, z, { t: 'chest', inv: ch }); sfx.place(matOf(id)); refreshAll(); save(); renderFun7Chest(); }
+      if (moved) { fun7ChestWrite(x, y, z, ch); sfx.place(matOf(id)); refreshAll(); save(); renderFun7Chest(); }
     }));
   }
+  /* fun7r: the own-chest HUD marker toggle lives here, where the
+     chests are — it points at YOUR nearest chest only, never at
+     another player's. Default ON (S.chestMark !== false). */
+  const markOn = S.chestMark !== false;
+  body.appendChild(fun7Card('<div class="ic">📍</div>', 'My-chest marker: ' + (markOn ? 'ON' : 'OFF'),
+    'A HUD arrow + distance to your nearest own chest (other players\' chests are never shown)',
+    markOn ? 'Turn OFF' : 'Turn ON',
+    () => { S.chestMark = !markOn; save(); renderFun7Chest(); }));
   scrollRestore(body, keepTop);
 }
-function fun7OpenChest(x, y, z) { fun7ChestCell = [x, y, z]; renderFun7Chest(); fun7OpenSheet('🧰 Storage Chest'); }
+function fun7OpenChest(x, y, z) {
+  fun7ChestCell = [x, y, z];
+  /* fun7r: a legacy chest with no owner is claimed by the first
+     player who opens it (contents and robbery stamp preserved). */
+  const meta = fun7MetaGet(x, y, z);
+  if (L.chestAccess(meta, mpMyId, levelNow(), Date.now()).unclaimed)
+    fun7ChestWrite(x, y, z, meta && meta.t === 'chest' ? meta.inv : {}, { own: mpMyId });
+  fun7RobSession = { key: x + ',' + y + ',' + z, taken: 0 };
+  renderFun7Chest(); fun7OpenSheet('🧰 Storage Chest');
+}
 function fun7OpenSign(x, y, z) {
   const meta = fun7MetaGet(x, y, z);
   const body = $('fun7-body'); body.innerHTML = '';
@@ -7235,11 +7332,18 @@ function step(now) {
   } else hideGhost();
   const wantBreak = actionMode === 'mine' && (breakHeld || keys.KeyX);
   const attacking=camp().weapon&&mobInReach(); // perf-fix-v1: no array spread / Vector3 alloc per frame
-  if (wantBreak && hit&&!attacking) {
+  let brokeNow = false; // fun7r: set when a block breaks this frame (feeds the mine latch below)
+  /* fun7r: another player's OWNED chest cannot be mined at all —
+     its contents are protected; the way in is opening it (the
+     level-scaled robbery rules), not smashing it. Unclaimed and
+     own chests mine exactly as before (contents spill, fun7). */
+  const protectedChest = !!(hit && hit.id === 148 &&
+    L.chestAccess(fun7MetaGet(hit.x, hit.y, hit.z), mpMyId, levelNow(), Date.now()).protectedChest);
+  if (wantBreak && hit&&!attacking && !mineLatch) {
     const key = hit.x + ',' + hit.y + ',' + hit.z;
     if (breaking !== key) { breaking = key; breakProgress = 0; triggerSwing(true, L.swingPeriod(miningSpeedMul())); }
     const def = L.BLOCKS[hit.id];
-    if (def.hard === Infinity) { toast('🪨 ' + def.name + ' is unbreakable'); breakProgress = 0; crackMesh.visible = false; }
+    if (def.hard === Infinity || protectedChest) { toast(protectedChest ? '🔒 Another player\'s chest — open it, don\'t smash it' : '🪨 ' + def.name + ' is unbreakable'); breakProgress = 0; crackMesh.visible = false; }
     else {
       /* swing-sync-v1: progress/sound/particles ONLY on the swing impact,
          chunk = rate x period, so total break time is unchanged but
@@ -7262,12 +7366,16 @@ function step(now) {
         $('breakbar').style.display = 'block';
         $('breakfill').style.width = bpPct + '%';
       }
-      if (breakProgress >= 1) { breakBlock(hit); breakProgress = 0; breaking = null; crackMesh.visible = false; }
+      if (breakProgress >= 1) { breakBlock(hit); brokeNow = true; breakProgress = 0; breaking = null; crackMesh.visible = false; }
     }
   } else {
     breakProgress = 0; breaking = null; crackMesh.visible = false; // progress resets on release/target loss
     if (step._bpPct !== -1) { step._bpPct = -1; $('breakbar').style.display = 'none'; }
   }
+  /* fun7r: ONE PRESS, ONE BLOCK — if a block broke while MINE is
+     still held, the latch now blocks any new crack until the input
+     is released and pressed again (L.mineLatchStep is the rule). */
+  mineLatch = L.mineLatchStep(mineLatch, wantBreak, brokeNow);
   /* fun7q: NO target label. The fun7l/fun7p aiming label (block
      name + drop condition) is gone — Mark (2026-12-30 23:03):
      "ne írja, hogy mi micsoda folyamatosan, csak a kraftnál írja
@@ -7482,6 +7590,7 @@ function step(now) {
     p.m.scale.set(k,k,k); p.m.material.opacity=0.85*k;
     if(k<=0){ scene.remove(p.m); popMeshes.splice(i,1); } }
   updateCompass();
+  updateChestMark(); // fun7r
   updateEvents(dt, sunH, now);atmosphere(dt,now);
   // vitals tick
   if (startedPlaying) submitWeekly(); // fun2: throttled inside (5 min / score change)

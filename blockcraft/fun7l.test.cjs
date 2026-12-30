@@ -218,20 +218,20 @@ for (const [tool, wpn, id, want] of SPEED)
   ok(L.canHarvest('iron', 12) && L.canHarvest('iron', 13), 'iron pickaxe opens gold + diamond ore');
   ok(Object.keys(tool('diamond').craft).every(id => L.canHarvest('iron', +id)), 'diamond pickaxe craftable with an iron pickaxe');
 }
-// game.js wiring: one speed source, the gate in breakBlock (fun7q: the label is gone)
+// game.js wiring: one speed source, the gate in breakBlock (fun7r: the label is gone)
 ok(gameSrc.includes('L.toolSpeedFor(S.tool, camp().weapon, blockId)'), 'miningSpeedMul reads L.toolSpeedFor');
 ok(gameSrc.includes('const harvest = L.dropFor(S.tool, hit.id);'), 'breakBlock computes the drop rule (fun7p: L.dropFor)');
 ok(gameSrc.includes('if (harvest) spawnPickup('), 'gated ore spawns no drop');
-/* fun7q (Mark 2026-12-30 23:03): the world no longer narrates —
+/* fun7r (Mark 2026-12-30 23:03): the world no longer narrates —
    the target label and the explanatory no-drop toast are REMOVED.
    The drop RULE (dropFor/mineHint as logic) stays; only the
    on-screen text went away. Descriptions live in the craft cards. */
-ok(!gameSrc.includes("no drop: drop needs "), 'fun7q: no explanatory no-drop toast after a gated break');
-ok(!gameSrc.includes("hint.name + ' — drop: ' + hint.needName + ' or better'"), 'fun7q: no target label states the drop condition');
-ok(!gameSrc.includes("L.mineHint(S.tool, camp().weapon, hit.id)"), 'fun7q: the frame loop no longer labels the target from mineHint');
-ok(!gameSrc.includes('targetlabel'), 'fun7q: game.js never touches a target label element');
-ok(!indexSrc.includes('id="targetlabel"'), 'fun7q: index.html has no target label element');
-ok(!indexSrc.includes('#targetlabel'), 'fun7q: no target label styles remain');
+ok(!gameSrc.includes("no drop: drop needs "), 'fun7r: no explanatory no-drop toast after a gated break');
+ok(!gameSrc.includes("hint.name + ' — drop: ' + hint.needName + ' or better'"), 'fun7r: no target label states the drop condition');
+ok(!gameSrc.includes("L.mineHint(S.tool, camp().weapon, hit.id)"), 'fun7r: the frame loop no longer labels the target from mineHint');
+ok(!gameSrc.includes('targetlabel'), 'fun7r: game.js never touches a target label element');
+ok(!indexSrc.includes('id="targetlabel"'), 'fun7r: index.html has no target label element');
+ok(!indexSrc.includes('#targetlabel'), 'fun7r: no target label styles remain');
 // sword damage / bow / shield abilities were already real — pin them
 ok(L.gearDamage('Diamond sword') === 8 && L.gearDamage('Wood sword') === 2, 'swords keep their damage ladder');
 ok(L.GEAR.find(g => g.id === 'Longbow').damage === 3, 'the longbow keeps its ranged damage');

@@ -234,7 +234,7 @@ const topHit = (x, y, z) => ({ x, y, z, nx: 0, ny: 1, nz: 0, px: x + 0.5, py: y 
   ok(G.placeGhost.children.length === 2 && g0.disposed === true, 'setGhost: changed plan rebuilds, old geometry disposed');
   ok(G.ghostMat.color.hex === 0xff5252 && G.ghostMat.opacity === 0.22, 'setGhost: not ok -> red, opacity 0.22');
   const dims = G.placeGhost.children.map(m => [m.geometry.w, m.geometry.h, m.geometry.d].map(v => v.toFixed(2)).join('x')).sort();
-  ok(dims.join('|') === '1.00x1.00x0.12|1.00x1.00x0.12', 'setGhost: door ghost meshes are the thin door panels (got ' + dims.join('|') + ')');
+  ok(dims.join('|') === '1.00x1.00x0.19|1.00x1.00x0.19', 'setGhost: door ghost meshes are the door panels (fun7r: 0.19 thick; got ' + dims.join('|') + ')');
   G.hideGhost();
   ok(G.placeGhost.visible === false, 'hideGhost hides the group');
 }

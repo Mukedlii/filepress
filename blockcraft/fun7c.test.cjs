@@ -269,7 +269,7 @@ function craftAll() {
   const thin = id => { const f = L.itemForm(id); return Math.min(Math.max(...f.boxes.map(b => b[3])) - Math.min(...f.boxes.map(b => b[0])), Math.max(...f.boxes.map(b => b[5])) - Math.min(...f.boxes.map(b => b[2]))); };
   ok(Math.abs(hgt(79) - 0.5) < 1e-9, 'slab form is half height');
   ok(hgt(103) <= 0.38, 'bread form is small/low');
-  ok(thin(131) <= 0.13, 'door form is a thin panel');
+  ok(Math.abs(thin(131) - 0.19) < 1e-9, 'door form is a panel (fun7r: 0.19 thick, was 0.12 in fun7c)');
   ok(thin(144) <= 0.13, 'ladder form is a thin panel');
   ok(hgt(149) <= 0.4, 'bed form is low');
   ok(L.itemForm(111).boxes.length >= 2, 'stairs form is stepped (2+ boxes)');

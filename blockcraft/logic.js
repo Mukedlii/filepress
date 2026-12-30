@@ -233,9 +233,17 @@
     RECIPES.push({ id: 'stairs' + m, icon: '🪜', name: nm + ' Stairs ×4', needs: { [matId]: 6 }, gives: { [stairId(m, 0)]: 4 } });
   });
   const DOOR_TILE = 8;
+  /* fun7r (Mark 2026-12-30 23:19: "az ajtó irreálisan kicsi"): the
+     closed panel already spanned the full 1x1 cell per half, but at
+     0.12 thick it read as a paper sheet floating mid-doorway, and
+     the OPEN panel collapsed to a 0.56-long stub in the corner —
+     half a door. Now: 0.19 thick (the reference game's door
+     proportion), and the swung panel is FULL length along the hinge
+     edge of the same cell. One source (these boxes) drives world,
+     ghost, icon and collision, as since fun7f. */
   for (const [base, plane] of [[131, 'x'], [135, 'z']]) {
-    const thin = plane === 'x' ? [0, 0, 0.44, 1, 1, 0.56] : [0.44, 0, 0, 0.56, 1, 1];
-    const swung = plane === 'x' ? [0, 0, 0.44, 0.14, 1, 1] : [0.44, 0, 0, 1, 1, 0.14];
+    const thin = plane === 'x' ? [0, 0, 0.405, 1, 1, 0.595] : [0.405, 0, 0, 0.595, 1, 1];
+    const swung = plane === 'x' ? [0, 0, 0, 0.19, 1, 1] : [0, 0, 0, 1, 1, 0.19];
     BLOCKS[base]     = { name: 'Door', tile: DOOR_TILE, hard: 0.6, boxes: [thin], drop: 131, door: { part: 'bottom', plane, open: false } };
     BLOCKS[base + 1] = { name: 'Door (open)', tile: DOOR_TILE, hard: 0.6, boxes: [swung], hit: [], passable: true, drop: 131, door: { part: 'bottom', plane, open: true } };
     BLOCKS[base + 2] = { name: 'Door', tile: DOOR_TILE, hard: 0.6, boxes: [thin], drop: 131, door: { part: 'top', plane, open: false } };
@@ -249,8 +257,8 @@
             [0.44, 0.35, 0, 0.56, 0.45, 1], [0.44, 0.72, 0, 0.56, 0.82, 1]],
     hit: [[0.375, 0, 0.375, 0.625, 1.5, 0.625]] }; // fence post collides 1.5 high: no jumping over
   for (const [base, plane] of [[140, 'x'], [142, 'z']]) {
-    const thin = plane === 'x' ? [0, 0.05, 0.44, 1, 0.95, 0.56] : [0.44, 0.05, 0, 0.56, 0.95, 1];
-    const swung = plane === 'x' ? [0, 0.05, 0.44, 0.14, 0.95, 1] : [0.44, 0.05, 0, 1, 0.95, 0.14];
+    const thin = plane === 'x' ? [0, 0.05, 0.405, 1, 0.95, 0.595] : [0.405, 0.05, 0, 0.595, 0.95, 1];
+    const swung = plane === 'x' ? [0, 0.05, 0, 0.19, 0.95, 1] : [0, 0.05, 0, 1, 0.95, 0.19];
     BLOCKS[base]     = { name: 'Fence Gate', tile: 8, hard: 0.6, boxes: [thin], drop: 140, gate: { plane, open: false } };
     BLOCKS[base + 1] = { name: 'Fence Gate (open)', tile: 8, hard: 0.6, boxes: [swung], hit: [], passable: true, drop: 140, gate: { plane, open: true } };
   }
@@ -341,9 +349,27 @@
       ? [...v.normalize('NFKC').replace(/[^\p{L}\p{N} _-]/gu, '').replace(/ +/g, ' ').trim()].slice(0, 24).join('')
       : '';
   }
+  /* fun7r: install ids (mpMyId) are 'g' + base36 — the only shape a
+     chest owner / robber field may take through the meta cleaner
+     (the server runs this same cleaner in api/world.js). */
+  function cleanInstallId(v) {
+    return typeof v === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(v) ? v : null;
+  }
   function cleanMeta(meta) {
     if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
-    if (meta.t === 'chest') return { t: 'chest', inv: cleanChestInv(meta.inv) };
+    if (meta.t === 'chest') {
+      /* fun7r: a chest meta may carry its owner (the install id that
+         placed / first claimed it) and the last robbery stamp. Both
+         are optional — a chest without `own` is a legacy/unclaimed
+         chest and behaves exactly as the fun7 shared chest did. */
+      const out = { t: 'chest', inv: cleanChestInv(meta.inv) };
+      const own = cleanInstallId(meta.own); if (own) out.own = own;
+      if (Number.isFinite(meta.robAt) && meta.robAt > 0) {
+        out.robAt = Math.floor(meta.robAt);
+        const rb = cleanInstallId(meta.robBy); if (rb) out.robBy = rb;
+      }
+      return out;
+    }
     if (meta.t === 'sign') { const text = cleanSignText(meta.text); return text ? { t: 'sign', text } : null; }
     return null;
   }
@@ -361,6 +387,66 @@
     from[id] -= move; if (from[id] <= 0) delete from[id];
     to[id] = (to[id] || 0) + move;
     return move;
+  }
+
+  /* ---- fun7r: chest ownership + level-scaled robbery ---------------
+     Mark (2026-12-30 23:19) left the mechanics to us, Minecraft in
+     spirit: a placed chest BELONGS to the player who placed it (the
+     meta carries `own`, stamped at placement; a legacy chest with no
+     owner is claimed by the first player who opens it). The owner
+     takes and stores without limits and is the only one who can
+     MINE the chest (its contents spill to him as pickups, as since
+     fun7). Anyone else may OPEN another player's chest and rob it —
+     but one robbery takes at most the robber's LEVEL x 5 items
+     (counted in items, across stacks: Lv1 = 5, Lv10 = 50, Lv34 =
+     170), and the first take starts a 4-hour cooldown ON THE CHEST
+     (robAt in the meta, carried by the same server meta store as
+     the contents, so it is real between two players): during the
+     cooldown other players can look but not take. NPCs never rob —
+     this is player-vs-player only. The rules live here, in logic,
+     so the sheet, the mining gate and the tests all read one
+     source; the meta itself travels through the existing
+     server-side store (api/world.js validates it with cleanMeta). */
+  const CHEST_ROB_PER_LEVEL = 5;
+  const CHEST_ROB_COOLDOWN_MS = 4 * 3600 * 1000; // 4 hours
+  function chestRobLimit(level) {
+    const lv = Math.max(1, Math.floor(Number(level)) || 1);
+    return lv * CHEST_ROB_PER_LEVEL;
+  }
+  function chestAccess(meta, myId, level, now) {
+    const m = meta && meta.t === 'chest' ? meta : null;
+    const own = m ? cleanInstallId(m.own) : null;
+    const owner = !!own && !!myId && own === myId;
+    const robAt = m && Number.isFinite(m.robAt) ? m.robAt : 0;
+    const cooldownLeft = !robAt ? 0 : Math.max(0, robAt + CHEST_ROB_COOLDOWN_MS - (Number(now) || 0));
+    return {
+      owner,
+      unclaimed: !own,
+      protectedChest: !!own && !owner,           // someone else's chest: unmineable, robbable within the rules
+      canRob: !!own && !owner && cooldownLeft <= 0,
+      robLimit: chestRobLimit(level),
+      cooldownLeft,
+      robBy: m ? cleanInstallId(m.robBy) : null,
+    };
+  }
+  /* The take for one rob click: never more than the stack, never
+     more than the robber's remaining share in this robbery. */
+  function chestRobTake(access, sessionTaken, stackCount) {
+    if (!access || !access.canRob) return 0;
+    const left = access.robLimit - Math.max(0, Math.floor(sessionTaken) || 0);
+    return Math.max(0, Math.min(left, Math.floor(stackCount) || 0));
+  }
+  /* Nearest chest owned by myId among meta entries [{x,y,z,meta}]:
+     the marker's target. Other players' chests are never returned. */
+  function nearestOwnChest(entries, myId, pos) {
+    let best = null;
+    for (const e of entries || []) {
+      if (!e || !e.meta || e.meta.t !== 'chest' || !myId || e.meta.own !== myId) continue;
+      const dx = e.x + 0.5 - pos.x, dz = e.z + 0.5 - pos.z;
+      const d = Math.hypot(dx, dz);
+      if (!best || d < best.dist) best = { x: e.x, y: e.y, z: e.z, dx, dz, dist: d };
+    }
+    return best;
   }
 
   /* ---- fun7: villager traders (simplified reference pattern) ------
@@ -576,14 +662,14 @@
       const di = doorInfo(id), gi = gateInfo(id);
       if (di) { // broad face: plane 'x' doors are thin in z (face = z), plane 'z' thin in x
         const front = di.plane === 'x' ? 'z' : 'x';
-        M(front, 0.56, [0.76, 0.44, 0.87, 0.55], '#4a2f14');          // handle
-        M(front, 0.56, [0.08, 0.50, 0.92, 0.535], '#000000', 0.28);  // mid groove
-        M(front, 0.56, [0.08, 0.90, 0.92, 0.925], '#000000', 0.18);  // top groove
+        M(front, 0.595, [0.76, 0.44, 0.87, 0.55], '#4a2f14');          // handle (fun7r: on the 0.19 panel face)
+        M(front, 0.595, [0.08, 0.50, 0.92, 0.535], '#000000', 0.28);  // mid groove
+        M(front, 0.595, [0.08, 0.90, 0.92, 0.925], '#000000', 0.18);  // top groove
       } else if (gi) {
         const front = gi.plane === 'x' ? 'z' : 'x';
-        M(front, 0.56, [0.03, 0.78, 0.97, 0.90], '#5d3f1e', 0.85);   // rails
-        M(front, 0.56, [0.03, 0.10, 0.97, 0.22], '#5d3f1e', 0.85);
-        MP(front, 0.56, [[0.05, 0.22], [0.17, 0.22], [0.95, 0.78], [0.95, 0.66]], '#000000', 0.30); // diagonal brace
+        M(front, 0.595, [0.03, 0.78, 0.97, 0.90], '#5d3f1e', 0.85);   // rails (fun7r: 0.19 panel face)
+        M(front, 0.595, [0.03, 0.10, 0.97, 0.22], '#5d3f1e', 0.85);
+        MP(front, 0.595, [[0.05, 0.22], [0.17, 0.22], [0.95, 0.78], [0.95, 0.66]], '#000000', 0.30); // diagonal brace
       } else if (id === 24 || id === 148) { // chests: lid line + gold latch
         M('z', 1, [0.02, 0.60, 0.98, 0.67], '#2e1c05', 0.6);
         M('z', 1, [0.43, 0.47, 0.57, 0.67], '#ffd740');
@@ -3209,6 +3295,22 @@
              needLevel: need ? need.level : 0, needName: need ? need.name : '',
              speed: toolSpeedFor(toolId, weapon, blockId) };
   }
+  /* fun7r (Mark 2026-12-30 23:19): ONE PRESS, ONE BLOCK. He tried to
+     remove a single misplaced block and the held MINE button chained
+     straight into the block behind it, wrecking his build. The rule:
+     when a block breaks, mining latches OFF until the mine input is
+     fully released and pressed again. Pure step function so the
+     frame loop and the tests drive the same rule:
+       input released            -> latch clears (re-armed)
+       a block broke this frame  -> latch sets (while still held)
+       otherwise                 -> latch keeps its state
+     The crack WITHIN one block is untouched (progress, stages, wear
+     per break all as before); mob combat does not pass through here
+     at all — the latch only gates block cracking. */
+  function mineLatchStep(latch, inputHeld, broke) {
+    if (!inputHeld) return false;
+    return broke ? true : !!latch;
+  }
   /* fun7p (Mark 2026-12-30 19:19-19:23, three decisions in one
      thread): (1) a crafted tool must NOT vanish when the next one is
      crafted — the old craft button overwrote S.tool, so his Diamond
@@ -3682,10 +3784,10 @@
            borderGet, voidTarget, groundTopY, pitRim, inPit,
            MOB_LOCO, angDiffTo, makeMobBody, mobStep, separationForce,
            swingPeriod, SWING_IMPACT, swingPose, GRIP_Y, GRIP_X, GRIP_Z, PICK_SCALE_TP, PICK_GRIP_FRAC, TOOL_HEAD_DIST, poseAngles, handPos, toolHeadPos, swingClearance, crackStage, crackStyle, heldPlacement, toolHandleDir, HELD_CATEGORIES, heldCategory, heldPose, heldDetail, fpGearPose, bowDrawPose, eatPose, shieldPose,
-           ORE_REQ, toolLevel, pickSpeed, blockToolClass, canHarvest, requiredTool, toolSpeedFor, mineHint, dropFor,
+           ORE_REQ, toolLevel, pickSpeed, blockToolClass, canHarvest, requiredTool, toolSpeedFor, mineHint, dropFor, mineLatchStep,
            PICK_DURABILITY, GEAR_DURABILITY, pickDurability, gearDurability, ensureDurability, ownsPick, ownPick, ownGear, bestOwnedPick, durabilityFrac, mineWear, strikeWear, applyWear,
            PIXEL_GRIDS, PIXEL_PALETTES, PIXEL_DEPTH, PIXEL_DEPTHS, pixelModel, HELD_PIXEL_ITEMS, pixelKindFor,
            EYE_H, SNEAK_H, SNEAK_EYE_H, STEP_H, REACH, FOV_DEG, NEAR_PLANE, TP_CAM_DIST, WALK_SPEED, SPRINT_SPEED, SNEAK_SPEED, GRAVITY, JUMP_APEX, JUMP_VEL, fovForAspect, defaultState,
-           shapeBoxes, cellTopY, FUN7_MATS, slabId, slabMatOf, stairId, stairMatOf, stairDirOf, doorInfo, doorBase, doorToggleId, gateInfo, gateToggleId, isLadderId, onLadder, cleanChestInv, cleanSignText, cleanMeta, metaBeats, chestTransfer, slabTopForHit, stairDirFor, doorBaseForFacing, gateBaseForHit, ladderIdForHit, bedHeadDelta, dropOne, pickupResting, DROP_REST_S, DROP_REST_DIST, ITEM_FORMS, itemForm, itemIcon, invSnapshot, applyInvSnapshot, TRADERS, traderDef, traderLevel, ensureTrader, traderOffers, doTrade, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
+           shapeBoxes, cellTopY, FUN7_MATS, slabId, slabMatOf, stairId, stairMatOf, stairDirOf, doorInfo, doorBase, doorToggleId, gateInfo, gateToggleId, isLadderId, onLadder, cleanChestInv, cleanSignText, cleanMeta, metaBeats, chestTransfer, cleanInstallId, CHEST_ROB_PER_LEVEL, CHEST_ROB_COOLDOWN_MS, chestRobLimit, chestAccess, chestRobTake, nearestOwnChest, slabTopForHit, stairDirFor, doorBaseForFacing, gateBaseForHit, ladderIdForHit, bedHeadDelta, dropOne, pickupResting, DROP_REST_S, DROP_REST_DIST, ITEM_FORMS, itemForm, itemIcon, invSnapshot, applyInvSnapshot, TRADERS, traderDef, traderLevel, ensureTrader, traderOffers, doTrade, RARITIES, OUTFITS, APPEARANCES, cleanName, cleanAppearance, ensureWardrobe, ownsOutfit, outfitById, outfitBonus, chestProgress, rollOutfit, FREE_CHEST_GOAL, WARDROBE_OFFERS, EVENT_ITEMS, applyEventReceipt, EXPEDITIONS, MARKET, dayKey, ensureExpeditions, expeditionProgress, claimExpedition, claimDaily, buyMarket };
 });
 
