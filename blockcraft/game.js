@@ -2615,8 +2615,27 @@ function makeShieldFP() {
    x pitch extremes x bob/sway extremes) and the largest group
    scale (never above the design scale) plus the x-shift that keep
    every box inside FP_FIT_REGION are stored. updateHeldItem applies
-   them per frame; an aspect change recomputes. */
-const FP_FIT_REGION = { minX: -0.95, maxX: 0.95, minY: -0.98, maxY: 0.26 };
+   them per frame; an aspect change recomputes.
+   fun7v (2026-12-31, Mark's photo minutes after fun7u went live):
+   the fun7u fit CENTRED the swept box in that near-full-screen
+   region — the Diamond Pickaxe sat next to the crosshair, centre
+   screen, one big flat face of its head covering the view ("Most a
+   kéz nagyon rossz helyen van"). The target is now the classic
+   bottom-right corner, Minecraft-style: the swept volume is
+   anchored by its bottom-right corner into FP_FIT_REGION (right
+   half, bottom half), the resting pose's height is capped at restH
+   (~a quarter to a third of the screen height), and the crosshair
+   keep-out square (|x| < keepOut and |y| < keepOut) must stay empty
+   at EVERY swing phase — if the anchored placement grazes it, the
+   model is pushed right/down within the hard screen limits, or
+   shrunk (which releases the corner anchor) until it clears. The
+   scale acts about the held group's origin — the fist — so the
+   grip is the anchor throughout. The returned fit is always a state
+   the sampler actually measured (best-state fallback), never an
+   unvalidated last step. The off-hand shield (its own group,
+   bottom-left) and the eat overlay (food raised to the face — the
+   one deliberate centre exception) stay outside the fit, as before. */
+const FP_FIT_REGION = { minX: 0.12, maxX: 0.98, minY: -0.99, maxY: -0.02, keepOut: 0.27, restH: 0.78 };
 let heldFit = { scale: 1, dx: 0, dy: 0 }, heldFitAspect = -1;
 function computeHeldFit() {
   heldFitAspect = heldCamera.aspect;
@@ -2628,58 +2647,112 @@ function computeHeldFit() {
   probeGroup.add(probeMesh);
   const hp = L.heldPlacement(heldCamera.aspect);
   const v = new THREE.Vector3();
+  const K = FP_FIT_REGION.keepOut, HARD = 0.995;
+  /* one measured state: the swing-swept union box, the resting-pose
+     box (phase 0, level gaze, no bob/sway) and the worst keep-out
+     offenders, all projected through the real held camera */
   const sample = (f, dx, dy) => {
-    let r = null;
-    for (let pi = 0; pi <= 10; pi++) {
-      const cp = L.swingPose(pi / 10);
-      for (const pitch of [-1.3, 0, 1.3]) for (const bob of [0, 0.018]) for (const sway of [-0.03, 0.03]) {
-        probeGroup.scale.setScalar(hp.scale * f);
-        probeGroup.position.set(hp.x + dx, hp.y + dy + bob, hp.z);
-        probeGroup.rotation.set(0, 0, 0);
-        probeGroup.rotateY(-0.12 + cp.fpRotY);
-        probeGroup.rotateX(pitch * 0.18 + cp.fpRotX);
-        probeGroup.rotateZ(cp.fpRotZ + sway);
-        probeGroup.updateMatrixWorld(true);
-        probeMesh.traverse(o => {
-          if (!o.isMesh || !o.geometry) return;
-          const g = o.geometry;
-          if (!g.boundingBox) g.computeBoundingBox();
-          const bb = g.boundingBox; if (!bb) return;
-          for (const cx of [bb.min.x, bb.max.x]) for (const cy of [bb.min.y, bb.max.y]) for (const cz of [bb.min.z, bb.max.z]) {
-            v.set(cx, cy, cz).applyMatrix4(o.matrixWorld).project(heldCamera);
-            if (!r) r = { minX: v.x, maxX: v.x, minY: v.y, maxY: v.y };
+    let U = null, R = null, viol = 0, violMinX = Infinity, violMaxY = -Infinity;
+    const run = (cp, pitch, bob, sway, rest) => {
+      probeGroup.scale.setScalar(hp.scale * f);
+      probeGroup.position.set(hp.x + dx, hp.y + dy + bob, hp.z);
+      probeGroup.rotation.set(0, 0, 0);
+      probeGroup.rotateY(-0.12 + cp.fpRotY);
+      probeGroup.rotateX(pitch * 0.18 + cp.fpRotX);
+      probeGroup.rotateZ(cp.fpRotZ + sway);
+      probeGroup.updateMatrixWorld(true);
+      probeMesh.traverse(o => {
+        if (!o.isMesh || !o.geometry) return;
+        const g = o.geometry;
+        if (!g.boundingBox) g.computeBoundingBox();
+        const bb = g.boundingBox; if (!bb) return;
+        for (const cx of [bb.min.x, bb.max.x]) for (const cy of [bb.min.y, bb.max.y]) for (const cz of [bb.min.z, bb.max.z]) {
+          v.set(cx, cy, cz).applyMatrix4(o.matrixWorld).project(heldCamera);
+          if (!U) U = { minX: v.x, maxX: v.x, minY: v.y, maxY: v.y };
+          else {
+            if (v.x < U.minX) U.minX = v.x; if (v.x > U.maxX) U.maxX = v.x;
+            if (v.y < U.minY) U.minY = v.y; if (v.y > U.maxY) U.maxY = v.y;
+          }
+          if (rest) {
+            if (!R) R = { minX: v.x, maxX: v.x, minY: v.y, maxY: v.y };
             else {
-              if (v.x < r.minX) r.minX = v.x; if (v.x > r.maxX) r.maxX = v.x;
-              if (v.y < r.minY) r.minY = v.y; if (v.y > r.maxY) r.maxY = v.y;
+              if (v.x < R.minX) R.minX = v.x; if (v.x > R.maxX) R.maxX = v.x;
+              if (v.y < R.minY) R.minY = v.y; if (v.y > R.maxY) R.maxY = v.y;
             }
           }
-        });
+          if (Math.abs(v.x) < K && Math.abs(v.y) < K) {
+            viol++;
+            if (v.x < violMinX) violMinX = v.x;
+            if (v.y > violMaxY) violMaxY = v.y;
+          }
+        }
+      });
+    };
+    run(L.swingPose(0), 0, 0, 0, true);
+    for (let pi = 0; pi <= 20; pi++) {
+      const cp = L.swingPose(pi / 20);
+      for (const pitch of [-1.3, 0, 1.3]) for (const bob of [0, 0.018]) for (const sway of [-0.03, 0.03]) {
+        run(cp, pitch, bob, sway, false);
       }
     }
-    return r;
+    return U ? { U, R, viol, violMinX, violMaxY } : null;
   };
-  let f = 1, dx = 0, dy = 0;
   const halfH = Math.tan(29 * Math.PI / 180) * Math.abs(hp.z);
   const halfW = halfH * heldCamera.aspect;
-  for (let iter = 0; iter < 5; iter++) {
-    const b = sample(f, dx, dy);
-    if (!b) return;
+  let f = 1, dx = 0, dy = 0, anchored = false, pushed = false, released = false;
+  let best = null, bestScore = Infinity;
+  for (let iter = 0; iter < 20; iter++) {
+    const s = sample(f, dx, dy);
+    if (!s) return;
+    const b = s.U;
+    const hard = Math.max(0, b.maxX - HARD) + Math.max(0, -HARD - b.minX)
+               + Math.max(0, b.maxY - HARD) + Math.max(0, -HARD - b.minY);
+    const score = hard * 1000 + s.viol;
+    if (score < bestScore) { bestScore = score; best = { scale: f, dx, dy }; }
+    /* scale: swept box into the region and resting height under
+       restH (never above the design scale) */
     const spanX = b.maxX - b.minX, spanY = b.maxY - b.minY;
+    const restH = s.R ? s.R.maxY - s.R.minY : 0;
     const need = Math.min((FP_FIT_REGION.maxX - FP_FIT_REGION.minX) / Math.max(spanX, 1e-6),
-                          (FP_FIT_REGION.maxY - FP_FIT_REGION.minY) / Math.max(spanY, 1e-6), 1);
-    if (need < 0.999) { f *= need; continue; }
-    /* x is CENTRED in the region (the tool belongs right-of-centre,
-       predictably); y gets only the minimal shift that keeps the
-       whole swing inside — the grip stays low, nothing floods past
-       the bottom or top edge. */
-    const cx = (b.minX + b.maxX) / 2, tx = (FP_FIT_REGION.minX + FP_FIT_REGION.maxX) / 2;
+                          (FP_FIT_REGION.maxY - FP_FIT_REGION.minY) / Math.max(spanY, 1e-6),
+                          restH > 1e-6 ? FP_FIT_REGION.restH / restH : 1, 1);
+    if (need < 0.999) { f *= need; anchored = false; pushed = false; continue; }
+    /* clamps: left/top sides to the region; right/bottom sides to
+       the region until a keep-out push or a shrink-release, then
+       only to the hard screen edge (a clamp must never undo a push).
+       The 0.002 epsilon matters: near-plane points answer a shift
+       at ~2x the anchor-plane rate, so an un-epsiloned clamp creeps
+       geometrically and starves every later step. */
     let moved = false;
-    if (Math.abs(cx - tx) > 0.004) { dx += (tx - cx) * halfW; moved = true; }
-    if (b.minY < FP_FIT_REGION.minY) { dy += (FP_FIT_REGION.minY - b.minY) * halfH; moved = true; }
-    else if (b.maxY > FP_FIT_REGION.maxY) { dy -= (b.maxY - FP_FIT_REGION.maxY) * halfH; moved = true; }
-    if (!moved) break;
+    if (b.minX < FP_FIT_REGION.minX - 0.002) { dx += (FP_FIT_REGION.minX - b.minX) * halfW; moved = true; }
+    if (b.maxY > FP_FIT_REGION.maxY + 0.002) { dy -= (b.maxY - FP_FIT_REGION.maxY) * halfH; moved = true; }
+    const limR = (pushed || released) ? HARD : FP_FIT_REGION.maxX;
+    const limB = (pushed || released) ? -HARD : FP_FIT_REGION.minY;
+    if (b.maxX > limR + 0.002) { dx -= (b.maxX - limR) * halfW; moved = true; }
+    if (b.minY < limB - 0.002) { dy += (limB - b.minY) * halfH; moved = true; }
+    if (moved) continue;
+    /* anchor: the swept box's bottom-right corner into the region's
+       bottom-right corner, once per scale level — and never again
+       after a shrink-release (re-anchoring both edges would pin the
+       head tip onto the same keep-out graze forever) */
+    if (!anchored && !released) {
+      anchored = true;
+      if (Math.abs(b.maxX - FP_FIT_REGION.maxX) > 0.004) { dx += (FP_FIT_REGION.maxX - b.maxX) * halfW; moved = true; }
+      if (Math.abs(b.minY - FP_FIT_REGION.minY) > 0.004) { dy += (FP_FIT_REGION.minY - b.minY) * halfH; moved = true; }
+      if (moved) continue;
+    }
+    if (!s.viol) { best = { scale: f, dx, dy }; break; }
+    /* keep-out: push right or down (the smaller push) within the
+       hard screen limits; if neither fits, shrink and release the
+       anchor — the model contracts toward the grip, which sits
+       outside the zone, so this always converges */
+    const pushR = K - s.violMinX, pushD = s.violMaxY + K;
+    const canR = b.maxX + pushR <= HARD, canD = b.minY - pushD >= -HARD;
+    if (canR && (pushR <= pushD || !canD)) { dx += pushR * halfW; pushed = true; continue; }
+    if (canD) { dy -= pushD * halfH; pushed = true; continue; }
+    f *= 0.94; released = true; anchored = false; pushed = false;
   }
-  heldFit = { scale: f, dx, dy };
+  if (best) heldFit = best;
 }
 function buildHeld() {
   const selId = HOTBAR[selSlot];
@@ -2739,7 +2812,7 @@ function buildHeld() {
     g.add(pick);
   }
   heldMesh = g; heldGroup.add(g);
-  computeHeldFit(); // fun7u: measure the FP fit for the new held mesh
+  computeHeldFit(); // fun7v: measure the corner-anchored FP fit for the new held mesh
 }
 /* fun7k held-model animation state. All three are transform-only:
    geometry is built by buildHeld/makeShieldFP on state change, the
@@ -2767,7 +2840,7 @@ function updateHeldItem(dt, now) {
   // 0.20 half-width portrait frustum = invisible on iPhone). Separate
   // depth-cleared pass preserved, so walls still cannot clip it.
   const hp = L.heldPlacement(heldCamera.aspect);
-  if (Math.abs(heldCamera.aspect - heldFitAspect) > 0.001) computeHeldFit(); // fun7u: refit on aspect change
+  if (Math.abs(heldCamera.aspect - heldFitAspect) > 0.001) computeHeldFit(); // fun7v: refit on aspect change
   heldGroup.scale.setScalar(hp.scale * heldFit.scale);
   heldGroup.position.set(hp.x + heldFit.dx, hp.y + heldFit.dy + bobY, hp.z);
   heldGroup.rotation.set(0, 0, 0);

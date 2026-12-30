@@ -14,6 +14,11 @@
       projected box inside the screen across the whole swing cycle;
       the UNfitted chain is asserted to violate the region, so the
       test would have caught the old magenta-planes bug.
+      fun7v: the fit's target region moved to the bottom-right
+      corner (the fun7u fit centred the model at the crosshair —
+      Mark's photo) — B2 now pins the corner placement, the
+      resting-pose size and the crosshair keep-out square for gear,
+      place-mode items and the bow alike.
    C. hotbar — the pickup pop keeps the centring translate, the
       document touchmove handler exempts #hotbar (native pan-x can
       live again), renderHotbar computes its intended scroll offset
@@ -234,25 +239,42 @@ for (const [id, name] of [[10, 'coal'], [11, 'iron'], [12, 'gold'], [13, 'diamon
 }
 
 /* ================= B2. FP held fit ================================ */
+/* fun7v: the fit's target is the BOTTOM-RIGHT corner now (the fun7u
+   fit centred the swept box mid-screen — Mark's photo: the pickaxe
+   sat at the crosshair). Assertions below pin, per model: the swept
+   union stays on screen and in the bottom-right region, the RESTING
+   pose sits in the corner at a quarter-to-third-of-screen height,
+   and the crosshair keep-out square (|x| < 0.25 and |y| < 0.25,
+   stricter than the fit's own 0.27) stays empty at every sampled
+   phase on a FINER phase grid than the fit itself uses. */
 {
   const fitRegionDecl = (gameSrc.match(/const FP_FIT_REGION = \{[^}]*\};/) || [])[0];
   ok(!!fitRegionDecl, 'FP_FIT_REGION declared in game.js');
+  ok(fitRegionDecl.includes('keepOut') && fitRegionDecl.includes('restH'),
+     'FP_FIT_REGION carries the fun7v keep-out + rest-height cap');
+  const fitRegion = new Function('return ' + fitRegionDecl.replace('const FP_FIT_REGION =', ''))();
+  ok(fitRegion.minX >= 0.1 && fitRegion.maxY <= 0,
+     'FP_FIT_REGION is the bottom-right corner (minX ' + fitRegion.minX + ', maxY ' + fitRegion.maxY + ')');
   const fitPrelude = `
     const S = { camp: {}, owned: {} };
+    const ATLAS_COLS = 16;
+    const atlas = { tex: new THREE.Texture() };
+    const formTexCache = new Map();
     let heldMesh = null;
     const heldCamera = new THREE.PerspectiveCamera(58, 720 / 1558, 0.01, 8);
     let heldFit = { scale: 1, dx: 0 }, heldFitAspect = -1;
     ${fitRegionDecl}
   `;
-  const fitCode = [extract('pixelMesh'), extract('makePickaxe'), extract('makeSword'),
-                   extract('makeToolFP'), extract('computeHeldFit')].join('\n');
+  const fitCode = [extract('box'), extract('pixelMesh'), extract('makePickaxe'), extract('makeSword'),
+                   extract('makeToolFP'), extract('formTileMat'), extract('formMesh'),
+                   extract('heldFormMesh'), extract('computeHeldFit')].join('\n');
   const fitFactory = new Function('THREE', 'L', fitPrelude + fitCode + `
     ; return {
       setMesh(g) { heldMesh = g; computeHeldFit(); return heldFit; },
       getFit() { return heldFit; },
       build(name) {
         /* assembled exactly like buildHeld: sleeve + hand boxes at
-           their real offsets, then the gear at its fpGearPose */
+           their real offsets, then the gear/item at its pose */
         const g = new THREE.Group();
         const arm = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.13, 0.42));
         arm.position.set(0.02, -0.09, 0.14); arm.rotation.x = 0.35; g.add(arm);
@@ -262,55 +284,91 @@ for (const [id, name] of [[10, 'coal'], [11, 'iron'], [12, 'gold'], [13, 'diamon
         if (name === 'pick') { const p = makePickaxe('diamond'); pose(p, L.fpGearPose('pickaxe')); g.add(p); }
         else if (name === 'pickA') { S.owned.aurora_pick = true; const p = makePickaxe('diamond'); pose(p, L.fpGearPose('pickaxe')); g.add(p); S.owned.aurora_pick = false; }
         else if (name === 'sword') { const sw = makeSword('Diamond sword'); pose(sw, L.fpGearPose('Diamond sword')); g.add(sw); }
+        else if (name === 'block' || name === 'door') {
+          const id = name === 'block' ? 3 : 131;
+          const hp2 = L.heldPose(id);
+          const held = heldFormMesh(id, 0.34 * (hp2 ? hp2.scale : 1));
+          if (hp2) { held.position.set(hp2.pos[0], hp2.pos[1], hp2.pos[2]); held.rotation.set(hp2.rot[0], hp2.rot[1], hp2.rot[2]); }
+          else { held.position.set(0, 0.06, -0.30); held.rotation.set(0.4, 0.6, 0); }
+          g.add(held);
+        }
+        else if (name === 'bow') {
+          const bowG = new THREE.Group();
+          for (let i = -4; i <= 4; i++) bowG.add(box(.045,.1,.05,0xa06a30,0,i*.085,-.23+.008*i*i));
+          bowG.add(box(.009,.7,.009,0xffe6bc,0,0,-.10));
+          bowG.add(box(.02,.02,.58,0xffd989,0,0,-.26));
+          g.add(bowG);
+        }
         else { g.add(makeToolFP(name)); }
         return g;
       } };`);
   const fit = fitFactory(THREE, L);
   const hp = L.heldPlacement(720 / 1558);
   /* project a held mesh with the updateHeldItem transform (fit or
-     raw) over the full swing/pitch/bob/sway envelope */
+     raw) over the full swing/pitch/bob/sway envelope; returns the
+     swept union box, the resting-pose box and the number of sampled
+     corners inside the crosshair keep-out square (K = 0.25) */
   function bounds(mesh, f, dx, dy) {
     const grp = new THREE.Group(); grp.add(mesh);
     const cam = new THREE.PerspectiveCamera(58, 720 / 1558, 0.01, 8);
     cam.updateMatrixWorld();
-    const v = new THREE.Vector3(); let r = null;
-    for (let pi = 0; pi <= 20; pi++) {
-      const cp = L.swingPose(pi / 20);
-      for (const pitch of [-1.3, 0, 1.3]) for (const bob of [0, 0.018]) for (const sway of [-0.03, 0.03]) {
-        grp.scale.setScalar(hp.scale * f);
-        grp.position.set(hp.x + dx, hp.y + (dy || 0) + bob, hp.z);
-        grp.rotation.set(0, 0, 0);
-        grp.rotateY(-0.12 + cp.fpRotY);
-        grp.rotateX(pitch * 0.18 + cp.fpRotX);
-        grp.rotateZ(cp.fpRotZ + sway);
-        grp.updateMatrixWorld(true);
-        mesh.traverse(o => {
-          if (!o.isMesh || !o.geometry) return;
-          const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox();
-          const bb = g.boundingBox; if (!bb) return;
-          for (const cx of [bb.min.x, bb.max.x]) for (const cy of [bb.min.y, bb.max.y]) for (const cz of [bb.min.z, bb.max.z]) {
-            v.set(cx, cy, cz).applyMatrix4(o.matrixWorld).project(cam);
-            if (!r) r = { minX: v.x, maxX: v.x, minY: v.y, maxY: v.y };
-            else { r.minX = Math.min(r.minX, v.x); r.maxX = Math.max(r.maxX, v.x); r.minY = Math.min(r.minY, v.y); r.maxY = Math.max(r.maxY, v.y); }
+    const v = new THREE.Vector3(); let r = null, rest = null, viol = 0;
+    const run = (cp, pitch, bob, sway, isRest) => {
+      grp.scale.setScalar(hp.scale * f);
+      grp.position.set(hp.x + dx, hp.y + (dy || 0) + bob, hp.z);
+      grp.rotation.set(0, 0, 0);
+      grp.rotateY(-0.12 + cp.fpRotY);
+      grp.rotateX(pitch * 0.18 + cp.fpRotX);
+      grp.rotateZ(cp.fpRotZ + sway);
+      grp.updateMatrixWorld(true);
+      mesh.traverse(o => {
+        if (!o.isMesh || !o.geometry) return;
+        const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox();
+        const bb = g.boundingBox; if (!bb) return;
+        for (const cx of [bb.min.x, bb.max.x]) for (const cy of [bb.min.y, bb.max.y]) for (const cz of [bb.min.z, bb.max.z]) {
+          v.set(cx, cy, cz).applyMatrix4(o.matrixWorld).project(cam);
+          if (!r) r = { minX: v.x, maxX: v.x, minY: v.y, maxY: v.y };
+          else { r.minX = Math.min(r.minX, v.x); r.maxX = Math.max(r.maxX, v.x); r.minY = Math.min(r.minY, v.y); r.maxY = Math.max(r.maxY, v.y); }
+          if (isRest) {
+            if (!rest) rest = { minX: v.x, maxX: v.x, minY: v.y, maxY: v.y };
+            else { rest.minX = Math.min(rest.minX, v.x); rest.maxX = Math.max(rest.maxX, v.x); rest.minY = Math.min(rest.minY, v.y); rest.maxY = Math.max(rest.maxY, v.y); }
           }
-        });
+          if (Math.abs(v.x) < 0.25 && Math.abs(v.y) < 0.25) viol++;
+        }
+      });
+    };
+    run(L.swingPose(0), 0, 0, 0, true);
+    for (let pi = 0; pi <= 40; pi++) {
+      const cp = L.swingPose(pi / 40);
+      for (const pitch of [-1.3, 0, 1.3]) for (const bob of [0, 0.018]) for (const sway of [-0.03, 0.03]) {
+        run(cp, pitch, bob, sway, false);
       }
     }
+    r.rest = rest; r.viol = viol;
     return r;
   }
-  for (const name of ['pick', 'pickA', 'sword', 'Iron axe', 'Iron shovel']) {
+  for (const name of ['pick', 'pickA', 'sword', 'Iron axe', 'Iron shovel', 'block', 'door', 'bow']) {
     const raw = bounds(fit.build(name), 1, 0, 0);
     if (name === 'pick') ok(raw.maxX - raw.minX > 2.0,
       'UNfitted pickaxe spans ' + (raw.maxX - raw.minX).toFixed(2) + ' NDC (>2 = the old off-screen bug, test sensitivity)');
     const f = fit.setMesh(fit.build(name));
-    ok(f.scale <= 1 && f.scale > 0.3, name + ': fit scale sane (' + f.scale.toFixed(3) + ')');
+    ok(f.scale <= 1 && f.scale > 0.25, name + ': fit scale sane (' + f.scale.toFixed(3) + ')');
     const b = bounds(fit.build(name), f.scale, f.dx, f.dy);
-    ok(b.minX >= -1.0 && b.maxX <= 1.0, name + ': fitted model stays inside the screen horizontally [' + b.minX.toFixed(2) + ', ' + b.maxX.toFixed(2) + ']');
-    ok(b.minY >= -1.0 && b.maxY <= 0.35, name + ': fitted model never floods the lower screen [' + b.minY.toFixed(2) + ', ' + b.maxY.toFixed(2) + ']');
+    ok(b.minX >= -1.0 && b.maxX <= 1.0 && b.minY >= -1.0 && b.maxY <= 1.0,
+       name + ': fitted model stays on screen [' + b.minX.toFixed(2) + ', ' + b.maxX.toFixed(2) + '] x [' + b.minY.toFixed(2) + ', ' + b.maxY.toFixed(2) + ']');
+    ok(b.minX >= 0.10 && b.maxY <= -0.05,
+       name + ': swept volume lives in the bottom-right region [minX ' + b.minX.toFixed(2) + ', maxY ' + b.maxY.toFixed(2) + ']');
+    ok(b.viol === 0, name + ': crosshair keep-out square stays empty at every phase (' + b.viol + ' intrusions)');
+    const R = b.rest;
+    ok(R && R.minX >= 0.10 && R.maxY <= -0.15,
+       name + ': resting pose sits in the bottom-right corner [minX ' + (R && R.minX.toFixed(2)) + ', maxY ' + (R && R.maxY.toFixed(2)) + ']');
+    const restH = R ? R.maxY - R.minY : 0;
+    ok(restH >= 0.35 && restH <= 0.80,
+       name + ': resting height ' + restH.toFixed(2) + ' NDC (~a quarter to a third of the screen)');
   }
   ok(gameSrc.includes('hp.scale * heldFit.scale') && gameSrc.includes('hp.x + heldFit.dx'),
      'updateHeldItem applies the measured fit every frame (source)');
-  ok(gameSrc.includes('computeHeldFit(); // fun7u'), 'buildHeld recomputes the fit per held item (source)');
+  ok(gameSrc.includes('computeHeldFit(); // fun7v'), 'buildHeld recomputes the fit per held item (source)');
 }
 
 /* ================= C. hotbar stability + swipe ==================== */
@@ -346,6 +404,6 @@ for (const [id, name] of [[10, 'coal'], [11, 'iron'], [12, 'gold'], [13, 'diamon
 }
 
 /* cache-bust */
-eq((indexSrc.match(/v=fun7u/g) || []).length, 4, 'index.html references ?v=fun7u x4');
+eq((indexSrc.match(/v=fun7v/g) || []).length, 4, 'index.html references ?v=fun7v x4');
 
 console.log('fun7u.test.cjs: ' + n + ' assertions passed');
