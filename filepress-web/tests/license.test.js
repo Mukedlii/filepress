@@ -78,6 +78,114 @@ test('network failure is reported, not thrown', async () => {
   assert.equal(res.reason, 'network_error');
 });
 
+// ---- Dodo Payments provider -------------------------------------------------
+// Response shapes per https://docs.dodopayments.com/features/license-keys and
+// live probes of https://test.dodopayments.com (2026-12-29): activate returns
+// 201 with an lki_ instance id, 404 for an unknown key, 403 for a disabled
+// key, 422 at the activation limit; validate returns 200 {valid: boolean}.
+
+function mockDodoFetch(handler) {
+  const calls = [];
+  const fn = async (url, init) => {
+    const body = JSON.parse(init.body);
+    calls.push({ url, body });
+    const out = handler(url, body);
+    return {
+      ok: out.status >= 200 && out.status < 300,
+      status: out.status,
+      json: async () => out.json,
+    };
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+const DODO = { provider: 'dodo', dodoApiBase: 'https://test.dodopayments.com' };
+
+test('dodo: fresh key activates and returns the instance id', async () => {
+  const fetchImpl = mockDodoFetch((url) => {
+    assert.ok(url.endsWith('/licenses/activate'));
+    return { status: 201, json: { id: 'lki_123', license_key: 'KEY-9', name: 'x' } };
+  });
+  const res = await license.verifyLicenseKey('KEY-9', { ...DODO, fetchImpl });
+  assert.equal(res.ok, true);
+  assert.equal(res.reason, 'valid');
+  assert.equal(res.instanceId, 'lki_123');
+  assert.equal(fetchImpl.calls.length, 1);
+  assert.equal(fetchImpl.calls[0].body.license_key, 'KEY-9');
+});
+
+test('dodo: unknown key is rejected as not_found (activate 404)', async () => {
+  const fetchImpl = mockDodoFetch(() => ({ status: 404, json: { code: 'NOT_FOUND', message: 'nope' } }));
+  const res = await license.verifyLicenseKey('NOPE', { ...DODO, fetchImpl });
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'not_found');
+});
+
+test('dodo: disabled key is rejected as not_active (activate 403)', async () => {
+  const fetchImpl = mockDodoFetch(() => ({ status: 403, json: { message: 'license is not active' } }));
+  const res = await license.verifyLicenseKey('KEY-9', { ...DODO, fetchImpl });
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'not_active');
+});
+
+test('dodo: activation limit falls back to validate and accepts a valid key', async () => {
+  const fetchImpl = mockDodoFetch((url) => {
+    if (url.endsWith('/licenses/activate')) return { status: 422, json: { message: 'limit' } };
+    return { status: 200, json: { valid: true } };
+  });
+  const res = await license.verifyLicenseKey('KEY-9', { ...DODO, fetchImpl });
+  assert.equal(res.ok, true);
+  assert.equal(res.instanceId, null);
+  assert.equal(fetchImpl.calls.length, 2);
+  assert.ok(fetchImpl.calls[1].url.endsWith('/licenses/validate'));
+});
+
+test('dodo: activation limit with an invalid key stays rejected', async () => {
+  const fetchImpl = mockDodoFetch((url) => {
+    if (url.endsWith('/licenses/activate')) return { status: 422, json: { message: 'limit' } };
+    return { status: 200, json: { valid: false } };
+  });
+  const res = await license.verifyLicenseKey('KEY-9', { ...DODO, fetchImpl });
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'activation_limit');
+});
+
+test('dodo: stored instance validates key + instance', async () => {
+  const fetchImpl = mockDodoFetch((url, body) => {
+    assert.ok(url.endsWith('/licenses/validate'));
+    assert.equal(body.license_key_instance_id, 'lki_123');
+    return { status: 200, json: { valid: true } };
+  });
+  const res = await license.verifyLicenseKey('KEY-9', { ...DODO, instanceId: 'lki_123', fetchImpl });
+  assert.equal(res.ok, true);
+  assert.equal(res.instanceId, 'lki_123');
+});
+
+test('dodo: stored instance with valid:false is rejected', async () => {
+  const fetchImpl = mockDodoFetch(() => ({ status: 200, json: { valid: false } }));
+  const res = await license.verifyLicenseKey('KEY-9', { ...DODO, instanceId: 'lki_123', fetchImpl });
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'not_active');
+});
+
+test('dodo: network failure is reported, not thrown', async () => {
+  const fetchImpl = async () => { throw new Error('network down'); };
+  const res = await license.verifyLicenseKey('KEY-9', { ...DODO, fetchImpl });
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'network_error');
+});
+
+test('dodo: unlock record persists the instance id', () => {
+  const s = fakeStorage();
+  license.storeUnlock(s, 'KEY-9', { provider: 'dodo', instanceId: 'lki_123' });
+  assert.equal(license.isUnlocked(s), true);
+  assert.equal(license.getStoredKey(s), 'KEY-9');
+  assert.equal(license.getStoredInstanceId(s), 'lki_123');
+  license.clearUnlock(s);
+  assert.equal(license.getStoredInstanceId(s), null);
+});
+
 test('unlock persists in storage and can be cleared', () => {
   const s = fakeStorage();
   assert.equal(license.isUnlocked(s), false);

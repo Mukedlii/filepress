@@ -1,10 +1,44 @@
 // FilePress Web — public configuration.
-// The Gumroad product below is a DRAFT ("FilePress Web — Lifetime", $19 one-time).
-// License keys are issued by Gumroad once the product is published and a sale is made.
-window.FPW_CONFIG = {
-  gumroadProductPermalink: 'eftqe',
-  gumroadProductId: 'ddNQ0zXQaphgqepe6B9oMw==',
-  buyUrl: 'https://mukedliii.gumroad.com/l/eftqe',
-  freePerDay: 3,
-  appName: 'FilePress Web',
-};
+//
+// PAYMENT PROVIDER — the single switch for the paid unlock lives here.
+//   provider: 'gumroad' → Gumroad product (what production ran until now).
+//   provider: 'dodo'    → Dodo Payments (Merchant of Record).
+// Flipping providers is a config-only change: set `provider`, and for Dodo
+// also `mode`, `apiBase`, `productId` and `checkoutUrl` below. No other code
+// needs to change — app.js and lib/license.js read everything from here, and
+// `buyUrl` (used by the unlock modal and every SEO page) is derived from the
+// active provider.
+//
+// CURRENT STATE ON THIS BRANCH: provider 'dodo', TEST mode, with the Dodo
+// TEST product and checkout URL wired in (see GO-LIVE-DODO.md, Phase A).
+// While checkoutUrl is empty the app hides the buy button instead of
+// linking nowhere. Do NOT merge this branch to main before the LIVE product
+// exists and the dodo block below holds live values.
+(function () {
+  const payment = {
+    provider: 'dodo',
+    gumroad: {
+      productPermalink: 'eftqe',
+      productId: 'ddNQ0zXQaphgqepe6B9oMw==',
+      buyUrl: 'https://mukedliii.gumroad.com/l/eftqe',
+    },
+    dodo: {
+      mode: 'test', // 'test' | 'live' — must match the product + checkout link
+      apiBase: 'https://test.dodopayments.com', // live: 'https://live.dodopayments.com'
+      productId: 'pdt_0Nv6LWb0wyNHtvSLF43DH', // Dodo TEST product id
+      checkoutUrl: 'https://test.checkout.dodopayments.com/buy/pdt_0Nv6LWb0wyNHtvSLF43DH?quantity=1', // test checkout
+                       // live: https://checkout.dodopayments.com/buy/<productId>
+    },
+  };
+  window.FPW_CONFIG = {
+    payment,
+    paymentProvider: payment.provider,
+    gumroadProductPermalink: payment.gumroad.productPermalink,
+    gumroadProductId: payment.gumroad.productId,
+    dodoApiBase: payment.dodo.apiBase,
+    dodoProductId: payment.dodo.productId,
+    buyUrl: payment.provider === 'dodo' ? payment.dodo.checkoutUrl : payment.gumroad.buyUrl,
+    freePerDay: 3,
+    appName: 'FilePress Web',
+  };
+})();
